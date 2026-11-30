@@ -2,6 +2,12 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [2.8] - 2026-11-30
+
+- **Caracal's Open/Save dialogs in other apps.** Preferences → Explorer → **Use Caracal for Open/Save dialogs in other apps** replaces the "Browse…" dialog in Flatpak apps, Firefox, Chrome/Chromium and most Electron apps (VS Code, Discord…) with Caracal's: the same navigation pane with your network drives and locations (a drive that isn't connected connects when you click it), address bar, Quick access, type filters, a search box (instant on indexed drives), New folder and Hidden items. Save dialogs add the file type's extension and ask before replacing a file. Each app reopens in the folder it last used.
+- **Also for apps that draw their own dialog** (optional, after logging in again): KDE/Qt apps (Kate, Okular, Krita…) and GTK 3 apps ask for Caracal's dialog too. On KDE Plasma they keep their KDE look.
+- Turning it off gives the desktop's own dialogs back. If Caracal is uninstalled, apps automatically fall back to the desktop's dialog.
+
 ## [2.7] - 2026-11-25
 
 - Fixed sorting search results: **Size** sorted as text ("1.1 GB" before "10.4 MB"); it now sorts by bytes, **Date modified** by time, and **Name** case-insensitively with folders first. Results that arrive while a search is still running keep the chosen order. Sizes are right-aligned.

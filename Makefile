@@ -27,6 +27,8 @@ install:
 	install -D -m 0644 data/icons/hicolor/scalable/apps/$(APPID).svg $(DATADIR)/icons/hicolor/scalable/apps/$(APPID).svg
 	install -D -m 0644 data/icons/hicolor/symbolic/apps/$(APPID)-symbolic.svg $(DATADIR)/icons/hicolor/symbolic/apps/$(APPID)-symbolic.svg
 	install -D -m 0644 data/search/com.spazcat.Caracal.SearchProvider.service $(DATADIR)/dbus-1/services/com.spazcat.Caracal.SearchProvider.service
+	install -D -m 0644 data/portal/caracal.portal $(DATADIR)/xdg-desktop-portal/portals/caracal.portal
+	install -D -m 0644 data/portal/org.freedesktop.impl.portal.desktop.caracal.service $(DATADIR)/dbus-1/services/org.freedesktop.impl.portal.desktop.caracal.service
 	install -D -m 0644 data/search/com.spazcat.Caracal.krunner.desktop $(DATADIR)/krunner/dbusplugins/com.spazcat.Caracal.desktop
 	install -D -m 0644 data/search/com.spazcat.Caracal.search-provider.ini $(DATADIR)/gnome-shell/search-providers/com.spazcat.Caracal.search-provider.ini
 	install -D -m 0644 data/search/com.spazcat.Caracal.servicemenu.desktop $(DATADIR)/kio/servicemenus/com.spazcat.Caracal.search.desktop

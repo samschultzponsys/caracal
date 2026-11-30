@@ -91,6 +91,7 @@ install if something was removed.
 | Cloud drives, FTP / FTPS / WebDAV locations, files on demand | `rclone`, `fuse3` | `rclone`, `fuse3` | recommended |
 | USB drives in Explorer | `udisks2` | `udisks2` | recommended |
 | Default file manager switch | `xdg-utils` | `xdg-utils` | recommended |
+| Open/Save dialogs in other apps | `xdg-desktop-portal`, `python3-gobject` | `xdg-desktop-portal`, `python3-gi` | recommended |
 | Find servers on the network | `avahi-tools` | `avahi-utils` | recommended |
 | List SMB shares, test SMB connections | `samba-client` | `smbclient` | recommended |
 | Tray icon on GNOME | `gnome-shell-extension-appindicator` | `gnome-shell-extension-appindicator` | recommended on Fedora GNOME, suggested on Debian |
@@ -180,9 +181,40 @@ in the tray menu and under Network in Explorer.
   other apps, Trash and undo (Ctrl+Z), Explorer's keyboard shortcuts.
 - **Default file manager:** Preferences → Explorer → "Make it the default file manager".
   The previous one is restored when you turn it off.
+- **Open/Save dialogs in other apps:** see [Open/Save dialogs](#opensave-dialogs-in-other-apps).
 - **Light/dark just for Explorer:** View → Theme.
 - **No tray icon in explorer mode** (optional); Caracal keeps working in the background, and
   File → Exit Caracal stops it.
+
+### Open/Save dialogs in other apps
+
+Preferences → Explorer → **Use Caracal for Open/Save dialogs in other apps** makes the
+"Browse…", "Open" and "Save as" dialogs of other apps Caracal's: Explorer's navigation pane
+(Quick access, your network drives and locations; a drive that isn't connected connects when
+you click it), address bar, type filters, search (instant on indexed drives), New folder and
+Hidden items (Ctrl+H). Each app reopens in the folder it last used.
+
+It works through the desktop's file chooser portal (xdg-desktop-portal): Caracal installs a
+portal backend (`caracal --portal`, started on demand) and the switch sets
+`org.freedesktop.impl.portal.FileChooser=caracal;…` in your
+`~/.config/xdg-desktop-portal/<desktop>-portals.conf`, then restarts the portal. The
+desktop's own dialog stays listed after Caracal, so apps fall back to it if Caracal is removed.
+
+| Apps | Covered |
+|---|---|
+| Flatpak apps, Firefox, Chrome/Chromium, most Electron apps (VS Code, Discord…) | yes |
+| KDE/Qt apps (Kate, Okular, Krita…) and GTK 3 apps | with **Also for apps that draw their own dialog** (next login) |
+| Old GTK 2, Java/Swing, apps with a built-in dialog (e.g. LibreOffice's own dialogs) | no |
+
+**Also for apps that draw their own dialog** sets `PLASMA_INTEGRATION_USE_PORTAL=1` (KDE
+Plasma: KDE apps keep their look), `QT_QPA_PLATFORMTHEME=xdgdesktopportal` (other desktops,
+only if you haven't set it yourself) and `GTK_USE_PORTAL=1` in
+`~/.config/environment.d/60-caracal-file-dialogs.conf` (and
+`~/.config/plasma-workspace/env/caracal-file-dialogs.sh` on Plasma). Turning the switches off
+removes them.
+
+On X11 the dialog stays on top of the app that opened it; on Wayland it opens as its own
+window (Qt can't attach it to another app's window there).
 
 ### Windows / KDE themes
 

@@ -1,0 +1,903 @@
+# Copyright 2026 Spazcat Enterprises
+# SPDX-License-Identifier: Apache-2.0
+"""Caracal's Open/Save dialog, shown for other apps through the file chooser portal
+(see caracal/portal.py). Same navigation pane, address bar and folder view as Explorer, with
+network drives and locations, type filters, choices, and search.
+
+The request is described by `Request` (plain data, filled from the portal's options) and the
+answer by `Request.result()`; the D-Bus side lives in portal.py.
+"""
+
+import fnmatch
+import os
+import time
+
+from PySide6.QtCore import QItemSelectionModel, QSettings, QSize, Qt, QTimer, QUrl
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
+                               QDialogButtonBox, QHBoxLayout, QHeaderView, QInputDialog, QLabel,
+                               QLineEdit, QMessageBox, QPushButton, QSplitter, QStackedWidget,
+                               QToolButton, QTreeView, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
+                               QWidget)
+
+from caracal import fsinfo
+from caracal.background import run_async
+
+OPEN, SAVE, SAVE_FILES = "open", "save", "save_files"
+GLOB, MIME = 0, 1
+SEARCH_LIMIT = 500
+
+
+# -- plain data: portal options in, results out (unit-tested) ---------------------------
+
+def mime_globs(mime):
+    """Glob patterns for a MIME type ("image/*" style wildcards too)."""
+    from PySide6.QtCore import QMimeDatabase
+    db = QMimeDatabase()
+    if mime.endswith("/*"):
+        prefix = mime[:-1]
+        out = []
+        for m in db.allMimeTypes():
+            if m.name().startswith(prefix):
+                out.extend(m.globPatterns())
+        return out
+    m = db.mimeTypeForName(mime)
+    return list(m.globPatterns()) if m.isValid() else []
+
+
+def filter_globs(rules, globs_for_mime=mime_globs):
+    """[(type, pattern)] -> list of globs; None means 'everything' (a "*" rule or a MIME
+    type we can't turn into globs, e.g. application/octet-stream)."""
+    out = []
+    for kind, pattern in rules:
+        if kind == GLOB:
+            if pattern in ("*", "*.*"):
+                return None
+            out.append(pattern)
+        else:
+            if pattern in ("application/octet-stream", "*/*", "*"):
+                return None
+            out.extend(globs_for_mime(pattern))
+    return out
+
+
+def name_matches(name, globs):
+    if globs is None:
+        return True
+    low = name.lower()
+    return any(fnmatch.fnmatchcase(low, g.lower()) for g in globs)
+
+
+def filter_label(name, rules):
+    """Name shown in the filter box: "Images (*.png, *.jpg)" when the app gave globs."""
+    pats = [p for k, p in rules if k == GLOB]
+    if pats and not any(p in name for p in pats[:1]):
+        shown = ", ".join(pats[:6]) + (", …" if len(pats) > 6 else "")
+        return "%s (%s)" % (name, shown)
+    return name
+
+
+def ensure_extension(name, globs):
+    """Saving with a filter like "*.png" and no extension typed: add it (like Windows)."""
+    if not globs or "." in os.path.basename(name):
+        return name
+    for g in globs:
+        if g.startswith("*.") and not any(c in g[2:] for c in "*?["):
+            return name + g[1:]
+    return name
+
+
+def decode_path(value):
+    """Portal byte strings (ay) are NUL-terminated paths."""
+    if value is None:
+        return ""
+    if isinstance(value, (bytes, bytearray)):
+        raw = bytes(value)
+    else:
+        raw = bytes(bytearray(value))
+    return raw.rstrip(b"\0").decode("utf-8", "surrogateescape")
+
+
+class Request:
+    """One Open/Save request, from the portal's method and options."""
+
+    def __init__(self, mode, title="", options=None, app_id="", parent_window=""):
+        o = options or {}
+        self.mode = mode
+        self.title = title or {OPEN: "Open", SAVE: "Save as", SAVE_FILES: "Save files"}[mode]
+        self.app_id = app_id or ""
+        self.parent_window = parent_window or ""
+        self.accept_label = (o.get("accept_label") or "").replace("_", "") or \
+            {OPEN: "Open", SAVE: "Save", SAVE_FILES: "Save"}[mode]
+        self.modal = bool(o.get("modal", True))
+        self.multiple = bool(o.get("multiple", False)) and mode == OPEN
+        self.directory = bool(o.get("directory", False)) and mode == OPEN
+        self.filters = [(str(n), [(int(k), str(p)) for k, p in rules])
+                        for n, rules in (o.get("filters") or [])]
+        cf = o.get("current_filter")
+        self.current_filter = (str(cf[0]), [(int(k), str(p)) for k, p in cf[1]]) if cf else None
+        if self.current_filter and self.current_filter not in self.filters:
+            # no list (a fixed filter) or one the app didn't list: offer it first
+            self.filters.insert(0, self.current_filter)
+        self.choices = []      # [(id, label, [(id, label)], default)]
+        for c in o.get("choices") or []:
+            cid, label, opts, default = c
+            self.choices.append((str(cid), str(label), [(str(a), str(b)) for a, b in opts],
+                                 str(default)))
+        self.current_name = str(o.get("current_name") or "")
+        self.current_folder = decode_path(o.get("current_folder"))
+        self.current_file = decode_path(o.get("current_file"))
+        self.files = [decode_path(f) for f in o.get("files") or []]
+        # filled in by the dialog
+        self.paths = []
+        self.chosen = {}       # choice id -> value
+        self.chosen_filter = None
+
+    def result(self):
+        out = {"uris": [QUrl.fromLocalFile(p).toString(QUrl.FullyEncoded) for p in self.paths]}
+        if self.choices:
+            out["choices"] = [(cid, self.chosen.get(cid, default))
+                              for cid, _l, _o, default in self.choices]
+        if self.chosen_filter is not None:
+            out["current_filter"] = self.chosen_filter
+        if self.mode == OPEN:
+            out["writable"] = True
+        return out
+
+
+# -- the dialog -------------------------------------------------------------------------
+
+class FileChooserDialog(QDialog):
+    def __init__(self, req, parent=None):
+        super().__init__(parent)
+        self.req = req
+        self.settings = QSettings("caracal", "caracal")
+        self.setObjectName("ExplorerRoot")
+        self.setWindowTitle(req.title)
+        from caracal.icons import app_icon
+        self.setWindowIcon(app_icon())
+        self.history, self.hpos = [], -1
+        self.folder = ""
+        self.search_gen = 0
+        self._glob_cache = None
+        self._pending_select = None
+        self._build()
+        self._glob_cache = self._globs()
+        self._apply_theme()
+        self._load_places()
+        self.resize(940, 600)
+        geo = self.settings.value("filechooser/geometry")
+        if geo is not None:
+            self.restoreGeometry(geo)
+        self.go(self._start_folder())
+        if req.mode == SAVE:
+            name = req.current_name or os.path.basename(req.current_file)
+            self.name_edit.setText(name)
+            QTimer.singleShot(0, self._select_stem)
+        self._update_accept()
+
+    # -- construction --------------------------------------------------------------------
+
+    def _btn(self, slot, tip, fn):
+        from caracal.explorer import theme
+        b = QToolButton()
+        b.setIcon(theme.get().icon(slot))
+        b.setIconSize(QSize(18, 18))
+        b.setToolTip(tip)
+        b.setAutoRaise(True)
+        b.clicked.connect(fn)
+        return b
+
+    def _build(self):
+        from caracal.explorer.columns import COLUMNS, NAME
+        from caracal.explorer.model import DirModel
+        from caracal.explorer.navpane import NavPane
+        from caracal.explorer.widgets import AddressBar
+        from caracal.explorer import theme
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+
+        top = QWidget()
+        top.setObjectName("AddressRow")
+        th = QHBoxLayout(top)
+        th.setContentsMargins(6, 6, 6, 4)
+        th.setSpacing(2)
+        self.back_btn = self._btn("back", "Back (Alt+Left)", self.back)
+        self.fwd_btn = self._btn("forward", "Forward (Alt+Right)", self.forward)
+        self.up_btn = self._btn("up", "Up to parent folder (Alt+Up)", self.up)
+        for b in (self.back_btn, self.fwd_btn, self.up_btn):
+            th.addWidget(b)
+        self.address = AddressBar()
+        self.address.navigate.connect(self.go)
+        th.addWidget(self.address, 1)
+        self.search = QLineEdit()
+        self.search.setObjectName("SearchBox")
+        self.search.setClearButtonEnabled(True)
+        self.search.setMinimumWidth(160)
+        self.search.setMaximumWidth(260)
+        self.search.addAction(theme.get().icon("search"), QLineEdit.TrailingPosition)
+        self.search.returnPressed.connect(self.run_search)
+        self.search.textChanged.connect(lambda t: self.end_search() if not t else None)
+        th.addWidget(self.search)
+        v.addWidget(top)
+
+        bar = QWidget()
+        bar.setObjectName("CommandBar")
+        bh = QHBoxLayout(bar)
+        bh.setContentsMargins(6, 0, 6, 4)
+        self.newdir_btn = QPushButton(theme.get().icon("new-folder"), "New folder")
+        self.newdir_btn.setFlat(True)
+        self.newdir_btn.clicked.connect(self.new_folder)
+        bh.addWidget(self.newdir_btn)
+        bh.addStretch(1)
+        self.hidden_box = QCheckBox("Hidden items")
+        self.hidden_box.setToolTip("Show hidden files and folders (Ctrl+H)")
+        self.hidden_box.toggled.connect(self._toggle_hidden)
+        bh.addWidget(self.hidden_box)
+        v.addWidget(bar)
+
+        self.split = QSplitter(Qt.Horizontal)
+        self.nav = NavPane()
+        self.nav.navigate.connect(self._nav_clicked)
+        self.split.addWidget(self.nav)
+
+        self.model = DirModel(self.settings, self)
+        self.model.show_hidden = False
+        self.model.entry_filter = self._entry_visible
+        self.model.directoryLoaded.connect(self._loaded)
+        self.view = QTreeView()
+        self.view.setObjectName("FileView")
+        self.view.setModel(self.model)
+        self.view.setRootIsDecorated(False)
+        self.view.setItemsExpandable(False)
+        self.view.setSortingEnabled(True)
+        self.view.header().setSortIndicator(NAME, Qt.AscendingOrder)
+        self.view.setUniformRowHeights(True)
+        self.view.setAllColumnsShowFocus(True)
+        self.view.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.view.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.view.setSelectionMode(QAbstractItemView.ExtendedSelection if self.req.multiple
+                                   else QAbstractItemView.SingleSelection)
+        self.view.setDragEnabled(False)
+        self.view.setAcceptDrops(False)
+        hdr = self.view.header()
+        hdr.setSectionResizeMode(QHeaderView.Interactive)
+        hdr.setStretchLastSection(False)
+        em = self.fontMetrics().averageCharWidth()
+        for i, c in enumerate(COLUMNS):
+            hdr.resizeSection(i, max(60, em * c.width))
+            hdr.setSectionHidden(i, i >= 4)
+        hdr.resizeSection(NAME, max(260, em * 42))
+        self.view.doubleClicked.connect(self._activated)
+        self.view.selectionModel().selectionChanged.connect(self._selection_changed)
+
+        self.results = QTreeWidget()
+        self.results.setObjectName("FileView")
+        self.results.setHeaderLabels(["Name", "Folder"])
+        self.results.setRootIsDecorated(False)
+        self.results.header().resizeSection(0, 260)
+        self.results.setSelectionMode(QAbstractItemView.ExtendedSelection if self.req.multiple
+                                      else QAbstractItemView.SingleSelection)
+        self.results.itemDoubleClicked.connect(self._result_activated)
+        self.results.itemSelectionChanged.connect(self._selection_changed)
+
+        self.content = QStackedWidget()
+        self.content.addWidget(self.view)
+        self.content.addWidget(self.results)
+        self.split.addWidget(self.content)
+        self.split.setStretchFactor(1, 1)
+        self.split.setSizes([220, 700])
+        v.addWidget(self.split, 1)
+
+        bottom = QWidget()
+        bottom.setObjectName("ChooserBottom")
+        bv = QVBoxLayout(bottom)
+        bv.setContentsMargins(10, 8, 10, 10)
+        row = QHBoxLayout()
+        label = {SAVE: "File name:", SAVE_FILES: "Folder:"}.get(
+            self.req.mode, "Folder:" if self.req.directory else "File name:")
+        row.addWidget(QLabel(label))
+        self.name_edit = QLineEdit()
+        self.name_edit.textChanged.connect(self._update_accept)
+        self.name_edit.returnPressed.connect(self.try_accept)
+        row.addWidget(self.name_edit, 1)
+        self.filter_box = QComboBox()
+        self.filter_box.setMinimumWidth(160)
+        for name, rules in self.req.filters:
+            self.filter_box.addItem(filter_label(name, rules))
+        if not self.req.filters:
+            self.filter_box.addItem("All files")
+            self.filter_box.setEnabled(False)
+        if self.req.current_filter in self.req.filters:
+            self.filter_box.setCurrentIndex(self.req.filters.index(self.req.current_filter))
+        self.filter_box.currentIndexChanged.connect(self._filter_changed)
+        self.filter_box.setVisible(not self.req.directory and self.req.mode != SAVE_FILES)
+        row.addWidget(self.filter_box)
+        bv.addLayout(row)
+
+        self.choice_widgets = {}
+        if self.req.choices:
+            crow = QHBoxLayout()
+            for cid, label, opts, default in self.req.choices:
+                if not opts:
+                    w = QCheckBox(label)
+                    w.setChecked(default == "true")
+                    crow.addWidget(w)
+                else:
+                    crow.addWidget(QLabel(label))
+                    w = QComboBox()
+                    for oid, olabel in opts:
+                        w.addItem(olabel, oid)
+                    i = w.findData(default)
+                    if i >= 0:
+                        w.setCurrentIndex(i)
+                    crow.addWidget(w)
+                self.choice_widgets[cid] = w
+            crow.addStretch(1)
+            bv.addLayout(crow)
+
+        brow = QHBoxLayout()
+        self.status = QLabel()
+        self.status.setStyleSheet("color: palette(placeholder-text);")
+        brow.addWidget(self.status, 1)
+        self.buttons = QDialogButtonBox()
+        self.accept_btn = self.buttons.addButton(self.req.accept_label,
+                                                 QDialogButtonBox.AcceptRole)
+        self.buttons.addButton(QDialogButtonBox.Cancel)
+        self.accept_btn.setDefault(True)
+        self.buttons.accepted.connect(self.try_accept)
+        self.buttons.rejected.connect(self.reject)
+        brow.addWidget(self.buttons)
+        bv.addLayout(brow)
+        v.addWidget(bottom)
+
+        from PySide6.QtGui import QKeySequence, QShortcut
+        for seq, fn in (("Alt+Left", self.back), ("Alt+Right", self.forward),
+                        ("Alt+Up", self.up), ("Backspace", self._backspace),
+                        ("Ctrl+H", self.hidden_box.toggle), ("Ctrl+L", self.address.start_edit),
+                        ("Ctrl+F", self.search.setFocus), ("F5", self.refresh)):
+            QShortcut(QKeySequence(seq), self, fn)
+
+    def _apply_theme(self):
+        from caracal.explorer import theme
+        from caracal.dialogs import setting
+        try:
+            from caracal.theme import apply_theme
+            apply_theme(setting(self.settings, "theme"))
+        except Exception:
+            pass
+        t = theme.get()
+        self.setPalette(t.palette())
+        self.setStyleSheet(t.stylesheet())
+        self.setFont(t.font(self.font()))
+
+    def _load_places(self):
+        from caracal.explorer import places
+        from caracal.explorer.navpane import LABEL_DEFAULTS
+        self.nav.style = str(self.settings.value("explorer/layout", "win10") or "win10")
+        self.nav.labels = {k: str(self.settings.value("explorer/label_" + k, "") or "")
+                           for k in LABEL_DEFAULTS}
+        try:
+            import json
+            self.nav.hidden = set(json.loads(self.settings.value("explorer/nav_hidden", "[]")
+                                             or "[]"))
+        except ValueError:
+            self.nav.hidden = set()
+        self.nav.hidden.add("trash")
+        raw = self.settings.value("explorer/pinned", "")
+        try:
+            import json
+            pins = json.loads(raw) if raw else None
+        except ValueError:
+            pins = None
+        if pins is None:
+            pins = [p for _n, p, _i in places.user_dirs()[:4]]
+        self.nav.pinned = [p for p in pins if isinstance(p, str)]
+        try:
+            from caracal.model import load_drives, refresh_states
+            drives = load_drives()
+            refresh_states(drives)
+            self.nav.drives = drives
+        except Exception:
+            self.nav.drives = []
+        try:
+            from caracal import user_mounts
+            locs = user_mounts.load_locations()
+            user_mounts.refresh_states(locs)
+            self.nav.locations = locs
+        except Exception:
+            self.nav.locations = []
+        self.nav.rebuild()
+        self._drop_add_item()
+
+    def _drop_add_item(self):
+        """No "Add network location…" in a file dialog."""
+        m = self.nav.model_
+
+        def walk(parent):
+            for r in reversed(range(m.rowCount(parent))):
+                idx = m.index(r, 0, parent)
+                if idx.data(Qt.UserRole) == "net:add":
+                    m.removeRow(r, parent)
+                else:
+                    walk(idx)
+        walk(m.index(-1, -1))
+
+    def _start_folder(self):
+        r = self.req
+        for cand in (os.path.dirname(r.current_file) if r.current_file else "", r.current_folder,
+                     self.settings.value("filechooser/last/" + (r.app_id or "_"), ""),
+                     self.settings.value("filechooser/last/_", "")):
+            if cand and fsinfo.call(os.path.isdir, cand, default=False, timeout=1.0):
+                return cand
+        return os.path.expanduser("~")
+
+    # -- navigation ----------------------------------------------------------------------
+
+    def _nav_clicked(self, loc):
+        if loc == "caracal:home":
+            self.go(os.path.expanduser("~"))
+        elif loc.startswith("net:sys:"):
+            d = next((d for d in self.nav.drives if d.id == loc[8:]), None)
+            if d is not None:
+                self._open_drive(d)
+        elif loc.startswith("net:user:"):
+            l_ = next((x for x in self.nav.locations if x.id == loc[9:]), None)
+            if l_ is not None:
+                self._open_location(l_)
+        elif loc.startswith("device:"):
+            from caracal.explorer import places
+            self.status.setText("Mounting %s…" % loc[7:])
+            run_async(self, lambda: places.mount_device(loc[7:]),
+                      lambda mp, err: self.go(mp) if mp and not err else
+                      self.status.setText("Couldn't open the drive: %s" % (err or "unknown")))
+        elif loc.startswith("/"):
+            self.go(loc)
+
+    def _open_drive(self, d):
+        if d.state in ("connected", "ready") or fsinfo.is_mounted(d.mount_point):
+            self.go(d.mount_point)
+            return
+        self.status.setText("Connecting %s…" % d.name)
+        from caracal import cli
+        run_async(self, lambda: cli._helper("connect", {"id": d.id}),
+                  lambda res, err: self.go(d.mount_point) if res and res[0] else
+                  self.status.setText("Couldn't connect %s. %s" % (
+                      d.name, (res[1] if res else err) or "")))
+
+    def _open_location(self, l_):
+        if l_.state == "connected":
+            self.go(l_.mount_point)
+            return
+        from caracal import user_mounts
+        self.status.setText("Connecting %s…" % l_.name)
+
+        def wait():
+            user_mounts.connect(l_)
+            for _ in range(60):
+                if fsinfo.is_mounted(l_.mount_point):
+                    return True
+                time.sleep(0.5)
+            return False
+        run_async(self, wait, lambda ok, err: self.go(l_.mount_point) if ok else
+                  self.status.setText("Couldn't connect %s. %s" % (l_.name, err or "")))
+
+    def go(self, path, record=True):
+        if not path:
+            return
+        path = os.path.abspath(os.path.expanduser(path))
+        kind = fsinfo.call(lambda p: "file" if os.path.isfile(p) else
+                           "dir" if os.path.isdir(p) else "missing", path, default="slow",
+                           timeout=1.0, mark_dead=False)
+        if kind == "missing":
+            self.status.setText("Can't find “%s”." % path)
+            return
+        if kind == "file":
+            self.go(os.path.dirname(path))
+            if self.req.mode == SAVE:
+                self.name_edit.setText(os.path.basename(path))
+            else:
+                self._pending_select = path
+            return
+        self.end_search(clear=True)
+        if record:
+            del self.history[self.hpos + 1:]
+            if not self.history or self.history[-1] != path:
+                self.history.append(path)
+            self.hpos = len(self.history) - 1
+        self.folder = path
+        self.address.set_location(path)
+        self.model.setRootPath(path)
+        self.back_btn.setEnabled(self.hpos > 0)
+        self.fwd_btn.setEnabled(self.hpos < len(self.history) - 1)
+        self.up_btn.setEnabled(path != "/")
+        self.search.setPlaceholderText("Search %s" % (os.path.basename(path) or path))
+        if not self.nav.reveal(path):
+            self.nav.select_location(path)
+        self.status.setText("")
+        self._update_accept()
+
+    def back(self):
+        if self.hpos > 0:
+            self.hpos -= 1
+            self.go(self.history[self.hpos], record=False)
+
+    def forward(self):
+        if self.hpos < len(self.history) - 1:
+            self.hpos += 1
+            self.go(self.history[self.hpos], record=False)
+
+    def up(self):
+        if self.folder and self.folder != "/":
+            child = self.folder
+            self.go(os.path.dirname(self.folder.rstrip("/")) or "/")
+            self._pending_select = child
+
+    def _backspace(self):
+        if not (self.name_edit.hasFocus() or self.search.hasFocus() or
+                self.address.edit.hasFocus()):
+            self.up()
+
+    def refresh(self):
+        self.model.reload()
+
+    def _loaded(self, _path):
+        if self.model.error:
+            self.status.setText(self.model.error)
+        pending = getattr(self, "_pending_select", None)
+        self._pending_select = None
+        if pending:
+            idx = self.model.index_for_path(pending)
+            if idx.isValid():
+                self.view.selectionModel().select(
+                    idx, QItemSelectionModel.ClearAndSelect | QItemSelectionModel.Rows)
+                self.view.setCurrentIndex(idx)
+                self.view.scrollTo(idx)
+
+    # -- filtering -----------------------------------------------------------------------
+
+    def _globs(self):
+        i = self.filter_box.currentIndex()
+        if not self.req.filters or not (0 <= i < len(self.req.filters)):
+            return None
+        return filter_globs(self.req.filters[i][1])
+
+    def _entry_visible(self, e):
+        if e.is_dir:
+            return True
+        if self.req.directory or self.req.mode == SAVE_FILES:
+            return False
+        return name_matches(e.name, getattr(self, "_glob_cache", None))
+
+    def _filter_changed(self, _i=None):
+        self._glob_cache = self._globs()
+        self.model._rebuild()
+        if self.req.mode == SAVE:
+            name = self.name_edit.text()
+            globs = self._glob_cache
+            stem, ext = os.path.splitext(name)
+            if globs and ext and not name_matches(name, globs):
+                new = ensure_extension(stem, globs)
+                if new != stem:
+                    self.name_edit.setText(new)
+
+    def _toggle_hidden(self, on):
+        self.model.set_show_hidden(on)
+
+    # -- selection -----------------------------------------------------------------------
+
+    def _selected_paths(self):
+        if self.content.currentWidget() is self.results:
+            return [it.data(0, Qt.UserRole) for it in self.results.selectedItems()]
+        rows = self.view.selectionModel().selectedRows()
+        return [self.model.filePath(i) for i in rows if self.model.filePath(i)]
+
+    def _selection_changed(self, *_a):
+        paths = self._selected_paths()
+        if self.req.mode == OPEN:
+            files = [p for p in paths if self.req.directory or not fsinfo.isdir(p)]
+            if files:
+                text = " ".join('"%s"' % os.path.basename(p) for p in files) \
+                    if len(files) > 1 else os.path.basename(files[0])
+                self.name_edit.blockSignals(True)
+                self.name_edit.setText(text)
+                self.name_edit.blockSignals(False)
+        elif self.req.mode == SAVE and len(paths) == 1 and not fsinfo.isdir(paths[0]):
+            self.name_edit.setText(os.path.basename(paths[0]))
+        self._update_accept()
+
+    def _select_stem(self):
+        name = self.name_edit.text()
+        stem = os.path.splitext(name)[0] if not name.startswith(".") else name
+        self.name_edit.setFocus()
+        self.name_edit.setSelection(0, len(stem))
+
+    def _update_accept(self, *_a):
+        if not hasattr(self, "accept_btn"):
+            return
+        if self.req.mode == OPEN and not self.req.directory:
+            ok = bool(self.name_edit.text().strip() or self._selected_paths())
+        elif self.req.mode == SAVE:
+            ok = bool(self.name_edit.text().strip())
+        else:
+            ok = bool(self.folder)
+        self.accept_btn.setEnabled(ok)
+        if self.req.mode == SAVE_FILES or self.req.directory:
+            self.name_edit.blockSignals(True)
+            sel = [p for p in self._selected_paths() if fsinfo.isdir(p)]
+            self.name_edit.setText(sel[0] if len(sel) == 1 and self.req.directory else self.folder)
+            self.name_edit.blockSignals(False)
+
+    def _activated(self, index):
+        path = self.model.filePath(index)
+        if not path:
+            return
+        if fsinfo.isdir(path):
+            self.go(path)
+        elif self.req.mode != SAVE_FILES:
+            self.try_accept()
+
+    def _result_activated(self, item, _col):
+        path = item.data(0, Qt.UserRole)
+        if fsinfo.isdir(path):
+            self.go(path)
+        elif self.req.mode == SAVE:
+            self.go(os.path.dirname(path))
+            self.name_edit.setText(os.path.basename(path))
+        else:
+            self.try_accept()
+
+    # -- search --------------------------------------------------------------------------
+
+    def run_search(self):
+        text = self.search.text().strip()
+        if not text or not self.folder:
+            self.end_search()
+            return
+        self.search_gen += 1
+        gen, root = self.search_gen, self.folder
+        self.results.clear()
+        self.content.setCurrentWidget(self.results)
+        self.status.setText("Searching…")
+        dirs_only = self.req.directory or self.req.mode == SAVE_FILES
+        globs = getattr(self, "_glob_cache", None)
+        started = time.monotonic()
+
+        def work():
+            hits, source = _search_index(text, root)
+            if hits is None:
+                hits, source = _search_walk(text, root, lambda: gen != self.search_gen), "folder"
+            return [(p, d) for p, d in hits
+                    if (d or (not dirs_only and name_matches(os.path.basename(p), globs)))], source
+
+        def done(res, err):
+            if gen != self.search_gen:
+                return
+            if err or res is None:
+                self.status.setText("Search failed: %s" % err)
+                return
+            hits, source = res
+            from caracal.explorer import theme
+            for p, is_dir in hits[:SEARCH_LIMIT]:
+                it = QTreeWidgetItem([os.path.basename(p), os.path.dirname(p)])
+                it.setIcon(0, theme.get().icon("folder") if is_dir else
+                           theme.file_info_icon(p))
+                it.setData(0, Qt.UserRole, p)
+                it.setToolTip(0, p)
+                self.results.addTopLevelItem(it)
+            secs = time.monotonic() - started
+            self.status.setText("%d result%s%s · %s · %.1f s" % (
+                min(len(hits), SEARCH_LIMIT), "" if len(hits) == 1 else "s",
+                "+" if len(hits) > SEARCH_LIMIT else "",
+                "from the search index" if source == "index" else "searched the folder", secs))
+        run_async(self, work, done)
+
+    def end_search(self, clear=False):
+        self.search_gen += 1
+        if clear:
+            self.search.blockSignals(True)
+            self.search.clear()
+            self.search.blockSignals(False)
+        if self.content.currentWidget() is self.results:
+            self.content.setCurrentWidget(self.view)
+            self.status.setText("")
+
+    # -- actions -------------------------------------------------------------------------
+
+    def new_folder(self):
+        if not self.folder:
+            return
+        name, ok = QInputDialog.getText(self, "New folder", "Name:", text="New folder")
+        name = (name or "").strip()
+        if not ok or not name:
+            return
+        path = os.path.join(self.folder, name)
+        try:
+            os.mkdir(path)
+        except OSError as exc:
+            QMessageBox.warning(self, "New folder", "Couldn't create the folder: %s" %
+                                exc.strerror)
+            return
+        self._pending_select = path
+        self.model.reload()
+
+    def try_accept(self):
+        r = self.req
+        if r.mode == OPEN:
+            paths = self._open_paths()
+            if paths is None:
+                return
+        elif r.mode == SAVE:
+            paths = self._save_path()
+            if paths is None:
+                return
+        else:
+            paths = self._save_files_paths()
+            if paths is None:
+                return
+        r.paths = paths
+        for cid, w in self.choice_widgets.items():
+            r.chosen[cid] = ("true" if w.isChecked() else "false") if isinstance(w, QCheckBox) \
+                else (w.currentData() or "")
+        i = self.filter_box.currentIndex()
+        if r.filters and 0 <= i < len(r.filters):
+            r.chosen_filter = r.filters[i]
+        self._remember()
+        self.accept()
+
+    def _open_paths(self):
+        typed = self.name_edit.text().strip()
+        sel = self._selected_paths()
+        if self.req.directory:
+            dirs = [p for p in sel if fsinfo.isdir(p)]
+            if typed and typed not in (self.folder,) and not dirs:
+                target = typed if os.path.isabs(typed) else os.path.join(self.folder, typed)
+                if fsinfo.isdir(target):
+                    return [target]
+            return dirs[:None if self.req.multiple else 1] or [self.folder]
+        files = [p for p in sel if not fsinfo.isdir(p)]
+        shown = " ".join('"%s"' % os.path.basename(p) for p in files) if len(files) > 1 else \
+            (os.path.basename(files[0]) if files else "")
+        if files and typed == shown:
+            return files
+        if not typed:
+            return None
+        target = os.path.expanduser(typed)
+        if not os.path.isabs(target):
+            target = os.path.join(self.folder, target)
+        if fsinfo.isdir(target):
+            self.go(target)
+            self.name_edit.clear()
+            return None
+        if fsinfo.call(os.path.isfile, target, default=False, timeout=2.0):
+            return [target]
+        if any(c in typed for c in "*?["):
+            # typed a pattern: use it as a temporary filter, like Windows
+            self._glob_cache = [typed]
+            self.model._rebuild()
+            return None
+        QMessageBox.warning(self, self.req.title, "“%s” wasn't found." % typed)
+        return None
+
+    def _save_path(self):
+        typed = os.path.expanduser(self.name_edit.text().strip())
+        if not typed:
+            return None
+        target = typed if os.path.isabs(typed) else os.path.join(self.folder, typed)
+        if fsinfo.isdir(target):
+            self.go(target)
+            self.name_edit.setText(self.req.current_name if not typed.endswith("/") else "")
+            return None
+        folder = os.path.dirname(target)
+        if not fsinfo.isdir(folder):
+            QMessageBox.warning(self, self.req.title, "The folder “%s” doesn't exist." % folder)
+            return None
+        target = os.path.join(folder, ensure_extension(os.path.basename(target),
+                                                       getattr(self, "_glob_cache", None)))
+        if fsinfo.call(os.path.lexists, target, default=False, timeout=2.0):
+            ans = QMessageBox.question(
+                self, "Confirm Save As",
+                "%s already exists.\nDo you want to replace it?" % os.path.basename(target),
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if ans != QMessageBox.Yes:
+                return None
+        if not os.access(folder, os.W_OK):
+            QMessageBox.warning(self, self.req.title, "You don't have permission to save in "
+                                "“%s”. Choose another folder." % folder)
+            return None
+        return [target]
+
+    def _save_files_paths(self):
+        sel = [p for p in self._selected_paths() if fsinfo.isdir(p)]
+        folder = sel[0] if len(sel) == 1 else self.folder
+        if not folder:
+            return None
+        names = [os.path.basename(f) or f for f in self.req.files]
+        clash = [n for n in names if os.path.lexists(os.path.join(folder, n))]
+        if clash:
+            ans = QMessageBox.question(
+                self, "Confirm Save", "%d file%s already exist%s in %s:\n%s\n\nReplace %s?" % (
+                    len(clash), "" if len(clash) == 1 else "s", "s" if len(clash) == 1 else "",
+                    folder, "\n".join(clash[:8]) + ("\n…" if len(clash) > 8 else ""),
+                    "it" if len(clash) == 1 else "them"),
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if ans != QMessageBox.Yes:
+                return None
+        if not os.access(folder, os.W_OK):
+            QMessageBox.warning(self, self.req.title, "You don't have permission to save in "
+                                "“%s”." % folder)
+            return None
+        return [os.path.join(folder, n) for n in names] if names else [folder]
+
+    def _remember(self):
+        folder = os.path.dirname(self.req.paths[0]) if self.req.paths and (
+            self.req.mode != OPEN or not self.req.directory) else self.folder
+        if folder:
+            self.settings.setValue("filechooser/last/" + (self.req.app_id or "_"), folder)
+            self.settings.setValue("filechooser/last/_", folder)
+
+    def done(self, code):
+        self.search_gen += 1
+        self.settings.setValue("filechooser/geometry", self.saveGeometry())
+        super().done(code)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if self.req.mode == OPEN and not self.req.directory:
+            self.view.setFocus()
+
+
+def _search_index(text, root):
+    """Names under root from Caracal's search index, or None if root isn't indexed."""
+    try:
+        from caracal import indexdb
+        conn = indexdb.connect(readonly=True)
+    except Exception:
+        return None, ""
+    if conn is None:
+        return None, ""
+    try:
+        results, _total, _ms = indexdb.search(conn, text, limit=5000)
+    except Exception:
+        return None, ""
+    prefix = root.rstrip("/") + "/"
+    hits = [(r.path, bool(r.is_dir)) for r in results if r.path.startswith(prefix)]
+    if not hits:
+        # an empty answer only counts if the folder is covered by the index
+        covered = False
+        try:
+            covered = any(root == mp or root.startswith(mp.rstrip("/") + "/")
+                          for (mp,) in conn.execute("SELECT mount_point FROM drives"))
+        except Exception:
+            covered = False
+        if not covered:
+            return None, ""
+    return hits, "index"
+
+
+def _search_walk(text, root, cancelled, limit=SEARCH_LIMIT + 1, seconds=20.0):
+    """Plain name search below root (substring, case-insensitive; * and ? wildcards)."""
+    want = text.lower()
+    wild = any(c in want for c in "*?[")
+    hits, deadline = [], time.monotonic() + seconds
+    stack = [root]
+    while stack and len(hits) < limit and time.monotonic() < deadline and not cancelled():
+        folder = stack.pop()
+        try:
+            with os.scandir(folder) as it:
+                for e in it:
+                    name = e.name
+                    if name.startswith("."):
+                        continue
+                    try:
+                        is_dir = e.is_dir(follow_symlinks=False)
+                    except OSError:
+                        is_dir = False
+                    low = name.lower()
+                    if (fnmatch.fnmatchcase(low, want) if wild else want in low):
+                        hits.append((e.path, is_dir))
+                    if is_dir:
+                        stack.append(e.path)
+        except OSError:
+            continue
+    return hits

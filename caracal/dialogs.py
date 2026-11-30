@@ -674,6 +674,25 @@ class PreferencesDialog(QDialog):
                                "drive notifications); File → Exit Caracal stops it.")
         self.x_tray.setChecked(setting(s, "tray_in_explorer_mode"))
         self.x_default.setChecked(fm1.is_default())
+        from caracal import portal_setup
+        self.x_dialogs = QCheckBox("Use Caracal for Open/Save dialogs in other apps")
+        self.x_dialogs.setToolTip(
+            "Through the desktop's file chooser portal: Flatpak apps, Firefox, Chrome/Chromium "
+            "and most Electron apps (VS Code, Discord…).")
+        self.x_dialogs.setChecked(portal_setup.is_enabled())
+        self.x_dialogs_all = QCheckBox("Also for apps that draw their own dialog "
+                                       "(KDE/Qt and GTK 3 apps; after logging in again)")
+        self.x_dialogs_all.setToolTip(
+            "Sets %s for your session, so these apps ask the portal for their file dialogs. "
+            "On KDE Plasma, KDE apps keep their look." % ", ".join(
+                "%s=%s" % kv for kv in sorted(portal_setup.env_vars().items())))
+        self.x_dialogs_all.setChecked(portal_setup.other_apps_enabled())
+        self.x_dialogs_all.setEnabled(self.x_dialogs.isChecked())
+        self.x_dialogs.toggled.connect(self.x_dialogs_all.setEnabled)
+        if not portal_setup.portal_installed() or not portal_setup.xdp_available():
+            self.x_dialogs.setEnabled(self.x_dialogs.isChecked())
+            self.x_dialogs.setToolTip("Needs xdg-desktop-portal and Caracal's portal files "
+                                      "(installed with the Caracal package).")
         self.x_layout = _combo((("win10", "Windows 10 (ribbon)"), ("win11", "Windows 11 (command bar)")),
                                sv("layout", "win10"))
         self.x_tabs = QCheckBox("Show tabs")
@@ -707,7 +726,7 @@ class PreferencesDialog(QDialog):
                               ("off", "Don't show")), s.value("explorer/sevenzip_menu", "submenu"))
         self.x_terminal = QLineEdit(s.value("explorer/terminal", "") or "")
         self.x_terminal.setPlaceholderText("automatic (konsole, gnome-terminal, …)")
-        for w in (self.x_mode, self.x_default, self.x_tray):
+        for w in (self.x_mode, self.x_default, self.x_tray, self.x_dialogs, self.x_dialogs_all):
             f.addRow(w)
         f.addRow("Layout:", self.x_layout)
         f.addRow(self.x_tabs)
@@ -899,6 +918,33 @@ class PreferencesDialog(QDialog):
         QMessageBox.information(self, "Appearance", "Theme reloaded.\n\nFonts from the theme "
                                 "folder: %s" % added)
 
+    def _save_dialogs(self):
+        from caracal import portal_setup
+        want = self.x_dialogs.isChecked()
+        want_all = want and self.x_dialogs_all.isChecked()
+        notes = []
+        try:
+            if want != portal_setup.is_enabled():
+                portal_setup.enable() if want else portal_setup.disable()
+                if portal_setup.restart_portal():
+                    notes.append("Open/Save dialogs in other apps now use %s. Apps that "
+                                 "were already open may need a restart."
+                                 % ("Caracal" if want else "the desktop's own dialog again"))
+                else:
+                    notes.append("Log out and back in for the Open/Save dialog change to "
+                                 "take effect.")
+            if want_all != portal_setup.other_apps_enabled():
+                portal_setup.set_other_apps(want_all)
+                notes.append("KDE/Qt and GTK apps switch %s the next time you log in."
+                             % ("to Caracal's dialogs" if want_all else "back to their own "
+                                "dialogs"))
+        except OSError as exc:
+            QMessageBox.warning(self, "Preferences", "Couldn't change the Open/Save dialog "
+                                "setting: %s" % exc)
+            return
+        if notes:
+            QMessageBox.information(self, "Preferences", "\n\n".join(notes))
+
     def _open_theme_folder(self):
         from PySide6.QtCore import QUrl
         from PySide6.QtGui import QDesktopServices
@@ -932,6 +978,7 @@ class PreferencesDialog(QDialog):
             err = fm1.set_default(s, self.x_default.isChecked())
             if err:
                 QMessageBox.warning(self, "Preferences", err)
+        self._save_dialogs()
         d = xtheme.ensure_theme_dir()
         path = os.path.join(d, "theme.json")
         try:

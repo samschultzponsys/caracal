@@ -1,5 +1,5 @@
 Name:           caracal
-Version:        2.7
+Version:        2.8
 Release:        1
 Summary:        Map SMB and NFS network drives as persistent systemd mounts
 License:        Apache-2.0
@@ -26,6 +26,8 @@ Requires:       nfs-utils
 # Desktop search service (KRunner / GNOME Shell) and PDF text for content search
 Recommends:     python3-gobject
 Recommends:     poppler-utils
+# Caracal's Open/Save dialogs for other apps (file chooser portal backend)
+Recommends:     xdg-desktop-portal
 Suggests:       nautilus-python
 # Music/video details columns in Explorer (ffprobe)
 Suggests:       ffmpeg-free
@@ -94,6 +96,8 @@ pkill -USR1 -x catamount >/dev/null 2>&1 || :
 %{_datadir}/icons/hicolor/scalable/apps/com.spazcat.Caracal.svg
 %{_datadir}/icons/hicolor/symbolic/apps/com.spazcat.Caracal-symbolic.svg
 %{_datadir}/dbus-1/services/com.spazcat.Caracal.SearchProvider.service
+%{_datadir}/xdg-desktop-portal/portals/caracal.portal
+%{_datadir}/dbus-1/services/org.freedesktop.impl.portal.desktop.caracal.service
 %{_datadir}/krunner/dbusplugins/com.spazcat.Caracal.desktop
 %{_datadir}/gnome-shell/search-providers/com.spazcat.Caracal.search-provider.ini
 %{_datadir}/kio/servicemenus/com.spazcat.Caracal.search.desktop

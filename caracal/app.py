@@ -90,6 +90,10 @@ def main(argv=None):
         if not user_mounts.ID_RE.match(loc_id):
             return 2
         return 0 if user_mounts.wait_for_uploads(loc_id, timeout=120) else 1
+    if "--portal" in argv:
+        # Open/Save dialogs for other apps (xdg-desktop-portal backend, D-Bus activated)
+        from caracal import portal
+        return portal.main(argv)
     if "--version" in argv:
         print("%s %s" % (APP_NAME, __version__))
         return 0

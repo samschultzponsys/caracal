@@ -2,6 +2,40 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-11-30 — v2.8: Caracal as the Open/Save dialog (file chooser portal)
+
+Sam: "Browse" in other apps still opened Dolphin's (KDE's) dialog. Not a GitHub issue.
+- caracal/portal.py: `caracal --portal`, D-Bus activated as
+  org.freedesktop.impl.portal.desktop.caracal (data/portal/*.service + caracal.portal).
+  Implements impl.portal.FileChooser OpenFile/SaveFile/SaveFiles at
+  /org/freedesktop/portal/desktop via Gio (same pattern as fm1.py; Qt's xcb dispatcher is
+  GLib-based, with a timer pump fallback). Replies when the dialog closes; exports
+  impl.portal.Request.Close at the handle. Separate process from the tray app; exits after
+  10 min idle, and on SIGUSR1 (package upgrade) once dialogs close. Strips
+  PLASMA_INTEGRATION_USE_PORTAL / QT_QPA_PLATFORMTHEME=xdgdesktopportal / GTK_USE_PORTAL from
+  its own env. X11 parent via QWindow.fromWinId + setTransientParent; Wayland parent handles
+  ignored (no public Qt API for xdg-foreign).
+- caracal/filechooser.py: Request (portal options → data, result() → a{sv} values) and
+  FileChooserDialog: NavPane (no Trash / Add network location), AddressBar, DirModel with
+  the new DirModel.entry_filter hook (type filters; dirs only for directory/SaveFiles), search
+  (index if the folder is indexed, else bounded name walk), choices, New folder, Hidden items,
+  overwrite confirm, auto extension from the filter, last folder per app_id in QSettings
+  filechooser/last/<app_id>. Bottom panel must NOT be named #StatusBar (Explorer's
+  stylesheet caps its height → buttons vanished).
+- caracal/portal_setup.py: enable/disable edits the user portals.conf actually in effect
+  (x-d-p reads only the first file: user dir → /etc → XDG_CONFIG_DIRS → /usr/share, and
+  <desktop>-portals.conf before portals.conf); a new file is seeded from the system one and
+  marked; value is "caracal;<previous or default>" so removal of Caracal falls back.
+  Restarts xdg-desktop-portal.service (try-restart). "Other apps" switch writes
+  environment.d + plasma-workspace/env: PLASMA_INTEGRATION_USE_PORTAL=1 on KDE (keeps KDE
+  look), QT_QPA_PLATFORMTHEME=xdgdesktopportal elsewhere (only if unset), GTK_USE_PORTAL=1.
+- Preferences → Explorer: two checkboxes (_save_dialogs).
+- Verified here (Xvfb + dbus-run-session, scratchpad pt/): gdbus calls to the backend for
+  open with filters/choices, save (ext added, last folder), cancel, directory pick, SaveFiles
+  cancelled through Request.Close. Not verified: real xdg-desktop-portal routing on Plasma,
+  Flatpak document-portal paths, PLASMA_INTEGRATION_USE_PORTAL in a real KDE app, Wayland
+  focus/stacking. First thing to check if Sam reports problems.
+
 ## 2026-11-25 — v2.7: search results sort
 
 Sam (screenshot): sort by size broken in search results. results_model (QStandardItemModel)

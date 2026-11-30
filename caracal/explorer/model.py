@@ -103,6 +103,7 @@ class DirModel(QAbstractItemModel):
         self.error = ""             # why the folder couldn't be read ("" = fine)
         self.all_entries = []
         self.filters = {}           # column -> set of bucket labels to show (header filters)
+        self.entry_filter = None    # extra test per Entry (file dialogs: type filters)
         self.visible_cols = {NAME, DATE, TYPE, SIZE}
         self.cache_lookup = None    # path -> (rows, root id) from the search index, or None
         self.timing = {}            # last load: index_s (shown from index), share_s (live)
@@ -287,7 +288,8 @@ class DirModel(QAbstractItemModel):
     def _rebuild(self):
         self.beginResetModel()
         self.entries = [e for e in self.all_entries
-                        if (self.show_hidden or not e.hidden) and self.passes_filters(e)]
+                        if (self.show_hidden or not e.hidden) and self.passes_filters(e)
+                        and (self.entry_filter is None or self.entry_filter(e))]
         self._sort_entries(self.entries)
         self.groups = []
         gcol = self.group_col()
