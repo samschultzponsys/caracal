@@ -248,6 +248,31 @@ def restart_portal():
     return r.returncode == 0
 
 
+# -- on by default --------------------------------------------------------------------
+
+DEFAULTS_KEY = "filechooser/defaults_applied"
+
+
+def apply_defaults(settings):
+    """Once per user: turn both switches on (Caracal is meant to replace the file explorer,
+    dialogs included). Turning them off in Preferences afterwards sticks. Returns True if
+    anything changed. Blocking (restarts the portal): run it off the UI thread."""
+    if settings.value(DEFAULTS_KEY, False) in (True, "true", "1"):
+        return False
+    if not (portal_installed() and xdp_available()):
+        return False          # try again on a later start (e.g. portal installed later)
+    settings.setValue(DEFAULTS_KEY, True)
+    changed = False
+    if not is_enabled():
+        enable()
+        restart_portal()
+        changed = True
+    if not other_apps_enabled():
+        set_other_apps(True)
+        changed = True
+    return changed
+
+
 # -- other apps (environment variables, next login) ---------------------------------------
 
 def env_vars():

@@ -154,6 +154,7 @@ def main(argv=None):
         QTimer.singleShot(0, lambda: _reopen(win, restore, handle))
     from caracal.explorer import fm1
     fm1.maybe_serve(win)
+    _default_dialogs()
 
     def handle(msg):
         if msg.startswith("explore\t"):
@@ -187,6 +188,20 @@ def main(argv=None):
     tick.timeout.connect(lambda: upgraded and (upgraded.clear(), win.restart_for_update()))
     tick.start(1000)
     return app.exec()
+
+
+def _default_dialogs():
+    """First start of 2.9+: Caracal's Open/Save dialogs on by default (see portal_setup)."""
+    import threading
+    from PySide6.QtCore import QSettings
+
+    def work():
+        try:
+            from caracal import portal_setup
+            portal_setup.apply_defaults(QSettings("caracal", "caracal"))
+        except Exception:     # never get in the way of starting up
+            pass
+    threading.Thread(target=work, daemon=True).start()
 
 
 def _reopen(win, state, handle):

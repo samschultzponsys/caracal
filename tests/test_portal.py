@@ -96,6 +96,31 @@ class PortalsConfTests(unittest.TestCase):
                                           "QT_QPA_PLATFORMTHEME": "qt6ct"}):
             self.assertNotIn("QT_QPA_PLATFORMTHEME", ps.env_vars())
 
+    def test_defaults_applied_once(self):
+        self._sys("kde-portals.conf", KDE_SYSTEM)
+
+        class Settings(dict):
+            def value(self, k, d=None):
+                return self.get(k, d)
+
+            def setValue(self, k, v):
+                self[k] = v
+        st = Settings()
+        with mock.patch.object(ps, "portal_installed", lambda: True), \
+                mock.patch.object(ps, "xdp_available", lambda: True), \
+                mock.patch.object(ps, "restart_portal", lambda: True):
+            self.assertTrue(ps.apply_defaults(st))
+            self.assertTrue(ps.is_enabled())
+            self.assertTrue(ps.other_apps_enabled())
+            ps.disable()                      # user turns it off: stays off
+            ps.set_other_apps(False)
+            self.assertFalse(ps.apply_defaults(st))
+            self.assertFalse(ps.is_enabled())
+        fresh = Settings()
+        with mock.patch.object(ps, "portal_installed", lambda: False):
+            self.assertFalse(ps.apply_defaults(fresh))
+            self.assertNotIn(ps.DEFAULTS_KEY, fresh)   # retried once the portal is there
+
 
 @unittest.skipUnless(HAVE_QT, "PySide6 not installed")
 class FileChooserDataTests(unittest.TestCase):

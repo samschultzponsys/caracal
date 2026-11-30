@@ -2,6 +2,15 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-11-30 — v2.9: dialogs on by default
+
+Sam: anyone using Caracal wants it as their explorer, so dialogs should default on.
+portal_setup.apply_defaults(settings) runs once per user from app.main (background thread):
+enables the portal routing (+ restart) and the "other apps" env, then sets
+filechooser/defaults_applied so a later opt-out in Preferences sticks. Skipped (and retried
+next start) while the portal backend files or xdg-desktop-portal are missing. Runs in the tray
+app only, not in `--portal` / CLI paths.
+
 ## 2026-11-30 — v2.8: Caracal as the Open/Save dialog (file chooser portal)
 
 Sam: "Browse" in other apps still opened Dolphin's (KDE's) dialog. Not a GitHub issue.

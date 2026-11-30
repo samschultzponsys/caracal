@@ -2,6 +2,10 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [2.9] - 2026-11-30
+
+- **Caracal's Open/Save dialogs are now on by default**, for every app that can use them (including KDE/Qt and GTK 3 apps after you next log in). This happens once, the first time 2.9 starts; if you turn either switch off in Preferences → Explorer, it stays off.
+
 ## [2.8] - 2026-11-30
 
 - **Caracal's Open/Save dialogs in other apps.** Preferences → Explorer → **Use Caracal for Open/Save dialogs in other apps** replaces the "Browse…" dialog in Flatpak apps, Firefox, Chrome/Chromium and most Electron apps (VS Code, Discord…) with Caracal's: the same navigation pane with your network drives and locations (a drive that isn't connected connects when you click it), address bar, Quick access, type filters, a search box (instant on indexed drives), New folder and Hidden items. Save dialogs add the file type's extension and ask before replacing a file. Each app reopens in the folder it last used.

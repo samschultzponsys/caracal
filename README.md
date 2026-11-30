@@ -188,7 +188,9 @@ in the tray menu and under Network in Explorer.
 
 ### Open/Save dialogs in other apps
 
-Preferences → Explorer → **Use Caracal for Open/Save dialogs in other apps** makes the
+On by default (set up the first time Caracal starts; KDE/Qt and GTK apps follow after
+your next login). Preferences → Explorer → **Use Caracal for Open/Save dialogs in other apps**
+(and **Also for apps that draw their own dialog**) turn it off; that choice sticks. It makes the
 "Browse…", "Open" and "Save as" dialogs of other apps Caracal's: Explorer's navigation pane
 (Quick access, your network drives and locations; a drive that isn't connected connects when
 you click it), address bar, type filters, search (instant on indexed drives), New folder and

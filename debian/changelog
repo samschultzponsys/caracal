@@ -1,3 +1,9 @@
+caracal (2.9) unstable; urgency=medium
+
+  * Caracal's Open/Save dialogs are on by default. See CHANGELOG.md.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Mon, 30 Nov 2026 21:00:00 +0000
+
 caracal (2.8) unstable; urgency=medium
 
   * Caracal's Open/Save dialogs for other apps (file chooser portal
