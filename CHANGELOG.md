@@ -2,6 +2,10 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [3.0] - 2026-12-01
+
+- **Caracal is now the default file manager out of the box**: folders you open from other apps, and "Show in folder" / "Open containing folder", open in Caracal Explorer. This happens once, the first time 3.0 starts; Preferences → Explorer → **Make it the default file manager** turns it off (the previous file manager comes back) and that choice sticks.
+
 ## [2.9] - 2026-11-30
 
 - **Caracal's Open/Save dialogs are now on by default**, for every app that can use them (including KDE/Qt and GTK 3 apps after you next log in). This happens once, the first time 2.9 starts; if you turn either switch off in Preferences → Explorer, it stays off.

@@ -70,6 +70,23 @@ def set_default(settings, on):
     return ""
 
 
+DEFAULTS_KEY = "explorer/fm_default_applied"
+
+
+def apply_default(settings):
+    """Once per user: make Caracal the default file manager (it's meant to replace the file
+    explorer). Turning it off in Preferences afterwards sticks. Returns True if it changed
+    anything. Blocking (runs xdg-mime): run it off the UI thread."""
+    if settings.value(DEFAULTS_KEY, False) in (True, "true", "1"):
+        return False
+    if not shutil.which("xdg-mime"):
+        return False          # try again on a later start
+    settings.setValue(DEFAULTS_KEY, True)
+    if is_default():
+        return False
+    return set_default(settings, True) == ""
+
+
 def maybe_serve(ctl):
     """Own org.freedesktop.FileManager1 while we're the default file manager.
 

@@ -2,6 +2,15 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-01 — v3.0 (not released yet): default file manager by default
+
+Sam: default the file manager too, ready for the next release. fm1.apply_default(settings)
+runs once per user (key explorer/fm_default_applied) from app._apply_defaults, together with
+portal_setup.apply_defaults, in run_async; if it changed anything, fm1.maybe_serve(win) runs
+on the UI thread so FileManager1 is answered in this session. Skipped and retried while
+xdg-mime is missing. Release = run the Release workflow with publish (tag pushes are blocked
+from the cloud sessions; `gh api .../dispatches` works).
+
 ## 2026-11-30 — v2.9: dialogs on by default
 
 Sam: anyone using Caracal wants it as their explorer, so dialogs should default on.

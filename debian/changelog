@@ -1,3 +1,9 @@
+caracal (3.0) unstable; urgency=medium
+
+  * Caracal is the default file manager out of the box. See CHANGELOG.md.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Tue, 01 Dec 2026 12:00:00 +0000
+
 caracal (2.9) unstable; urgency=medium
 
   * Caracal's Open/Save dialogs are on by default. See CHANGELOG.md.

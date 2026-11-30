@@ -163,3 +163,26 @@ class FileChooserDataTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DefaultFileManagerTests(unittest.TestCase):
+    def test_applied_once(self):
+        from caracal.explorer import fm1
+
+        class Settings(dict):
+            def value(self, k, d=None):
+                return self.get(k, d)
+
+            def setValue(self, k, v):
+                self[k] = v
+        st, calls = Settings(), []
+        with mock.patch.object(fm1.shutil, "which", lambda _n: "/usr/bin/xdg-mime"), \
+                mock.patch.object(fm1, "is_default", lambda: False), \
+                mock.patch.object(fm1, "set_default", lambda s, on: calls.append(on) or ""):
+            self.assertTrue(fm1.apply_default(st))
+            self.assertFalse(fm1.apply_default(st))       # turned off later: stays off
+        self.assertEqual(calls, [True])
+        fresh = Settings()
+        with mock.patch.object(fm1.shutil, "which", lambda _n: None):
+            self.assertFalse(fm1.apply_default(fresh))
+        self.assertNotIn(fm1.DEFAULTS_KEY, fresh)

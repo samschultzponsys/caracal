@@ -179,8 +179,9 @@ in the tray menu and under Network in Explorer.
   or `sftp://…` to connect), search box (instant on indexed drives), preview pane,
   thumbnails, Open with, Properties, templates, copy/cut/paste and drag-and-drop with
   other apps, Trash and undo (Ctrl+Z), Explorer's keyboard shortcuts.
-- **Default file manager:** Preferences → Explorer → "Make it the default file manager".
-  The previous one is restored when you turn it off.
+- **Default file manager:** on by default (set once, the first time Caracal starts).
+  Preferences → Explorer → "Make it the default file manager" turns it off and restores the
+  previous one; that choice sticks.
 - **Open/Save dialogs in other apps:** see [Open/Save dialogs](#opensave-dialogs-in-other-apps).
 - **Light/dark just for Explorer:** View → Theme.
 - **No tray icon in explorer mode** (optional); Caracal keeps working in the background, and

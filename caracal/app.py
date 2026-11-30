@@ -154,7 +154,7 @@ def main(argv=None):
         QTimer.singleShot(0, lambda: _reopen(win, restore, handle))
     from caracal.explorer import fm1
     fm1.maybe_serve(win)
-    _default_dialogs()
+    _apply_defaults(win)
 
     def handle(msg):
         if msg.startswith("explore\t"):
@@ -190,18 +190,32 @@ def main(argv=None):
     return app.exec()
 
 
-def _default_dialogs():
-    """First start of 2.9+: Caracal's Open/Save dialogs on by default (see portal_setup)."""
-    import threading
+def _apply_defaults(win):
+    """Once per user, on first start: Caracal's Open/Save dialogs (2.9+, see portal_setup)
+    and default file manager (3.0+, see fm1) are on. Turning them off later sticks."""
     from PySide6.QtCore import QSettings
+    from caracal.background import run_async
 
     def work():
+        s = QSettings("caracal", "caracal")
+        changed = False
         try:
             from caracal import portal_setup
-            portal_setup.apply_defaults(QSettings("caracal", "caracal"))
+            portal_setup.apply_defaults(s)
         except Exception:     # never get in the way of starting up
             pass
-    threading.Thread(target=work, daemon=True).start()
+        try:
+            from caracal.explorer import fm1
+            changed = fm1.apply_default(s)
+        except Exception:
+            pass
+        return changed
+
+    def done(fm_changed, _err):
+        if fm_changed:        # answer "Show in folder" from now on, not just next start
+            from caracal.explorer import fm1
+            fm1.maybe_serve(win)
+    run_async(win, work, done)
 
 
 def _reopen(win, state, handle):
