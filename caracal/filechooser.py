@@ -44,6 +44,15 @@ def mime_globs(mime):
     return list(m.globPatterns()) if m.isValid() else []
 
 
+def simplify_glob(pattern):
+    """GTK apps (Firefox, Chrome) write case-insensitive globs as "*.[pP][nN][gG]";
+    we match case-insensitively anyway, so show and use them as "*.png"."""
+    import re
+    return re.sub(r"\[([A-Za-z])([A-Za-z])\]",
+                  lambda m: m.group(1).lower() if m.group(1).lower() == m.group(2).lower()
+                  else m.group(0), pattern)
+
+
 def filter_globs(rules, globs_for_mime=mime_globs):
     """[(type, pattern)] -> list of globs; None means 'everything' (a "*" rule or a MIME
     type we can't turn into globs, e.g. application/octet-stream)."""
@@ -52,7 +61,7 @@ def filter_globs(rules, globs_for_mime=mime_globs):
         if kind == GLOB:
             if pattern in ("*", "*.*"):
                 return None
-            out.append(pattern)
+            out.append(simplify_glob(pattern))
         else:
             if pattern in ("application/octet-stream", "*/*", "*"):
                 return None
@@ -69,11 +78,16 @@ def name_matches(name, globs):
 
 def filter_label(name, rules):
     """Name shown in the filter box: "Images (*.png, *.jpg)" when the app gave globs."""
-    pats = [p for k, p in rules if k == GLOB]
-    if pats and not any(p in name for p in pats[:1]):
-        shown = ", ".join(pats[:6]) + (", …" if len(pats) > 6 else "")
-        return "%s (%s)" % (name, shown)
-    return name
+    pats = []
+    for k, p in rules:
+        p = simplify_glob(p)
+        if k == GLOB and p not in pats:
+            pats.append(p)
+    shown = ", ".join(pats[:6]) + (", …" if len(pats) > 6 else "")
+    # the app's name may already be the pattern ("*.png") or list it ("PNG (*.png)")
+    if not pats or shown.lower() in name.lower() or pats[0].lower() in name.lower():
+        return name
+    return "%s (%s)" % (name, shown)
 
 
 def ensure_extension(name, globs):

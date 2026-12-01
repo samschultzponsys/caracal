@@ -8,7 +8,9 @@ Sam: default the file manager too, ready for the next release. fm1.apply_default
 runs once per user (key explorer/fm_default_applied) from app._apply_defaults, together with
 portal_setup.apply_defaults, in run_async; if it changed anything, fm1.maybe_serve(win) runs
 on the UI thread so FileManager1 is answered in this session. Skipped and retried while
-xdg-mime is missing. Release = run the Release workflow with publish (tag pushes are blocked
+xdg-mime is missing. Also: filechooser.simplify_glob turns GTK case-insensitive globs
+("*.[pP][nN][gG]", sent by Firefox/Chrome) into "*.png" for the label, matching and the
+auto extension (Sam's screenshot of Firefox Save image). Release = run the Release workflow with publish (tag pushes are blocked
 from the cloud sessions; `gh api .../dispatches` works).
 
 ## 2026-11-30 — v2.9: dialogs on by default

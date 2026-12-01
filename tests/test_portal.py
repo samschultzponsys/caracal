@@ -135,6 +135,14 @@ class FileChooserDataTests(unittest.TestCase):
         self.assertEqual(fc.ensure_extension("pic", ["*.png"]), "pic.png")
         self.assertEqual(fc.ensure_extension("pic.jpg", ["*.png"]), "pic.jpg")
         self.assertEqual(fc.filter_label("Images", [(0, "*.png")]), "Images (*.png)")
+        # Firefox: name "*.png", case-insensitive GTK glob
+        ff = [(0, "*.[pP][nN][gG]")]
+        self.assertEqual(fc.filter_label("*.png", ff), "*.png")
+        self.assertEqual(fc.filter_label("PNG image", ff), "PNG image (*.png)")
+        self.assertEqual(fc.filter_globs(ff), ["*.png"])
+        self.assertEqual(fc.ensure_extension("photo", fc.filter_globs(ff)), "photo.png")
+        self.assertTrue(fc.name_matches("X.PNG", fc.filter_globs(ff)))
+        self.assertEqual(fc.simplify_glob("*.[ab]"), "*.[ab]")
 
     def test_request_and_result(self):
         from caracal import filechooser as fc

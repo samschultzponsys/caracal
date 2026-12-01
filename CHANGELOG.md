@@ -5,6 +5,7 @@ All notable user-facing changes to Caracal (called CataMount before 0.7).
 ## [3.0] - 2026-12-01
 
 - **Caracal is now the default file manager out of the box**: folders you open from other apps, and "Show in folder" / "Open containing folder", open in Caracal Explorer. This happens once, the first time 3.0 starts; Preferences → Explorer → **Make it the default file manager** turns it off (the previous file manager comes back) and that choice sticks.
+- Open/Save dialog: file types from browsers now read "*.png" instead of "*.png (*.[pP][nN][gG])", and saving with such a type adds the extension when you leave it off.
 
 ## [2.9] - 2026-11-30
 
