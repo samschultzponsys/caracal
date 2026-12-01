@@ -2,7 +2,7 @@
 
 Working notes for the next session. Newest first.
 
-## 2026-12-01 — v3.0 (not released yet): default file manager by default
+## 2026-12-01 — v3.0: default file manager by default
 
 Sam: default the file manager too, ready for the next release. fm1.apply_default(settings)
 runs once per user (key explorer/fm_default_applied) from app._apply_defaults, together with
