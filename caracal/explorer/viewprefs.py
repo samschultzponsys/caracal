@@ -1,0 +1,57 @@
+# Copyright 2026 Spazcat Enterprises
+# SPDX-License-Identifier: Apache-2.0
+"""Per-folder view settings (sort, grouping), shared by Explorer windows and the Open/Save
+dialog, like Windows remembering each folder's view. Stored as JSON in QSettings
+explorer/folder_prefs: {folder: {"sort": [column, order], "group": key}}."""
+
+import json
+
+from PySide6.QtCore import Qt
+
+from caracal import fsinfo
+from caracal.explorer import places
+from caracal.explorer.columns import DATE, NAME
+
+KEY = "explorer/folder_prefs"
+MAX_FOLDERS = 2000
+
+
+def _all(settings):
+    try:
+        data = json.loads(settings.value(KEY, "{}") or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def download_dirs():
+    return {fsinfo.realpath(p) for _n, p, icon in places.user_dirs() if icon == "folder-download"}
+
+
+def get(settings, loc, key, default):
+    p = _all(settings).get(loc or "", {})
+    if key in p:
+        return p[key]
+    if key in ("group", "sort") and loc and loc.startswith("/") and \
+            fsinfo.realpath(loc) in download_dirs():
+        return "date" if key == "group" else [DATE, int(Qt.DescendingOrder.value)]
+    return default
+
+
+def sort(settings, loc):
+    """(column, Qt.SortOrder) for loc."""
+    try:
+        col, order = get(settings, loc, "sort", [NAME, int(Qt.AscendingOrder.value)])
+        return int(col), Qt.SortOrder(int(order))
+    except (TypeError, ValueError):
+        return NAME, Qt.AscendingOrder
+
+
+def save(settings, loc, key, value):
+    if not loc or not loc.startswith("/"):
+        return
+    prefs = _all(settings)
+    prefs.setdefault(loc, {})[key] = value
+    if len(prefs) > MAX_FOLDERS:
+        prefs = dict(list(prefs.items())[-(MAX_FOLDERS * 3 // 4):])
+    settings.setValue(KEY, json.dumps(prefs))

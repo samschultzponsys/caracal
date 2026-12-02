@@ -2,6 +2,19 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-02 — v3.1 (not released yet): dialog keeps the view
+
+Sam (screenshot of the dialog in Downloads): view doesn't persist. The dialog had its own
+hard-coded details view sorted by name. Now: caracal/explorer/viewprefs.py holds the
+per-folder sort/group prefs (explorer/folder_prefs, Downloads default date-grouped, newest
+first) used by both ExplorerWindow (_folder_pref/_save_folder_pref) and FileChooserDialog
+(_apply_folder_prefs before setRootPath, _sort_changed, set_group). Dialog also reads/writes
+explorer/view (View button: layout, Sort by, Group by, extensions, hidden), explorer/columns2,
+explorer/show_hidden, explorer/show_ext; GroupDelegate + spanned/expanded group rows; icons
+QListView sharing the selection model (selection read from selectedIndexes col 0, since
+selectedRows is empty for list views); filechooser/split. Explorer windows read explorer/view
+and columns2 only when opened.
+
 ## 2026-12-01 — v3.0: default file manager by default
 
 Sam: default the file manager too, ready for the next release. fm1.apply_default(settings)

@@ -244,8 +244,21 @@ class FileChooserDialog(QDialog):
         self.newdir_btn.clicked.connect(self.new_folder)
         bh.addWidget(self.newdir_btn)
         bh.addStretch(1)
+        from PySide6.QtWidgets import QMenu
+        self.view_menu = QMenu(self)
+        self.view_menu.aboutToShow.connect(self._fill_view_menu)
+        self.view_btn = QToolButton()
+        self.view_btn.setIcon(theme.get().icon("view"))
+        self.view_btn.setText("View")
+        self.view_btn.setToolTip("Layout, sort and grouping (shared with Explorer)")
+        self.view_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.view_btn.setAutoRaise(True)
+        self.view_btn.setPopupMode(QToolButton.InstantPopup)
+        self.view_btn.setMenu(self.view_menu)
+        bh.addWidget(self.view_btn)
         self.hidden_box = QCheckBox("Hidden items")
         self.hidden_box.setToolTip("Show hidden files and folders (Ctrl+H)")
+        self.hidden_box.setChecked(self._xbool("show_hidden", False))
         self.hidden_box.toggled.connect(self._toggle_hidden)
         bh.addWidget(self.hidden_box)
         v.addWidget(bar)
@@ -256,17 +269,23 @@ class FileChooserDialog(QDialog):
         self.split.addWidget(self.nav)
 
         self.model = DirModel(self.settings, self)
-        self.model.show_hidden = False
+        self.model.show_hidden = self._xbool("show_hidden", False)
+        self.model.hide_ext = not self._xbool("show_ext", True)
         self.model.entry_filter = self._entry_visible
         self.model.directoryLoaded.connect(self._loaded)
+        self.model.modelReset.connect(lambda: QTimer.singleShot(0, self._after_reset))
+        from caracal.explorer.ribbon import GroupDelegate
         self.view = QTreeView()
+        self.view.setItemDelegate(GroupDelegate(self.view))
         self.view.setObjectName("FileView")
         self.view.setModel(self.model)
         self.view.setRootIsDecorated(False)
-        self.view.setItemsExpandable(False)
+        self.view.setItemsExpandable(True)
+        self.view.setExpandsOnDoubleClick(False)
+        self.view.setIndentation(0)
         self.view.setSortingEnabled(True)
         self.view.header().setSortIndicator(NAME, Qt.AscendingOrder)
-        self.view.setUniformRowHeights(True)
+        self.view.setUniformRowHeights(False)
         self.view.setAllColumnsShowFocus(True)
         self.view.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.view.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -282,8 +301,27 @@ class FileChooserDialog(QDialog):
             hdr.resizeSection(i, max(60, em * c.width))
             hdr.setSectionHidden(i, i >= 4)
         hdr.resizeSection(NAME, max(260, em * 42))
+        state = self.settings.value("explorer/columns2")      # Explorer's columns
+        if state is not None:
+            hdr.restoreState(state)
+        hdr.sortIndicatorChanged.connect(self._sort_changed)
         self.view.doubleClicked.connect(self._activated)
         self.view.selectionModel().selectionChanged.connect(self._selection_changed)
+
+        from PySide6.QtWidgets import QListView
+        self.icons = QListView()
+        self.icons.setObjectName("FileView")
+        self.icons.setModel(self.model)
+        self.icons.setSelectionModel(self.view.selectionModel())
+        self.icons.setResizeMode(QListView.Adjust)
+        self.icons.setMovement(QListView.Static)
+        self.icons.setWordWrap(True)
+        self.icons.setUniformItemSizes(True)
+        self.icons.setSpacing(6)
+        self.icons.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.icons.setSelectionMode(self.view.selectionMode())
+        self.icons.setDragEnabled(False)
+        self.icons.doubleClicked.connect(self._activated)
 
         self.results = QTreeWidget()
         self.results.setObjectName("FileView")
@@ -297,10 +335,19 @@ class FileChooserDialog(QDialog):
 
         self.content = QStackedWidget()
         self.content.addWidget(self.view)
+        self.content.addWidget(self.icons)
         self.content.addWidget(self.results)
         self.split.addWidget(self.content)
         self.split.setStretchFactor(1, 1)
         self.split.setSizes([220, 700])
+        sizes = self.settings.value("filechooser/split")
+        if sizes:
+            try:
+                self.split.setSizes([int(x) for x in sizes])
+            except (TypeError, ValueError):
+                pass
+        self.set_view(str(self.settings.value("explorer/view", "details") or "details"),
+                      save=False)
         v.addWidget(self.split, 1)
 
         bottom = QWidget()
@@ -521,6 +568,7 @@ class FileChooserDialog(QDialog):
             self.hpos = len(self.history) - 1
         self.folder = path
         self.address.set_location(path)
+        self._apply_folder_prefs(path)
         self.model.setRootPath(path)
         self.back_btn.setEnabled(self.hpos > 0)
         self.fwd_btn.setEnabled(self.hpos < len(self.history) - 1)
@@ -565,8 +613,8 @@ class FileChooserDialog(QDialog):
             if idx.isValid():
                 self.view.selectionModel().select(
                     idx, QItemSelectionModel.ClearAndSelect | QItemSelectionModel.Rows)
-                self.view.setCurrentIndex(idx)
-                self.view.scrollTo(idx)
+                self.view.selectionModel().setCurrentIndex(idx, QItemSelectionModel.NoUpdate)
+                self.current_view().scrollTo(idx)
 
     # -- filtering -----------------------------------------------------------------------
 
@@ -596,14 +644,141 @@ class FileChooserDialog(QDialog):
                     self.name_edit.setText(new)
 
     def _toggle_hidden(self, on):
+        self.settings.setValue("explorer/show_hidden", on)     # same switch as Explorer
         self.model.set_show_hidden(on)
+
+    # -- view (shared with Explorer: layout, per-folder sort and grouping, columns) -------
+
+    def _xbool(self, key, default):
+        v = self.settings.value("explorer/" + key, default)
+        return v if isinstance(v, bool) else str(v).lower() in ("true", "1")
+
+    def current_view_for_mode(self):
+        return self.view if getattr(self, "view_mode", "details") == "details" else self.icons
+
+    def current_view(self):
+        return self.icons if self.content.currentWidget() is self.icons else self.view
+
+    def set_view(self, mode, save=True):
+        from caracal.explorer.window import VIEW_MODES
+        from PySide6.QtWidgets import QListView
+        if mode not in VIEW_MODES:
+            mode = "details"
+        self.view_mode = mode
+        if save:
+            self.settings.setValue("explorer/view", mode)
+        size = VIEW_MODES[mode][1]
+        if mode == "details":
+            self.model.thumb_size = 0
+        elif mode == "list":
+            self.icons.setViewMode(QListView.ListMode)
+            self.icons.setFlow(QListView.TopToBottom)
+            self.icons.setWrapping(True)
+            self.icons.setIconSize(QSize(16, 16))
+            self.icons.setGridSize(QSize())
+            self.model.thumb_size = 0
+        else:
+            self.icons.setViewMode(QListView.IconMode if size > 24 else QListView.ListMode)
+            self.icons.setFlow(QListView.LeftToRight)
+            self.icons.setWrapping(True)
+            self.icons.setIconSize(QSize(size, size))
+            text_h = self.fontMetrics().height() * 2 + 8
+            self.icons.setGridSize(QSize(max(size + 40, 100), size + text_h + 10) if size > 24
+                                   else QSize(220, 28))
+            self.model.thumb_size = size if size >= 48 else 0
+        self.model.clear_thumbs()
+        group = self._group_for(self.folder) if mode == "details" else "none"
+        if group != self.model.group_by and self.model.root:
+            self.model.set_group_by(group)
+        else:
+            self.model.group_by = group
+        if self.content.currentWidget() is not self.results:
+            self.content.setCurrentWidget(self.view if mode == "details" else self.icons)
+
+    def _group_for(self, folder):
+        from caracal.explorer import viewprefs
+        return viewprefs.get(self.settings, folder, "group", "none") if folder else "none"
+
+    def _apply_folder_prefs(self, folder):
+        from caracal.explorer import viewprefs
+        col, order = viewprefs.sort(self.settings, folder)
+        hdr = self.view.header()
+        hdr.blockSignals(True)
+        hdr.setSortIndicator(col, order)
+        hdr.blockSignals(False)
+        self.model.sort_col, self.model.sort_order = col, order
+        self.model.group_by = self._group_for(folder) if \
+            getattr(self, "view_mode", "details") == "details" else "none"
+
+    def _sort_changed(self, col, order):
+        from caracal.explorer import viewprefs
+        viewprefs.save(self.settings, self.folder, "sort", [col, int(order.value)])
+
+    def set_group(self, key):
+        from caracal.explorer import viewprefs
+        viewprefs.save(self.settings, self.folder, "group", key)
+        if self.view_mode != "details" and key != "none":
+            self.set_view("details")
+        self.model.set_group_by(key)
+
+    def _after_reset(self):
+        if self.model.grouped():
+            for r in range(len(self.model.groups)):
+                self.view.setFirstColumnSpanned(r, self.view.rootIndex(), True)
+                self.view.setExpanded(self.model.index(r, 0), True)
+
+    def _fill_view_menu(self):
+        from caracal.explorer.columns import COLUMNS, index_of
+        from caracal.explorer.window import VIEW_MODES
+        m = self.view_menu
+        m.clear()
+        for key in ("xl", "large", "medium", "small", "list", "details"):
+            a = m.addAction(VIEW_MODES[key][0], lambda k=key: self.set_view(k))
+            a.setCheckable(True)
+            a.setChecked(self.view_mode == key)
+        m.addSeparator()
+        hdr = self.view.header()
+        sort = m.addMenu("Sort by")
+        g = m.addMenu("Group by")
+        shown = [i for i in range(len(COLUMNS)) if not hdr.isSectionHidden(i)]
+        cur_group = index_of(self.model.group_by) if self.model.group_by != "none" else -1
+        a = g.addAction("(None)", lambda: self.set_group("none"))
+        a.setCheckable(True)
+        a.setChecked(cur_group == -1)
+        for c in shown:
+            a = sort.addAction(COLUMNS[c].title, lambda c=c: hdr.setSortIndicator(
+                c, hdr.sortIndicatorOrder()))
+            a.setCheckable(True)
+            a.setChecked(hdr.sortIndicatorSection() == c)
+            a = g.addAction(COLUMNS[c].title, lambda c=c: self.set_group(COLUMNS[c].key))
+            a.setCheckable(True)
+            a.setChecked(cur_group == c)
+        sort.addSeparator()
+        for label, order in (("Ascending", Qt.AscendingOrder), ("Descending", Qt.DescendingOrder)):
+            a = sort.addAction(label, lambda o=order: hdr.setSortIndicator(
+                hdr.sortIndicatorSection(), o))
+            a.setCheckable(True)
+            a.setChecked(hdr.sortIndicatorOrder() == order)
+        m.addSeparator()
+        a = m.addAction("File name extensions", self._toggle_ext)
+        a.setCheckable(True)
+        a.setChecked(not self.model.hide_ext)
+        a = m.addAction("Hidden items", self.hidden_box.toggle)
+        a.setCheckable(True)
+        a.setChecked(self.hidden_box.isChecked())
+
+    def _toggle_ext(self):
+        show = self.model.hide_ext
+        self.settings.setValue("explorer/show_ext", show)
+        self.model.hide_ext = not show
+        self.model._rebuild()
 
     # -- selection -----------------------------------------------------------------------
 
     def _selected_paths(self):
         if self.content.currentWidget() is self.results:
             return [it.data(0, Qt.UserRole) for it in self.results.selectedItems()]
-        rows = self.view.selectionModel().selectedRows()
+        rows = [i for i in self.view.selectionModel().selectedIndexes() if i.column() == 0]
         return [self.model.filePath(i) for i in rows if self.model.filePath(i)]
 
     def _selection_changed(self, *_a):
@@ -643,6 +818,10 @@ class FileChooserDialog(QDialog):
             self.name_edit.blockSignals(False)
 
     def _activated(self, index):
+        if self.model.is_group(index):
+            g = index.siblingAtColumn(0)
+            self.view.setExpanded(g, not self.view.isExpanded(g))
+            return
         path = self.model.filePath(index)
         if not path:
             return
@@ -713,7 +892,7 @@ class FileChooserDialog(QDialog):
             self.search.clear()
             self.search.blockSignals(False)
         if self.content.currentWidget() is self.results:
-            self.content.setCurrentWidget(self.view)
+            self.content.setCurrentWidget(self.current_view_for_mode())
             self.status.setText("")
 
     # -- actions -------------------------------------------------------------------------
@@ -853,12 +1032,14 @@ class FileChooserDialog(QDialog):
     def done(self, code):
         self.search_gen += 1
         self.settings.setValue("filechooser/geometry", self.saveGeometry())
+        self.settings.setValue("filechooser/split", self.split.sizes())
+        self.settings.setValue("explorer/columns2", self.view.header().saveState())
         super().done(code)
 
     def showEvent(self, e):
         super().showEvent(e)
         if self.req.mode == OPEN and not self.req.directory:
-            self.view.setFocus()
+            self.current_view().setFocus()
 
 
 def _search_index(text, root):

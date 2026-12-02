@@ -28,7 +28,7 @@ from caracal.background import run_async
 from caracal.explorer import fileops, openwith, places, theme
 from caracal.explorer.dialogs import (LocationDialog, OpenWithDialog, OperationDialog,
                                         PropertiesDialog)
-from caracal.explorer.columns import CATEGORIES, COLUMNS, COMMON, DATE, NAME, index_of
+from caracal.explorer.columns import CATEGORIES, COLUMNS, COMMON, NAME, index_of
 from caracal.explorer.headers import ChooseColumnsDialog, FilterHeader, FilterPopup
 from caracal.explorer.model import DirModel
 from caracal.explorer.ribbon import GroupDelegate, Ribbon
@@ -515,33 +515,16 @@ class ExplorerWindow(QMainWindow):
 
     # -- per-folder view settings (like Explorer remembering each folder) ----------------
 
-    def _prefs(self):
-        try:
-            return json.loads(self.settings.value("explorer/folder_prefs", "{}") or "{}")
-        except ValueError:
-            return {}
-
     def _folder_pref(self, key, default):
-        loc = self.current_location() or ""
-        p = self._prefs().get(loc, {})
-        if key in p:
-            return p[key]
-        if key in ("group", "sort") and loc and fsinfo.realpath(loc) in self._download_dirs():
-            return "date" if key == "group" else [DATE, int(Qt.DescendingOrder.value)]
-        return default
-
-    def _download_dirs(self):
-        return {fsinfo.realpath(p) for _n, p, icon in places.user_dirs() if icon == "folder-download"}
+        from caracal.explorer import viewprefs
+        return viewprefs.get(self.settings, self.current_location() or "", key, default)
 
     def _save_folder_pref(self, key, value):
+        from caracal.explorer import viewprefs
         loc = self.current_location()
         if not loc or loc in PSEUDO:
             return
-        prefs = self._prefs()
-        prefs.setdefault(loc, {})[key] = value
-        if len(prefs) > 2000:
-            prefs = dict(list(prefs.items())[-1500:])
-        self.settings.setValue("explorer/folder_prefs", json.dumps(prefs))
+        viewprefs.save(self.settings, loc, key, value)
 
     def _apply_folder_prefs(self, loc):
         sort = self._folder_pref("sort", [NAME, int(Qt.AscendingOrder.value)])

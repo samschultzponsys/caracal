@@ -2,6 +2,10 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [3.1] - 2026-12-02
+
+- **The Open/Save dialog keeps your view.** It now uses the same view settings as Explorer, both ways: layout (details, list, icons), each folder's sort and grouping (Downloads grouped by date, newest first, like Explorer), columns, file name extensions and hidden items. Changes you make in the dialog (click a column, or the new **View** button) are remembered for next time and show up in Explorer too. The dialog's size and pane width are remembered as well.
+
 ## [3.0] - 2026-12-01
 
 - **Caracal is now the default file manager out of the box**: folders you open from other apps, and "Show in folder" / "Open containing folder", open in Caracal Explorer. This happens once, the first time 3.0 starts; Preferences → Explorer → **Make it the default file manager** turns it off (the previous file manager comes back) and that choice sticks.
