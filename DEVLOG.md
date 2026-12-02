@@ -2,7 +2,7 @@
 
 Working notes for the next session. Newest first.
 
-## 2026-12-02 — v3.1 (not released yet): dialog keeps the view
+## 2026-12-02 — v3.1: dialog keeps the view
 
 Sam (screenshot of the dialog in Downloads): view doesn't persist. The dialog had its own
 hard-coded details view sorted by name. Now: caracal/explorer/viewprefs.py holds the
