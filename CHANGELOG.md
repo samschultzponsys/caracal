@@ -2,6 +2,13 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [3.2] - 2026-12-08
+
+- **No more freezing when the network drops** (for example while switching from cable to Wi-Fi with a share open over VPN). The preview pane, the address bar's folder menus and the regular drive-status check no longer wait on the server on the main thread. If a share stops answering, the preview pane says "The server isn't responding right now" and the window keeps working.
+- **You can see that a click did something.** While a folder loads or something you clicked works in the background, the pointer shows a small spinner (the window still works) and the green bar runs in the status bar. The preview pane shows the file's name right away and "Loading…" until its details arrive. Preferences → Explorer → **Show a busy cursor while something is loading** turns the cursor off.
+- **Video thumbnails** in Medium, Large and Extra large icons, and a frame from the video in the preview pane, with its length and frame size. They need **ffmpegthumbnailer** (now a recommended package) or ffmpeg, and use the thumbnail cache that other file managers share, so videos you've already seen there show up instantly. Preferences → Explorer → **Video thumbnails**: show everywhere (default), not on network drives, or off.
+- **Each folder remembers its view** (icons, list or details), like Windows. View → **Use this view for all folders** applies the current one everywhere. Preferences → Explorer → **Remember the view for each folder** turns it off (one view for every folder, as before).
+
 ## [3.1] - 2026-12-02
 
 - **The Open/Save dialog keeps your view.** It now uses the same view settings as Explorer, both ways: layout (details, list, icons), each folder's sort and grouping (Downloads grouped by date, newest first, like Explorer), columns, file name extensions and hidden items. Changes you make in the dialog (click a column, or the new **View** button) are remembered for next time and show up in Explorer too. The dialog's size and pane width are remembered as well.

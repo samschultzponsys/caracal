@@ -23,7 +23,7 @@ from PySide6.QtWidgets import QApplication
 import shiboken6
 
 from caracal import fsinfo
-from caracal.explorer import columns as cols, metadata, theme
+from caracal.explorer import columns as cols, metadata, theme, thumbs
 from caracal.explorer.columns import (COLUMNS, DATE, NAME, SIZE, TYPE, date_bucket,  # noqa: F401
                                       name_bucket, size_bucket)
 
@@ -120,6 +120,8 @@ class DirModel(QAbstractItemModel):
         self._pending = set()
         self._lock = threading.Lock()
         self._pool = ThreadPoolExecutor(max_workers=2)
+        self._video_pool = ThreadPoolExecutor(max_workers=2)   # slow ones: don't hold up pictures
+        self.video_thumbs = "all"      # "all", "local" (not on network drives) or "off"
         self._relay = _Relay(self)
         _RELAYS.append(self._relay)   # outlives the model: worker threads may still emit
         self._meta_timer = QTimer(self)        # re-sort/regroup once details trickle in
@@ -549,12 +551,13 @@ class DirModel(QAbstractItemModel):
                 return None
             return cols.display(col, e, self)
         if role == Qt.DecorationRole and col == NAME:
-            if self.thumb_size and not e.is_dir and \
-                    e.name.rsplit(".", 1)[-1].lower() in THUMB_EXTS:
-                icon = self._thumbs.get(e.path)
-                if icon is not None:
-                    return icon
-                self._request_thumb(e)
+            if self.thumb_size and not e.is_dir:
+                ext = e.name.rsplit(".", 1)[-1].lower()
+                if ext in THUMB_EXTS or ext in thumbs.VIDEO_EXTS:
+                    icon = self._thumbs.get(e.path)
+                    if icon is not None:
+                        return icon
+                    self._request_thumb(e, ext in thumbs.VIDEO_EXTS)
             return theme.get().name_icon(e.name, e.is_dir)
         if role == Qt.TextAlignmentRole and cols.right_aligned(col):
             return int(Qt.AlignRight | Qt.AlignVCenter)
@@ -625,14 +628,33 @@ class DirModel(QAbstractItemModel):
 
     # -- thumbnails ----------------------------------------------------------------------
 
-    def _request_thumb(self, e):
-        if e.size > 64 * 1024 * 1024:
+    def _request_thumb(self, e, video=False):
+        if video:
+            if self.video_thumbs == "off" or (self.video_thumbs == "local" and
+                                              fsinfo.is_remote(e.path)):
+                return
+        elif e.size > 64 * 1024 * 1024:
+            return
+        if fsinfo.is_unresponsive(e.path):
             return
         with self._lock:
             if e.path in self._pending:
                 return
             self._pending.add(e.path)
-        self._pool.submit(self._load_thumb, e.path, self.thumb_size)
+        if video:
+            self._video_pool.submit(self._load_video_thumb, e.path, self.thumb_size, e.mtime)
+        else:
+            self._pool.submit(self._load_thumb, e.path, self.thumb_size)
+
+    def _load_video_thumb(self, path, edge, mtime):
+        img = None
+        try:
+            img = thumbs.video_frame(path, edge, mtime)
+            if img is not None:
+                img = thumbs.add_play_badge(img)
+        except Exception:      # a bad file must not kill the worker
+            img = None
+        self._relay.thumb.emit(path, img if img is not None else QImage())
 
     def _load_thumb(self, path, edge):
         reader = QImageReader(path)
@@ -645,14 +667,17 @@ class DirModel(QAbstractItemModel):
     def _thumb_ready(self, path, img):
         with self._lock:
             self._pending.discard(path)
+        # failed: the plain type icon, from the name alone (never touches a slow share)
         self._thumbs[path] = QIcon(QPixmap.fromImage(img)) if not img.isNull() \
-            else theme.get().file_icon(QFileInfo(path))
+            else theme.get().name_icon(os.path.basename(path), False)
         idx = self.index_for_path(path)
         if idx.isValid():
             self.dataChanged.emit(idx, idx, [Qt.DecorationRole])
 
     def clear_thumbs(self):
         self._thumbs.clear()
+        v = self.settings.value("explorer/video_thumbs", "all")
+        self.video_thumbs = v if v in ("all", "local", "off") else "all"
 
     # -- drag and drop --------------------------------------------------------------------
 

@@ -2,6 +2,39 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-08 — v3.2: no freeze on network drop, busy feedback, video thumbs, per-folder view
+
+Sam: on VPN, unplugging LAN → Wi-Fi gap locked Caracal up; clicks give no feedback while
+work runs; wants video previews; wants the view remembered per folder. Also asked about
+one process per window (answered: doable, ~1–2 sessions, ~60–100 MB RAM per window; held
+off — fix the main-thread blocking first and see if hangs still happen).
+
+- Main-thread blocking removed: PreviewPane (widgets.py) did stat/QImageReader/open on the
+  GUI thread on every selection → now one worker thread at a time (_preview_info), newest
+  request queued, a read stuck >3 s marks the share unresponsive (new
+  fsinfo.mark_unresponsive) and is abandoned. AddressBar._fill_children → fsinfo.listdirs
+  (1 s). MainWindow periodic refresh → _refresh_in_background (systemctl/fstab/locations in
+  run_async, inflight guard); explicit refresh() still synchronous; refresh(state) takes the
+  gathered tuple (isinstance check: act_refresh passes a bool). MainWindow.locations holds
+  user locations + states; tray menu uses them instead of calling systemctl on open.
+  ExplorerWindow._drives_changed → async (inflight + rerun flag), _apply_drives does the UI;
+  first fill from ctl.locations. Thumbnail failure icon → name_icon (was QFileInfo stat).
+  Not changed: QFileSystemWatcher.addPath (stats inside Qt) right after a successful scan.
+- Busy feedback: background.run_async(..., busy=True) counts jobs per top-level window
+  (_caracal_jobs, stale after 30 s); window hook background_jobs_changed → _update_status →
+  _sync_busy (Qt.BusyCursor after 200 ms while jobs / folder loading / walk search) + the
+  status-bar busy bar. Polling jobs pass busy=False. Setting explorer/busy_cursor.
+- Video thumbs: explorer/thumbs.py (ffmpegthumbnailer → ffmpeg fallback; freedesktop cache
+  ~/.cache/thumbnails/{normal,large,x-large,xx-large}, Thumb::MTime checked; play badge).
+  DirModel._video_pool (2 workers), model.video_thumbs from explorer/video_thumbs
+  (all/local/off; refreshed in clear_thumbs). Preview pane shows a frame + ffprobe length /
+  frame size. RPM Recommends / DEB Recommends ffmpegthumbnailer.
+- Per-folder view: viewprefs.view_for/save_view/apply_view_to_all ("view" key in
+  explorer/folder_prefs; explorer/view = default for folders without one;
+  explorer/view_per_folder default on). Explorer _show and FileChooser go() switch view on
+  entering a folder (set_view(..., save=False, regroup=False)); View menus get "Use this
+  view for all folders".
+
 ## 2026-12-02 — v3.1: dialog keeps the view
 
 Sam (screenshot of the dialog in Downloads): view doesn't persist. The dialog had its own

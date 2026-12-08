@@ -4,16 +4,19 @@
 and the preview / details pane."""
 
 import os
+import stat
+import threading
 import time
 
-from PySide6.QtCore import QFileInfo, QMimeDatabase, QSize, Qt, Signal
+from PySide6.QtCore import QMimeDatabase, QSize, Qt, Signal
 from PySide6.QtGui import QFont, QImageReader, QPixmap
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QPlainTextEdit, QProgressBar,
     QScrollArea, QSizePolicy, QStackedWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
-from caracal.explorer import theme
+from caracal import fsinfo
+from caracal.explorer import theme, thumbs
 from caracal.model import format_size
 
 PSEUDO = {"caracal:home": ("Home", "home"), "caracal:thispc": ("This PC", "this-pc"),
@@ -151,16 +154,17 @@ class AddressBar(QFrame):
 
     def _fill_children(self, menu, target):
         menu.clear()
-        if target in PSEUDO or not os.path.isdir(target):
+        if target in PSEUDO:
             return
-        try:
-            subs = sorted((e for e in os.scandir(target) if e.is_dir() and not e.name.startswith(".")),
-                          key=lambda e: e.name.lower())
-        except OSError:
+        # a short wait at most: on a share that stopped answering the menu just stays empty
+        names = fsinfo.listdirs(target, limit=60, timeout=1.0)
+        if names is None:
+            a = menu.addAction("(not responding)")
+            a.setEnabled(False)
             return
-        for e in subs[:60]:
-            menu.addAction(theme.get().icon("folder"), e.name,
-                           lambda p=e.path: self.navigate.emit(p))
+        for name in names:
+            menu.addAction(theme.get().icon("folder"), name,
+                           lambda p=os.path.join(target, name): self.navigate.emit(p))
 
     def mousePressEvent(self, event):
         self.start_edit()
@@ -309,6 +313,13 @@ TEXT_EXTS = {"txt", "md", "log", "csv", "json", "xml", "yaml", "yml", "ini", "co
 
 
 class PreviewPane(QFrame):
+    """Preview / details of the selection. Everything that reads the file (size, date,
+    picture, text, video frame) happens in a worker thread, so selecting a file on a share
+    that stopped answering can't freeze the window."""
+
+    _result = Signal(int, object)
+    STUCK_AFTER = 3.0        # a read this slow means the share isn't answering
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("PreviewPane")
@@ -337,9 +348,23 @@ class PreviewPane(QFrame):
         lay.addWidget(self.title)
         lay.addWidget(self.details, 1)
         self.mime = QMimeDatabase()
+        self.video_mode = "all"      # "all", "local" or "off" (Preferences)
+        self._gen = 0
+        self._running = None         # (started, path) of the read in progress
+        self._queued = None          # (gen, paths, edge) waiting for it
+        self._result.connect(self._show_result)
         self.show_paths([])
 
+    # -- UI thread ---------------------------------------------------------------------
+
+    def _rows_html(self, rows):
+        subtle = theme.get().colors()["subtle"]
+        return "<br>".join("<span style='color:%s'>%s</span><br>%s"
+                           % (subtle, k, str(v).replace("&", "&amp;").replace("<", "&lt;"))
+                           for k, v in rows)
+
     def show_paths(self, paths):
+        self._gen += 1
         self.text.hide()
         self.image.show()
         if not paths:
@@ -354,50 +379,136 @@ class PreviewPane(QFrame):
         self.image.setText("")
         self.title.show()
         self.details.show()
+        # right away, from the names alone: the click visibly did something
         if len(paths) > 1:
             self.image.setPixmap(theme.get().icon("file").pixmap(96, 96))
             self.title.setText("%d items selected" % len(paths))
-            total = sum(os.path.getsize(p) for p in paths if os.path.isfile(p))
-            self.details.setText("Total size of files: %s" % format_size(total))
-            return
-        path = paths[0]
-        info = QFileInfo(path)
-        mt = self.mime.mimeTypeForFile(path, QMimeDatabase.MatchExtension)
-        self.title.setText(info.fileName())
-        rows = [("Type", "File folder" if info.isDir() else mt.comment() or mt.name())]
-        if info.isFile():
-            rows.append(("Size", format_size(info.size())))
-        rows.append(("Date modified", info.lastModified().toString("yyyy-MM-dd HH:mm")))
-        rows.append(("Location", os.path.dirname(path)))
-        self.details.setText("<br>".join("<span style='color:%s'>%s</span><br>%s"
-                                         % (theme.get().colors()["subtle"], k, v.replace("&", "&amp;").replace("<", "&lt;"))
-                                         for k, v in rows))
-        ext = info.suffix().lower()
-        if info.isFile() and info.size() < 64 * 1024 * 1024 and \
-                QImageReader.imageFormat(path):
-            reader = QImageReader(path)
-            reader.setAutoTransform(True)
-            edge = max(160, min(self.width() - 30, 600))
-            sz = reader.size()
-            if sz.isValid():
-                reader.setScaledSize(sz.scaled(QSize(edge, edge), Qt.KeepAspectRatio))
-            img = reader.read()
-            if not img.isNull():
-                self.image.setPixmap(QPixmap.fromImage(img))
+        else:
+            name = os.path.basename(paths[0].rstrip("/")) or paths[0]
+            self.title.setText(name)
+            self.image.setPixmap(theme.get().name_icon(name, False).pixmap(96, 96))
+        self.details.setText("<span style='color:%s'>Loading…</span>"
+                             % theme.get().colors()["subtle"])
+        edge = max(160, min(self.width() - 30, 600))
+        self._start(self._gen, list(paths), edge)
+
+    def _start(self, gen, paths, edge):
+        if self._running is not None:
+            started, path, _t = self._running
+            if time.monotonic() - started < self.STUCK_AFTER:
+                self._queued = (gen, paths, edge)    # runs when the current read ends
                 return
-        if info.isFile() and (ext in TEXT_EXTS or mt.inherits("text/plain")) and info.size() < 4 * 1024 * 1024:
+            # the last read is stuck on its share: give up on it, and skip that share for now
+            fsinfo.mark_unresponsive(path)
+        self._queued = None
+        token = object()
+        self._running = (time.monotonic(), paths[0], token)
+        mode = self.video_mode
+
+        def work():
             try:
-                with open(path, "rb") as fh:
-                    raw = fh.read(64 * 1024)
-                if b"\x00" not in raw[:2048]:
-                    self.image.hide()
-                    self.text.setPlainText(raw.decode("utf-8", "replace"))
-                    self.text.show()
-                    return
-            except OSError:
+                res = _preview_info(paths, edge, mode)
+            except Exception as exc:     # never leave the pane stuck on "Loading…"
+                res = {"error": str(exc)}
+            res["_token"] = token
+            try:
+                self._result.emit(gen, res)
+            except RuntimeError:         # the window closed meanwhile
                 pass
-        icon = theme.get().icon("folder") if info.isDir() else theme.get().file_icon(info)
-        self.image.setPixmap(icon.pixmap(96, 96))
+        threading.Thread(target=work, daemon=True, name="preview").start()
+
+    def _show_result(self, gen, res):
+        if self._running is not None and self._running[2] is res.get("_token"):
+            self._running = None
+        if self._queued is not None and self._running is None:
+            q, self._queued = self._queued, None
+            self._start(*q)
+        if gen != self._gen:
+            return                       # the selection moved on
+        if res.get("error"):
+            self.details.setText(self._rows_html([("Not available", res["error"])]))
+            return
+        if res.get("multi"):
+            self.details.setText("Total size of files: %s" % format_size(res["total"]))
+            return
+        path = res["path"]
+        mt = self.mime.mimeTypeForFile(path, QMimeDatabase.MatchExtension)
+        rows = [("Type", "File folder" if res["is_dir"] else mt.comment() or mt.name())]
+        if res.get("video"):
+            v = res["video"]
+            if v.get("length"):
+                secs = int(v["length"])
+                rows.append(("Length", "%d:%02d:%02d" % (secs // 3600, secs // 60 % 60, secs % 60)))
+            if v.get("width"):
+                rows.append(("Frame size", "%d × %d" % (v["width"], v["height"])))
+        if not res["is_dir"]:
+            rows.append(("Size", format_size(res["size"])))
+        rows.append(("Date modified", time.strftime("%Y-%m-%d %H:%M", time.localtime(res["mtime"]))))
+        rows.append(("Location", os.path.dirname(path)))
+        self.details.setText(self._rows_html(rows))
+        if res.get("image") is not None:
+            self.image.setPixmap(QPixmap.fromImage(res["image"]))
+        elif res.get("text") is not None:
+            self.image.hide()
+            self.text.setPlainText(res["text"])
+            self.text.show()
+        elif res["is_dir"]:
+            self.image.setPixmap(theme.get().icon("folder").pixmap(96, 96))
+
+
+def _preview_info(paths, edge, video_mode):
+    """Worker thread: read what the preview pane shows. QImage only (no QPixmap here)."""
+    first = paths[0]
+    if fsinfo.is_unresponsive(first):
+        return {"error": "The server isn't responding right now."}
+    if len(paths) > 1:
+        total = 0
+        for p in paths:
+            try:
+                st = os.stat(p)
+            except OSError:
+                continue
+            if stat.S_ISREG(st.st_mode):
+                total += st.st_size
+        return {"multi": True, "total": total}
+    try:
+        st = os.stat(first)
+    except OSError as exc:
+        return {"error": exc.strerror or str(exc)}
+    is_dir = stat.S_ISDIR(st.st_mode)
+    res = {"path": first, "is_dir": is_dir, "size": st.st_size, "mtime": st.st_mtime}
+    if is_dir or not stat.S_ISREG(st.st_mode):
+        return res
+    name = os.path.basename(first)
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    if thumbs.is_video(name):
+        if video_mode == "all" or (video_mode == "local" and not fsinfo.is_remote(first)):
+            img = thumbs.video_frame(first, edge, st.st_mtime)
+            if img is not None:
+                res["image"] = img
+        from caracal.explorer import metadata
+        res["video"] = metadata.media_info(first)
+        return res
+    if st.st_size < 64 * 1024 * 1024 and QImageReader.imageFormat(first):
+        reader = QImageReader(first)
+        reader.setAutoTransform(True)
+        sz = reader.size()
+        if sz.isValid():
+            reader.setScaledSize(sz.scaled(QSize(edge, edge), Qt.KeepAspectRatio))
+        img = reader.read()
+        if not img.isNull():
+            res["image"] = img
+            return res
+    mt = QMimeDatabase().mimeTypeForFile(first, QMimeDatabase.MatchExtension)
+    if (ext in TEXT_EXTS or mt.inherits("text/plain")) and st.st_size < 4 * 1024 * 1024:
+        try:
+            with open(first, "rb") as fh:
+                raw = fh.read(64 * 1024)
+            if b"\x00" not in raw[:2048]:
+                res["text"] = raw.decode("utf-8", "replace")
+        except OSError:
+            pass
+    return res
 
 
 def ago(ts):

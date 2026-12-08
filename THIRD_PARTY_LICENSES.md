@@ -30,3 +30,5 @@ Optional, used if installed (not bundled):
   separate program for the 7-Zip menu.
 - **ffprobe** (ffmpeg) and **pdfinfo** (poppler-utils) — run as separate programs for
   media and PDF detail columns.
+- **ffmpegthumbnailer** (GPL-2.0-or-later) or **ffmpeg** (LGPL-2.1-or-later / GPL) — run
+  as separate programs to make video thumbnails. Not linked or shipped; optional.

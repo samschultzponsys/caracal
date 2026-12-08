@@ -1,5 +1,5 @@
 Name:           caracal
-Version:        3.1
+Version:        3.2
 Release:        1
 Summary:        Map SMB and NFS network drives as persistent systemd mounts
 License:        Apache-2.0
@@ -29,6 +29,8 @@ Recommends:     poppler-utils
 # Caracal's Open/Save dialogs for other apps (file chooser portal backend)
 Recommends:     xdg-desktop-portal
 Suggests:       nautilus-python
+# Video thumbnails in Explorer (ffmpegthumbnailer; ffmpeg works too)
+Recommends:     ffmpegthumbnailer
 # Music/video details columns in Explorer (ffprobe)
 Suggests:       ffmpeg-free
 # 7-Zip commands in Explorer's right-click menu (runs the 7-Zip command-line program)

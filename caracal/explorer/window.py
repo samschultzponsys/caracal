@@ -76,6 +76,7 @@ class ExplorerWindow(QMainWindow):
         self.undo_stack = []
         self.search_gen = 0
         self.searching = False
+        self._walk_running = False    # a disk/share search (not the index) is running
         self._net_sig = None
         self.resize(1180, 720)
         geo = self.settings.value("explorer/geometry")
@@ -87,6 +88,9 @@ class ExplorerWindow(QMainWindow):
                              == "thispc" else "caracal:home")
         self.new_tab(start)
         ctl.drive_listeners.append(self._drives_changed)
+        self._drives_inflight = self._drives_again = False
+        # first fill from the tray's last refresh (no waiting), then check for real
+        self._apply_drives(list(getattr(ctl, "locations", [])))
         self._drives_changed()
 
     # ======================================================================
@@ -765,6 +769,8 @@ class ExplorerWindow(QMainWindow):
             if slot:
                 b.setIcon(t.icon(slot))
         self.model.clear_thumbs()
+        self.preview.video_mode = self.model.video_thumbs
+        self.current_view().viewport().update()
         self._rebuild_nav()
         self.address.set_location(self.current_location() or "caracal:home")
 
@@ -929,6 +935,10 @@ class ExplorerWindow(QMainWindow):
             self._show_page(loc)
         else:
             self._record_visit(loc)
+            from caracal.explorer import viewprefs
+            want = viewprefs.view_for(self.settings, loc)
+            if want != self.view_mode:
+                self.set_view(want, save=False, regroup=False)
             self._apply_folder_prefs(loc)
             self.model.setRootPath(loc)
             self.content.setCurrentWidget(self.icons if self.view_mode != "details" else self.details)
@@ -973,12 +983,15 @@ class ExplorerWindow(QMainWindow):
         w = self.content.currentWidget()
         return w if isinstance(w, (QTreeView, QListView)) else self.details
 
-    def set_view(self, mode, save=True):
+    def set_view(self, mode, save=True, regroup=True):
         if mode not in VIEW_MODES:
             mode = "details"
         self._view_mode = mode
         if save:
-            self.settings.setValue("explorer/view", mode)
+            from caracal.explorer import viewprefs
+            loc = self.current_location()
+            viewprefs.save_view(self.settings, None if self.searching or loc in PSEUDO else loc,
+                                mode)
         size = VIEW_MODES[mode][1]
         if mode == "details":
             self.model.thumb_size = 0
@@ -1002,7 +1015,9 @@ class ExplorerWindow(QMainWindow):
             self.model.thumb_size = size if size >= 48 else 0
         self.model.clear_thumbs()
         want_group = self._folder_pref("group", "none") if mode == "details" else "none"
-        if want_group != self.model.group_by and self.model.root:
+        if not regroup:
+            pass        # entering a folder: _apply_folder_prefs sets grouping for it
+        elif want_group != self.model.group_by and self.model.root:
             self.model.set_group_by(want_group)
         else:
             self.model.group_by = want_group
@@ -1199,6 +1214,19 @@ class ExplorerWindow(QMainWindow):
     def _apply_hidden(self):
         self.model.set_show_hidden(explorer_setting(self.settings, "show_hidden", False))
 
+    def _add_view_all_action(self, menu):
+        from caracal.explorer import viewprefs
+        if viewprefs.per_folder_view(self.settings):
+            menu.addSeparator()
+            menu.addAction("Use this view for all folders", self.apply_view_to_all)
+
+    def apply_view_to_all(self):
+        """Like Explorer's "Apply to folders": the current view everywhere, and folders
+        forget the views they remembered."""
+        from caracal.explorer import viewprefs
+        viewprefs.apply_view_to_all(self.settings, self.view_mode)
+        self.status.setText("All folders now open in this view.")
+
     def _fill_view_menu(self):
         m = self.view_menu
         m.clear()
@@ -1206,6 +1234,7 @@ class ExplorerWindow(QMainWindow):
             a = m.addAction(label, lambda k=key: self.set_view(k))
             a.setCheckable(True)
             a.setChecked(self.view_mode == key)
+        self._add_view_all_action(m)
         m.addSeparator()
         g = m.addMenu("Group by")
         self.fill_group_menu(g)
@@ -1413,9 +1442,29 @@ class ExplorerWindow(QMainWindow):
     # ======================================================================
 
     def _drives_changed(self):
-        fsinfo.invalidate()
-        locs = user_mounts.load_locations()
-        user_mounts.refresh_states(locs)
+        """Re-read the network locations and their states. systemctl runs in a worker so
+        a slow system (e.g. while the network changes) can't freeze the window."""
+        if self._drives_inflight:
+            self._drives_again = True
+            return
+        self._drives_inflight = True
+
+        def work():
+            fsinfo.invalidate()
+            locs = user_mounts.load_locations()
+            user_mounts.refresh_states(locs)
+            return locs
+
+        def done(locs, _err):
+            self._drives_inflight = False
+            if locs is not None:
+                self._apply_drives(locs)
+            if self._drives_again:
+                self._drives_again = False
+                self._drives_changed()
+        run_async(self, work, done, busy=False)
+
+    def _apply_drives(self, locs):
         faster = dict(getattr(self.ctl, "faster", {}))
         sig = ([(d.id, d.name, d.state, fsinfo.is_mounted(d.mount_point)) for d in self.ctl.drives],
                [(l.id, l.name, l.state) for l in locs], sorted(faster.items()))
@@ -1835,9 +1884,26 @@ class ExplorerWindow(QMainWindow):
         if self.preview.isVisible():
             self.preview.show_paths(self.selected_paths()[:50])
 
+    def background_jobs_changed(self):
+        """Called by run_async when a job this window started begins or ends."""
+        self._update_status()
+
+    def _sync_busy(self):
+        """Busy cursor (arrow + spinner: the window still works) while a folder loads or
+        something just clicked runs in the background; the status-bar bar runs too."""
+        from caracal import background
+        jobs = background.jobs_active(self)
+        loading = bool(self.model.loading and self.current_location() not in PSEUDO and
+                       time.monotonic() - getattr(self.model, "load_started", 0) <
+                       background.STALE_AFTER)
+        background.sync_cursor(self, jobs or loading or self._walk_running)
+        return jobs
+
     def _update_status(self):
         if not hasattr(self, "status"):
             return
+        jobs = self._sync_busy()
+        self._set_busy(jobs or self._walk_running)
         if getattr(self, "ribbon", None) is not None and hasattr(self.ribbon, "update_qat_state"):
             self.ribbon.update_qat_state()
         loc = self.current_location()
@@ -1850,7 +1916,7 @@ class ExplorerWindow(QMainWindow):
         if not loc or loc in PSEUDO:
             self.status.setText("")
             return
-        busy = self.model.loading or self.model.details_left() > 0
+        busy = self.model.loading or self.model.details_left() > 0 or jobs
         self._set_busy(busy)
         if self.model.loading and self.model.from_index:
             waited = time.monotonic() - getattr(self.model, "load_started", time.monotonic())
@@ -1921,7 +1987,7 @@ class ExplorerWindow(QMainWindow):
                 self._free[loc] = (time.monotonic(), text)
                 if text and self.current_location() == loc:
                     self._update_status()
-            run_async(self, lambda: fsinfo.statvfs(loc, timeout=5), got)
+            run_async(self, lambda: fsinfo.statvfs(loc, timeout=5), got, busy=False)
         return cached[1] if cached else ""
 
     def _type_ahead(self, view, buf):
@@ -2427,6 +2493,7 @@ class ExplorerWindow(QMainWindow):
             a = v.addAction(label, lambda k=key: self.set_view(k))
             a.setCheckable(True)
             a.setChecked(self.view_mode == key)
+        self._add_view_all_action(v)
         s = m.addMenu(t.icon("sort"), "Sort by")
         self.fill_sort_menu(s, with_group=False)
         g = m.addMenu("Group by")
@@ -2506,6 +2573,8 @@ class ExplorerWindow(QMainWindow):
         self._search_started = time.monotonic()
         self._search_summary = ""
         self.status.setText("Searching %s…" % location_label(scope))
+        self._walk_running = True
+        self._sync_busy()
         words = [w.lower() for w in text.split()]
         root = scope or os.path.expanduser("~")
         threading.Thread(target=self._walk_search, args=(gen, root, words), daemon=True).start()
@@ -2581,12 +2650,15 @@ class ExplorerWindow(QMainWindow):
                 "the share" if fsinfo.is_remote(loc) else "the disk",
                 ", stopped at 5,000" if capped else "", hint)
             self.status.setText(self._search_summary)
+            self._walk_running = False
+            self._sync_busy()
 
     def _end_search(self, clear_box=False):
         if not self.searching and not clear_box:
             return
         self.search_gen += 1
         self.searching = False
+        self._walk_running = False
         if clear_box and self.search.text():
             self.search.blockSignals(True)
             self.search.clear()

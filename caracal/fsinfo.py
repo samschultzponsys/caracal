@@ -92,6 +92,15 @@ def is_unresponsive(path):
     return False
 
 
+def mark_unresponsive(path):
+    """Skip the network mount `path` is on for DEAD_FOR seconds (a read on it hung)."""
+    mp, fstype = mount_for(path)
+    if fstype not in REMOTE_FS:
+        return
+    with _lock:
+        _dead[mp] = time.monotonic() + DEAD_FOR
+
+
 def mark_responsive(path):
     mp = mount_for(path)[0]
     with _lock:

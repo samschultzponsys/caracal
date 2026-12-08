@@ -215,7 +215,7 @@ def _apply_defaults(win):
         if fm_changed:        # answer "Show in folder" from now on, not just next start
             from caracal.explorer import fm1
             fm1.maybe_serve(win)
-    run_async(win, work, done)
+    run_async(win, work, done, busy=False)
 
 
 def _reopen(win, state, handle):

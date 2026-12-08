@@ -715,6 +715,22 @@ class PreferencesDialog(QDialog):
                                       "letter. On: results update as you type.")
         self.x_times = QCheckBox("Show how long network folders take to open (index vs share)")
         self.x_times.setChecked(sv("show_load_times", True))
+        self.x_view_folder = QCheckBox("Remember the view (icons, list, details) for each folder")
+        self.x_view_folder.setChecked(sv("view_per_folder", True))
+        self.x_view_folder.setToolTip("On: each folder opens in the view you last used there "
+                                      "(View → Use this view for all folders resets them). "
+                                      "Off: one view for every folder.")
+        self.x_busy = QCheckBox("Show a busy cursor while something is loading")
+        self.x_busy.setChecked(sv("busy_cursor", True))
+        self.x_busy.setToolTip("The pointer gets a small spinner while a folder loads or "
+                               "something you clicked works in the background. The window "
+                               "stays usable.")
+        self.x_video = _combo((("all", "Show (also on network drives)"),
+                               ("local", "Show, but not on network drives"),
+                               ("off", "Don't show")), s.value("explorer/video_thumbs", "all"))
+        self.x_video.setToolTip("Video thumbnails in the icon views and the preview pane. "
+                                "Needs ffmpegthumbnailer (recommended) or ffmpeg. On a network "
+                                "drive each video's first thumbnail reads part of the file.")
         self.x_counts = QCheckBox("Show item counts in group headers")
         self.x_counts.setChecked(sv("group_counts", False))
         self.x_date = QLineEdit(s.value("explorer/date_format", "M/d/yyyy h:mm AP") or "M/d/yyyy h:mm AP")
@@ -733,8 +749,9 @@ class PreferencesDialog(QDialog):
         f.addRow("Open new windows to:", self.x_start)
         f.addRow("Click items as follows:", self.x_click)
         for w in (self.x_ext, self.x_hidden, self.x_confirm, self.x_counts, self.x_live_search,
-                  self.x_times):
+                  self.x_times, self.x_view_folder, self.x_busy):
             f.addRow(w)
+        f.addRow("Video thumbnails:", self.x_video)
         f.addRow("Date format:", self.x_date)
         f.addRow("File sizes:", self.x_size)
         f.addRow("7-Zip commands:", self.x_7zip)
@@ -967,6 +984,9 @@ class PreferencesDialog(QDialog):
         s.setValue("explorer/confirm_delete", self.x_confirm.isChecked())
         s.setValue("explorer/group_counts", self.x_counts.isChecked())
         s.setValue("explorer/show_load_times", self.x_times.isChecked())
+        s.setValue("explorer/view_per_folder", self.x_view_folder.isChecked())
+        s.setValue("explorer/busy_cursor", self.x_busy.isChecked())
+        s.setValue("explorer/video_thumbs", self.x_video.currentData())
         s.setValue("explorer/search_as_you_type", self.x_live_search.isChecked())
         s.setValue("explorer/sevenzip_menu", self.x_7zip.currentData())
         s.setValue("explorer/date_format", self.x_date.text().strip() or "M/d/yyyy h:mm AP")

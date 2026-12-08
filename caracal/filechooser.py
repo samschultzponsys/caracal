@@ -568,6 +568,10 @@ class FileChooserDialog(QDialog):
             self.hpos = len(self.history) - 1
         self.folder = path
         self.address.set_location(path)
+        from caracal.explorer import viewprefs
+        want = viewprefs.view_for(self.settings, path)
+        if want != getattr(self, "view_mode", None):
+            self.set_view(want, save=False, regroup=False)
         self._apply_folder_prefs(path)
         self.model.setRootPath(path)
         self.back_btn.setEnabled(self.hpos > 0)
@@ -659,14 +663,15 @@ class FileChooserDialog(QDialog):
     def current_view(self):
         return self.icons if self.content.currentWidget() is self.icons else self.view
 
-    def set_view(self, mode, save=True):
+    def set_view(self, mode, save=True, regroup=True):
+        from caracal.explorer import viewprefs
         from caracal.explorer.window import VIEW_MODES
         from PySide6.QtWidgets import QListView
         if mode not in VIEW_MODES:
             mode = "details"
         self.view_mode = mode
         if save:
-            self.settings.setValue("explorer/view", mode)
+            viewprefs.save_view(self.settings, getattr(self, "folder", None), mode)
         size = VIEW_MODES[mode][1]
         if mode == "details":
             self.model.thumb_size = 0
@@ -688,7 +693,9 @@ class FileChooserDialog(QDialog):
             self.model.thumb_size = size if size >= 48 else 0
         self.model.clear_thumbs()
         group = self._group_for(self.folder) if mode == "details" else "none"
-        if group != self.model.group_by and self.model.root:
+        if not regroup:
+            pass        # entering a folder: _apply_folder_prefs sets grouping for it
+        elif group != self.model.group_by and self.model.root:
             self.model.set_group_by(group)
         else:
             self.model.group_by = group

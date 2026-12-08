@@ -128,7 +128,8 @@ class MainWindow(QMainWindow):
         self._build_ui()
         self._restore_window_state()
         self.timer = QTimer(self)
-        self.timer.timeout.connect(self.refresh)
+        self.timer.timeout.connect(self._refresh_in_background)
+        self._refresh_inflight = False
         self._apply_settings()
         self.refresh()
         self._check_deps()
@@ -149,7 +150,7 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(15000, self._check_mounts)
         # Older SFTP/FTP/WebDAV units didn't clean up dead FUSE mounts: rewrite them.
         from caracal import user_mounts as _um
-        run_async(self, _um.upgrade_units, lambda *_a: None)
+        run_async(self, _um.upgrade_units, lambda *_a: None, busy=False)
         QTimer.singleShot(20000, self._look_for_rclone_mounts)
 
         if start_in_tray or search is not None:
@@ -230,8 +231,7 @@ class MainWindow(QMainWindow):
                     lambda: self.open_search())
         m.addSeparator()
         from caracal import user_mounts as _um
-        locs = _um.load_locations()
-        _um.refresh_states(locs)
+        locs = list(getattr(self, "locations", []))   # states from the last refresh
         if not self.drives and not locs:
             a = m.addAction("No network drives")
             a.setEnabled(False)
@@ -317,7 +317,7 @@ class MainWindow(QMainWindow):
                             "status and upload tracking."
                             % ", ".join(m["mount_point"] for m in new), timeout=12000)
                 self.settings.setValue("rclone_seen", _json.dumps(sorted(seen | {m["unit"] for m in new})))
-        run_async(self, _um.find_rclone_mounts, done)
+        run_async(self, _um.find_rclone_mounts, done, busy=False)
 
     def _check_mounts(self):
         from caracal import mountcheck
@@ -328,7 +328,7 @@ class MainWindow(QMainWindow):
         def done(results, _err):
             self._mount_check_running = False
             self.set_stuck_mounts(mountcheck.stuck(results or []))
-        run_async(self, mountcheck.check, done)
+        run_async(self, mountcheck.check, done, busy=False)
 
     def set_stuck_mounts(self, stuck):
         self.stuck_mounts = list(stuck)
@@ -657,14 +657,38 @@ class MainWindow(QMainWindow):
         drive_id = items[0].data(0, Qt.UserRole)
         return next((d for d in self.drives if d.id == drive_id), None)
 
-    def refresh(self):
+    @staticmethod
+    def _gather_state():
+        """Everything refresh() reads from the system (unit files, systemctl, fstab, the
+        user's locations). Safe to run in a worker thread."""
+        from caracal import user_mounts as _um
+        drives = load_drives()
+        refresh_states(drives)
+        locations = _um.load_locations()
+        _um.refresh_states(locations)
+        return drives, load_fstab(), locations
+
+    def _refresh_in_background(self):
+        """The periodic refresh: systemctl runs in a worker so a busy system (e.g. while
+        the network changes) can't stall the windows."""
+        if self._refresh_inflight:
+            return
+        self._refresh_inflight = True
+
+        def done(state, _err):
+            self._refresh_inflight = False
+            if state is not None:
+                self.refresh(state)
+        run_async(self, self._gather_state, done, busy=False)
+
+    def refresh(self, state=None):
         current = self.selected()
         current_id = current.id if current else None
-        self.drives = load_drives()
-        refresh_states(self.drives)
+        drives, fstab, locations = state if isinstance(state, tuple) else self._gather_state()
+        self.drives = drives
+        self.locations = locations
         self.index.update_drives(self.drives)
-        from caracal import user_mounts as _um
-        err = bookmarks.sync(self.drives + _um.load_locations(), self.settings)
+        err = bookmarks.sync(self.drives + locations, self.settings)
         if err:
             self.statusBar().showMessage(err, 8000)
 
@@ -691,7 +715,7 @@ class MainWindow(QMainWindow):
         sel = self.fstab_tree.selectedItems()
         sel_target = sel[0].text(1) if sel else None
         self.fstab_tree.clear()
-        self.fstab_entries = load_fstab()
+        self.fstab_entries = fstab
         for i, e in enumerate(self.fstab_entries):
             item = QTreeWidgetItem([e.source, e.target, e.kind, "Yes" if e.mounted else "No",
                                     e.options])
@@ -739,7 +763,7 @@ class MainWindow(QMainWindow):
                     self.faster[d.id] = "%s:%s" % (server, res["export"])
                     self._notify_drive_listeners()
             run_async(self, lambda s=server, sh=d.spec.get("share", ""):
-                      fastpath.nfs_alternative(s, sh), done)
+                      fastpath.nfs_alternative(s, sh), done, busy=False)
 
     def _update_actions(self):
         d = self.selected()
@@ -1088,7 +1112,7 @@ class MainWindow(QMainWindow):
                 continue
             self._usage_inflight.add(d.id)
             run_async(self, lambda p=d.mount_point: disk_usage(p),
-                      lambda r, e, i=d.id: self._usage_done(i, r, e))
+                      lambda r, e, i=d.id: self._usage_done(i, r, e), busy=False)
 
     def _usage_done(self, drive_id, result, error):
         self._usage_inflight.discard(drive_id)

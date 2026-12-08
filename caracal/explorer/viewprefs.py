@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Per-folder view settings (sort, grouping), shared by Explorer windows and the Open/Save
 dialog, like Windows remembering each folder's view. Stored as JSON in QSettings
-explorer/folder_prefs: {folder: {"sort": [column, order], "group": key}}."""
+explorer/folder_prefs: {folder: {"sort": [column, order], "group": key, "view": mode}}.
+The view mode (icons / list / details) is per folder only while explorer/view_per_folder
+is on (default); explorer/view is the view for folders without one of their own."""
 
 import json
 
@@ -55,3 +57,41 @@ def save(settings, loc, key, value):
     if len(prefs) > MAX_FOLDERS:
         prefs = dict(list(prefs.items())[-(MAX_FOLDERS * 3 // 4):])
     settings.setValue(KEY, json.dumps(prefs))
+
+
+# -- view mode (icons / list / details) ------------------------------------------------
+
+def per_folder_view(settings):
+    v = settings.value("explorer/view_per_folder", True)
+    return v if isinstance(v, bool) else str(v).lower() in ("true", "1")
+
+
+def default_view(settings):
+    return str(settings.value("explorer/view", "details") or "details")
+
+
+def view_for(settings, loc):
+    """The view mode to show `loc` in."""
+    if per_folder_view(settings) and loc and loc.startswith("/"):
+        v = _all(settings).get(loc, {}).get("view")
+        if isinstance(v, str) and v:
+            return v
+    return default_view(settings)
+
+
+def save_view(settings, loc, mode):
+    """The user picked a view while in `loc` (None/"" = not in a folder)."""
+    if per_folder_view(settings) and loc and loc.startswith("/"):
+        save(settings, loc, "view", mode)
+    else:
+        settings.setValue("explorer/view", mode)
+
+
+def apply_view_to_all(settings, mode):
+    """Make `mode` the view everywhere: the default, and no folder keeps its own."""
+    settings.setValue("explorer/view", mode)
+    prefs = _all(settings)
+    for p in prefs.values():
+        if isinstance(p, dict):
+            p.pop("view", None)
+    settings.setValue(KEY, json.dumps({k: v for k, v in prefs.items() if v}))

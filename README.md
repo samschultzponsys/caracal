@@ -134,7 +134,9 @@ in the tray menu and under Network in Explorer.
   Yesterday, Earlier this week…; Tiny/Small/Medium… sizes; A - H…). Hover a column header
   and click its ▾ to filter by value; filtered columns show a ✓ and the status bar says
   "N of M items (filtered)". Filters clear when you leave the folder; each folder
-  remembers its sort and grouping. Picture/music/document details are read in the
+  remembers its sort, grouping and view (icons, list or details; View → "Use this view for
+  all folders" resets them; Preferences → Explorer → "Remember the view for each folder"
+  turns it off). Picture/music/document details are read in the
   background only while one of their columns is shown, sorted, grouped or filtered.
   Music and video details need `ffprobe` (ffmpeg); PDF details need `pdfinfo`
   (poppler-utils).
@@ -175,6 +177,15 @@ in the tray menu and under Network in Explorer.
   dead mounts (any network mount, optionally) on its own.
 - **Light or dark Explorer independent of the desktop**, including dialogs, menus and the
   matching light/dark icon set.
+- **Video thumbnails** in the icon views and the preview pane (a frame from about 10% in,
+  plus length and frame size). Needs `ffmpegthumbnailer` (recommended package) or `ffmpeg`;
+  uses the shared `~/.cache/thumbnails` cache. Preferences → Explorer → Video thumbnails:
+  everywhere, not on network drives, or off.
+- **Never frozen by a dropped share:** anything that reads a file on a share (folder
+  listing, preview pane, folder menus, drive status) runs in the background; a share that
+  stops answering is skipped for 30 s. While a folder loads or something you clicked works,
+  the pointer shows a small spinner and the status bar's green bar runs (Preferences →
+  Explorer → "Show a busy cursor while something is loading").
 - **Everything else you'd expect:** breadcrumb address bar (type a path, `\\server\share`
   or `sftp://…` to connect), search box (instant on indexed drives), preview pane,
   thumbnails, Open with, Properties, templates, copy/cut/paste and drag-and-drop with
