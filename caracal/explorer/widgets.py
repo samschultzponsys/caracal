@@ -8,8 +8,8 @@ import stat
 import threading
 import time
 
-from PySide6.QtCore import QMimeDatabase, QSize, Qt, Signal
-from PySide6.QtGui import QFont, QImageReader, QPixmap
+from PySide6.QtCore import QMimeDatabase, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QImageReader, QPixmap
 from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QPlainTextEdit, QProgressBar,
     QScrollArea, QSizePolicy, QStackedWidget, QToolButton, QVBoxLayout, QWidget,
@@ -252,10 +252,19 @@ class Tile(QFrame):
     def leaveEvent(self, e):
         self.setStyleSheet("")
 
+    def mousePressEvent(self, e):
+        # pressed look: darker than hover, so the click visibly registered
+        c = QColor(theme.get().colors()["selected"])
+        c = c.lighter(125) if theme.get().is_dark() else c.darker(112)
+        self.setStyleSheet("#Tile { background: %s; border-radius: 4px; }" % c.name())
+
     def mouseDoubleClickEvent(self, e):
+        self.mousePressEvent(e)
         self.activated.emit(self.key)
 
     def mouseReleaseEvent(self, e):
+        QTimer.singleShot(120, lambda: self.enterEvent(None) if self.underMouse() else
+                          self.leaveEvent(None))
         if e.button() == Qt.RightButton:
             self.context.emit(self.key, e.globalPosition().toPoint())
         elif e.button() == Qt.LeftButton and getattr(self, "single_click", False):
@@ -348,7 +357,8 @@ class PreviewPane(QFrame):
         lay.addWidget(self.title)
         lay.addWidget(self.details, 1)
         self.mime = QMimeDatabase()
-        self.video_mode = "all"      # "all", "local" or "off" (Preferences)
+        self.video_modes = ("thumb", "thumb")   # (local, network) from Preferences
+        self.current_path = ""       # the one file shown (hover to play uses it)
         self._gen = 0
         self._running = None         # (started, path) of the read in progress
         self._queued = None          # (gen, paths, edge) waiting for it
@@ -365,6 +375,7 @@ class PreviewPane(QFrame):
 
     def show_paths(self, paths):
         self._gen += 1
+        self.current_path = paths[0] if len(paths) == 1 else ""
         self.text.hide()
         self.image.show()
         if not paths:
@@ -403,7 +414,7 @@ class PreviewPane(QFrame):
         self._queued = None
         token = object()
         self._running = (time.monotonic(), paths[0], token)
-        mode = self.video_mode
+        mode = self.video_modes
 
         def work():
             try:
@@ -456,7 +467,7 @@ class PreviewPane(QFrame):
             self.image.setPixmap(theme.get().icon("folder").pixmap(96, 96))
 
 
-def _preview_info(paths, edge, video_mode):
+def _preview_info(paths, edge, video_modes):
     """Worker thread: read what the preview pane shows. QImage only (no QPixmap here)."""
     first = paths[0]
     if fsinfo.is_unresponsive(first):
@@ -482,7 +493,7 @@ def _preview_info(paths, edge, video_mode):
     name = os.path.basename(first)
     ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
     if thumbs.is_video(name):
-        if video_mode == "all" or (video_mode == "local" and not fsinfo.is_remote(first)):
+        if thumbs.mode_for(video_modes, first) != "off":
             img = thumbs.video_frame(first, edge, st.st_mtime)
             if img is not None:
                 res["image"] = img

@@ -370,6 +370,10 @@ class Theme:
         r = int(self.data.get("corner_radius", 4))
         rh = int(self.data.get("row_height", 30))
         accent = self.data.get("accent", "#0067C0")
+        # pressed buttons: darker than selected (lighter in dark themes), and the content
+        # shifts down 1 px, so a click visibly "goes in"
+        _p = QColor(c['selected'])
+        pressed = (_p.lighter(130) if self.is_dark() else _p.darker(115)).name()
         css = f"""
         QMainWindow, #ExplorerRoot {{ background: {c['chrome']}; color: {c['text']}; }}
         #CommandBar, #AddressRow, #TabRow {{ background: {c['chrome']}; }}
@@ -484,6 +488,19 @@ class Theme:
         QMenu::item {{ padding: 6px 28px 6px 12px; border-radius: {r}px; }}
         QMenu::item:selected {{ background: {c['hover']}; }}
         QMenu::separator {{ height: 1px; background: {c['border']}; margin: 4px 8px; }}
+        #CommandBar QToolButton:pressed, #AddressRow QToolButton:pressed {{
+            background: {pressed}; border-color: {c['selected_border']};
+            padding: 5px 7px 3px 9px; }}
+        #AddressBar QToolButton:pressed {{ background: {pressed}; padding: 3px 3px 1px 5px; }}
+        #RibbonTabs #QAT QToolButton:pressed {{ background: {pressed};
+            border: 1px solid {c['selected_border']}; padding: 3px 3px 1px 5px; }}
+        #RibbonPanel QToolButton:pressed {{ background: {pressed};
+            border-color: {c['selected_border']}; padding: 3px 3px 1px 5px; }}
+        #StatusBar QToolButton:pressed {{ background: {pressed}; padding: 3px 1px 1px 3px; }}
+        QToolButton#RibbonFile:pressed {{ background-color: {QColor(accent).darker(120).name()};
+            padding: 3px 11px 1px 13px; }}
+        QTabBar#Tabs::tab:pressed {{ background: {pressed}; }}
+        QDialog QPushButton:pressed {{ background: {pressed}; padding: 5px 13px 3px 15px; }}
         """
         extra = os.path.join(self.dir, "style.qss")
         try:

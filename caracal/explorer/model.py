@@ -109,6 +109,7 @@ class DirModel(QAbstractItemModel):
         self.timing = {}            # last load: index_s (shown from index), share_s (live)
         self.stale_error = ""       # live listing failed; the index's copy is shown
         self.from_index = False     # showing the index's listing while the live one loads
+        self.stopped = ""           # user stopped the load: "index" (index's copy) / "partial"
         self._gen = 0
         self._by_path = {}
         self._meta_cache = {}       # (path, mtime) -> details dict
@@ -121,7 +122,7 @@ class DirModel(QAbstractItemModel):
         self._lock = threading.Lock()
         self._pool = ThreadPoolExecutor(max_workers=2)
         self._video_pool = ThreadPoolExecutor(max_workers=2)   # slow ones: don't hold up pictures
-        self.video_thumbs = "all"      # "all", "local" (not on network drives) or "off"
+        self.video_modes = ("thumb", "thumb")   # (local, network): off / thumb / play
         self._relay = _Relay(self)
         _RELAYS.append(self._relay)   # outlives the model: worker threads may still emit
         self._meta_timer = QTimer(self)        # re-sort/regroup once details trickle in
@@ -159,6 +160,7 @@ class DirModel(QAbstractItemModel):
             return
         self._gen += 1
         gen, root = self._gen, self.root
+        self.stopped = ""
         self.loading = True
         self.load_started = time.monotonic()
         self.from_index = False
@@ -397,6 +399,25 @@ class DirModel(QAbstractItemModel):
         else:
             self._emit_all_changed()
 
+    def stop_loading(self):
+        """Stop reading the share for this folder and keep what's shown: the search
+        index's copy, or the items listed so far. Returns False if nothing was running.
+        (A read stuck in the kernel can't be interrupted; its result is just ignored.)"""
+        was_loading = self.loading
+        if not was_loading and not self._meta_pending:
+            return False
+        self._gen += 1                  # late scan / details results are dropped
+        self._meta_pending.clear()
+        if was_loading:
+            self.loading = False
+            self.stopped = "index" if self.from_index else "partial"
+            if self.root in self.watcher.directories():
+                self.watcher.removePath(self.root)
+        self.progress.emit()
+        if was_loading:
+            self.directoryLoaded.emit(self.root)
+        return True
+
     def details_left(self):
         return len(self._meta_pending)
 
@@ -630,8 +651,7 @@ class DirModel(QAbstractItemModel):
 
     def _request_thumb(self, e, video=False):
         if video:
-            if self.video_thumbs == "off" or (self.video_thumbs == "local" and
-                                              fsinfo.is_remote(e.path)):
+            if self.video_mode_for(e.path) == "off":
                 return
         elif e.size > 64 * 1024 * 1024:
             return
@@ -676,8 +696,11 @@ class DirModel(QAbstractItemModel):
 
     def clear_thumbs(self):
         self._thumbs.clear()
-        v = self.settings.value("explorer/video_thumbs", "all")
-        self.video_thumbs = v if v in ("all", "local", "off") else "all"
+        self.video_modes = thumbs.video_modes(self.settings)
+
+    def video_mode_for(self, path):
+        """'off', 'thumb' or 'play' for a video at `path` (local vs network setting)."""
+        return thumbs.mode_for(self.video_modes, path)
 
     # -- drag and drop --------------------------------------------------------------------
 

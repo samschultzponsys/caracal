@@ -346,6 +346,9 @@ class FileChooserDialog(QDialog):
                 self.split.setSizes([int(x) for x in sizes])
             except (TypeError, ValueError):
                 pass
+        from caracal.explorer import pressfx
+        for w, row in ((self.nav, True), (self.view, True), (self.results, True), (self.icons, False)):
+            pressfx.install(w, full_row=row)
         self.set_view(str(self.settings.value("explorer/view", "details") or "details"),
                       save=False)
         v.addWidget(self.split, 1)

@@ -725,12 +725,21 @@ class PreferencesDialog(QDialog):
         self.x_busy.setToolTip("The pointer gets a small spinner while a folder loads or "
                                "something you clicked works in the background. The window "
                                "stays usable.")
-        self.x_video = _combo((("all", "Show (also on network drives)"),
-                               ("local", "Show, but not on network drives"),
-                               ("off", "Don't show")), s.value("explorer/video_thumbs", "all"))
-        self.x_video.setToolTip("Video thumbnails in the icon views and the preview pane. "
-                                "Needs ffmpegthumbnailer (recommended) or ffmpeg. On a network "
-                                "drive each video's first thumbnail reads part of the file.")
+        from caracal.explorer import hoverplay, thumbs
+        v_local, v_remote = thumbs.video_modes(s)
+        video_items = (("thumb", "Thumbnail"),
+                       ("play", "Thumbnail, and play when hovered"),
+                       ("off", "No thumbnail (plain icon)"))
+        self.x_video_local = _combo(video_items, v_local)
+        self.x_video_remote = _combo(video_items, v_remote)
+        tip = ("Thumbnail: a frame from the video in the icon views and the preview pane.\n"
+               "Play when hovered: also plays the video, muted, when the pointer rests on it "
+               "for a moment (in Details and List, in a small box next to the pointer).")
+        if not hoverplay.AVAILABLE:
+            tip += "\n\nPlaying needs Qt Multimedia (python3-pyside6 QtMultimedia), which isn't installed."
+        self.x_video_local.setToolTip(tip)
+        self.x_video_remote.setToolTip(tip + "\n\nOn a network drive this reads part of each "
+                                       "video over the network.")
         self.x_counts = QCheckBox("Show item counts in group headers")
         self.x_counts.setChecked(sv("group_counts", False))
         self.x_date = QLineEdit(s.value("explorer/date_format", "M/d/yyyy h:mm AP") or "M/d/yyyy h:mm AP")
@@ -751,7 +760,8 @@ class PreferencesDialog(QDialog):
         for w in (self.x_ext, self.x_hidden, self.x_confirm, self.x_counts, self.x_live_search,
                   self.x_times, self.x_view_folder, self.x_busy):
             f.addRow(w)
-        f.addRow("Video thumbnails:", self.x_video)
+        f.addRow("Videos on this computer:", self.x_video_local)
+        f.addRow("Videos on network drives:", self.x_video_remote)
         f.addRow("Date format:", self.x_date)
         f.addRow("File sizes:", self.x_size)
         f.addRow("7-Zip commands:", self.x_7zip)
@@ -986,7 +996,8 @@ class PreferencesDialog(QDialog):
         s.setValue("explorer/show_load_times", self.x_times.isChecked())
         s.setValue("explorer/view_per_folder", self.x_view_folder.isChecked())
         s.setValue("explorer/busy_cursor", self.x_busy.isChecked())
-        s.setValue("explorer/video_thumbs", self.x_video.currentData())
+        s.setValue("explorer/video_local", self.x_video_local.currentData())
+        s.setValue("explorer/video_remote", self.x_video_remote.currentData())
         s.setValue("explorer/search_as_you_type", self.x_live_search.isChecked())
         s.setValue("explorer/sevenzip_menu", self.x_7zip.currentData())
         s.setValue("explorer/date_format", self.x_date.text().strip() or "M/d/yyyy h:mm AP")

@@ -29,10 +29,11 @@ Recommends:     poppler-utils
 # Caracal's Open/Save dialogs for other apps (file chooser portal backend)
 Recommends:     xdg-desktop-portal
 Suggests:       nautilus-python
-# Video thumbnails in Explorer (ffmpegthumbnailer; ffmpeg works too)
-Recommends:     ffmpegthumbnailer
-# Music/video details columns in Explorer (ffprobe)
-Suggests:       ffmpeg-free
+# Video thumbnails (ffmpegthumbnailer), video length/size and music/video columns
+# (ffprobe: ffmpeg-free, or RPM Fusion's ffmpeg), hover-to-play (Qt Multimedia)
+Requires:       ffmpegthumbnailer
+Requires:       /usr/bin/ffprobe
+Requires:       qt6-qtmultimedia
 # 7-Zip commands in Explorer's right-click menu (runs the 7-Zip command-line program)
 Recommends:     (7zip or p7zip-plugins)
 # Encrypted search index: AES via python3-cryptography, key in the keyring via secret-tool

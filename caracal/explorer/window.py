@@ -14,7 +14,7 @@ import xml.etree.ElementTree as ET
 
 import shiboken6
 
-from PySide6.QtCore import (QItemSelectionModel, QModelIndex, QMimeData, QMimeDatabase, QObject, QSize,
+from PySide6.QtCore import (QItemSelectionModel, QModelIndex, QMimeData, QMimeDatabase, QObject, QRect, QSize,
                             Qt, QTimer, QUrl, Signal)
 from PySide6.QtGui import QAction, QDesktopServices, QKeySequence, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 
 from caracal import fsinfo, indexdb, user_mounts
 from caracal.background import run_async
-from caracal.explorer import fileops, openwith, places, theme
+from caracal.explorer import fileops, hoverplay, openwith, places, theme, thumbs
 from caracal.explorer.dialogs import (LocationDialog, OpenWithDialog, OperationDialog,
                                         PropertiesDialog)
 from caracal.explorer.columns import CATEGORIES, COLUMNS, COMMON, NAME, index_of
@@ -391,6 +391,18 @@ class ExplorerWindow(QMainWindow):
         self.busy.setFixedSize(90, 8)
         self.busy.hide()
         sb.addWidget(self.busy)
+        # ✕: stop reading the share / searching, keep what's already shown (index copy)
+        self.stop_btn = QToolButton()
+        self.stop_btn.setObjectName("StopLoading")
+        self.stop_btn.setText("✕")
+        self.stop_btn.setAutoRaise(True)
+        self.stop_btn.setToolTip("Stop (Esc in the file list)\nStops reading this folder from "
+                                 "the share, a search that's running, and file details. What's "
+                                 "already shown stays (the search index's copy, if the folder "
+                                 "is indexed). F5 reads the share again.")
+        self.stop_btn.clicked.connect(self.stop_loading)
+        self.stop_btn.hide()
+        sb.addWidget(self.stop_btn)
         self.status = QLabel()
         sb.addWidget(self.status, 1)
         self.stuck_btn = QToolButton()
@@ -430,6 +442,18 @@ class ExplorerWindow(QMainWindow):
         self.search_relay.finished.connect(self._search_done)
 
         self._shortcuts()
+        # hover to play videos (Preferences → Explorer → Videos on …: play when hovered)
+        self.hover = hoverplay.HoverPlayer(self)
+        for view in (self.details, self.icons, self.results):
+            self.hover.watch(view.viewport(), lambda pos, v=view: self._hover_hit(v, pos))
+            view.verticalScrollBar().valueChanged.connect(self.hover.stop)
+        self.hover.watch(self.preview.image, self._preview_hover_hit)
+        # pressed look on items, so every click visibly registers
+        from caracal.explorer import pressfx
+        pressfx.install(self.nav, full_row=True)
+        pressfx.install(self.details, full_row=True)
+        pressfx.install(self.results, full_row=True)
+        pressfx.install(self.icons)
         self.nav.setVisible(explorer_setting(self.settings, "nav", True))
         show_prev = explorer_setting(self.settings, "preview", True)
         self.preview.setVisible(show_prev)
@@ -467,6 +491,14 @@ class ExplorerWindow(QMainWindow):
             a.setShortcutContext(Qt.WindowShortcut)
             a.triggered.connect(fn)
             self.addAction(a)
+        # Esc in the file list stops loading (only there: Esc keeps its usual job in the
+        # address bar, search box, rename editor and menus)
+        for view in (self.details, self.icons, self.results):
+            a = QAction(view)
+            a.setShortcut(QKeySequence("Esc"))
+            a.setShortcutContext(Qt.WidgetShortcut)
+            a.triggered.connect(self.stop_loading)
+            view.addAction(a)
 
     # -- layout style ------------------------------------------------------------------
 
@@ -769,7 +801,7 @@ class ExplorerWindow(QMainWindow):
             if slot:
                 b.setIcon(t.icon(slot))
         self.model.clear_thumbs()
-        self.preview.video_mode = self.model.video_thumbs
+        self.preview.video_modes = self.model.video_modes
         self.current_view().viewport().update()
         self._rebuild_nav()
         self.address.set_location(self.current_location() or "caracal:home")
@@ -910,6 +942,8 @@ class ExplorerWindow(QMainWindow):
         self._show(loc)
 
     def _show(self, loc):
+        if hasattr(self, "hover"):
+            self.hover.stop()
         t = self._tab()
         t["loc"] = loc
         self._timing_text = ""
@@ -990,8 +1024,14 @@ class ExplorerWindow(QMainWindow):
         if save:
             from caracal.explorer import viewprefs
             loc = self.current_location()
-            viewprefs.save_view(self.settings, None if self.searching or loc in PSEUDO else loc,
-                                mode)
+            folder = None if self.searching or loc in PSEUDO else loc
+            viewprefs.save_view(self.settings, folder, mode)
+            if folder and viewprefs.per_folder_view(self.settings):
+                # the view belongs to the folder: other windows showing it follow along
+                for w in list(getattr(self.ctl, "explorers", []) or []):
+                    if w is not self and shiboken6.isValid(w) and not w.searching and \
+                            w.current_location() == folder and w.view_mode != mode:
+                        w.set_view(mode, save=False)
         size = VIEW_MODES[mode][1]
         if mode == "details":
             self.model.thumb_size = 0
@@ -1884,6 +1924,48 @@ class ExplorerWindow(QMainWindow):
         if self.preview.isVisible():
             self.preview.show_paths(self.selected_paths()[:50])
 
+    def _hover_hit(self, view, pos):
+        """(path, rect to play in) if the pointer is on a video set to play on hover."""
+        idx = view.indexAt(pos)
+        if not idx.isValid():
+            return None
+        if view is self.results:
+            item = self.results_model.item(idx.row(), 0)
+            path = item.data(Qt.UserRole) if item is not None else ""
+        else:
+            path = self.model.filePath(idx)
+        if not path or not thumbs.is_video(path) or self.model.video_mode_for(path) != "play" \
+                or fsinfo.is_unresponsive(path):
+            return None
+        rect = None
+        s = self.model.thumb_size
+        if view is self.icons and s >= 48:
+            r = view.visualRect(idx)          # play right over the thumbnail
+            rect = QRect(r.x() + (r.width() - s) // 2, r.y() + 2, s, s)
+        return path, rect
+
+    def _preview_hover_hit(self, pos):
+        path = self.preview.current_path
+        if not path or not thumbs.is_video(path) or self.model.video_mode_for(path) != "play" \
+                or self.preview.image.pixmap().isNull() or fsinfo.is_unresponsive(path):
+            return None
+        return path, self.preview.image.rect()
+
+    def stop_loading(self):
+        """The status bar's ✕: stop the share listing / search / details for this window."""
+        stopped = False
+        if self._walk_running:
+            self.search_gen += 1           # the walk thread checks this and stops
+            self._walk_running = False
+            n = self.results_model.rowCount()
+            self._search_summary = "%d result%s (search stopped)" % (n, "" if n == 1 else "s")
+            stopped = True
+        elif not self.searching:
+            stopped = self.model.stop_loading()
+        if stopped:
+            self._update_status()
+        return stopped
+
     def background_jobs_changed(self):
         """Called by run_async when a job this window started begins or ends."""
         self._update_status()
@@ -1904,6 +1986,11 @@ class ExplorerWindow(QMainWindow):
             return
         jobs = self._sync_busy()
         self._set_busy(jobs or self._walk_running)
+        stoppable = self._walk_running or (self.current_location() not in PSEUDO and not
+                                           self.searching and (self.model.loading or
+                                                               self.model.details_left() > 0))
+        if stoppable != self.stop_btn.isVisible():
+            self.stop_btn.setVisible(stoppable)
         if getattr(self, "ribbon", None) is not None and hasattr(self.ribbon, "update_qat_state"):
             self.ribbon.update_qat_state()
         loc = self.current_location()
@@ -1964,6 +2051,10 @@ class ExplorerWindow(QMainWindow):
             text += "   |   " + free
         if getattr(self, "_timing_text", "") and explorer_setting(self.settings, "show_load_times", True):
             text += "   |   " + self._timing_text
+        if self.model.stopped == "index":
+            text += "   |   ⏹ Stopped: showing the search index's copy (F5 checks the share)"
+        elif self.model.stopped == "partial":
+            text += "   |   ⏹ Stopped: showing what loaded so far (F5 to reload)"
         self.status.setText(text)
 
     def _set_busy(self, on):

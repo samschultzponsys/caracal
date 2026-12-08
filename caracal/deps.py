@@ -13,6 +13,7 @@ TOOLS = {
     "mount.nfs": ("NFS drives", "nfs-utils", "nfs-common"),
     "pkexec": ("making changes", "polkit", "pkexec"),
     "systemctl": ("everything", "systemd", "systemd"),
+    "ffmpegthumbnailer": ("video thumbnails", "ffmpegthumbnailer", "ffmpegthumbnailer"),
 }
 
 

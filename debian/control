@@ -15,6 +15,9 @@ Depends: ${misc:Depends},
          python3-pyside6.qtgui,
          python3-pyside6.qtwidgets,
          python3-pyside6.qtnetwork,
+         python3-pyside6.qtmultimedia,
+         ffmpegthumbnailer,
+         ffmpeg,
          qt6-svg-plugins,
          pkexec | policykit-1,
          systemd,
@@ -26,8 +29,8 @@ Replaces: catamount (<< 0.8)
 Provides: catamount
 Recommends: libnss-mdns, avahi-utils, smbclient, python3-gi, poppler-utils, xdg-desktop-portal,
             sshfs, rclone, fuse3, udisks2, xdg-utils, 7zip | p7zip-full,
-            python3-cryptography, libsecret-tools, ffmpegthumbnailer
-Suggests: gnome-shell-extension-appindicator, python3-nautilus, ffmpeg
+            python3-cryptography, libsecret-tools
+Suggests: gnome-shell-extension-appindicator, python3-nautilus
 Description: Map SMB and NFS network drives as persistent systemd mounts
  Caracal works like "Map network drive" on Windows. It creates persistent
  systemd .mount/.automount units for SMB and NFS shares, stores SMB passwords

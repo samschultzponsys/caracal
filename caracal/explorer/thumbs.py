@@ -157,3 +157,20 @@ def add_play_badge(img):
                              QPointF(x + d * 0.75, y + d * 0.5)]))
     p.end()
     return img
+
+
+# -- settings: per location kind, "off" / "thumb" / "play" (thumbnail + hover to play) ----
+
+MODES = ("off", "thumb", "play")
+
+
+def video_modes(settings):
+    """(local mode, network mode) from Preferences → Explorer."""
+    local = settings.value("explorer/video_local", "thumb")
+    remote = settings.value("explorer/video_remote", "thumb")
+    return (local if local in MODES else "thumb", remote if remote in MODES else "thumb")
+
+
+def mode_for(modes, path):
+    from caracal import fsinfo
+    return modes[1] if fsinfo.is_remote(path) else modes[0]

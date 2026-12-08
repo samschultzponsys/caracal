@@ -29,6 +29,19 @@ off — fix the main-thread blocking first and see if hangs still happen).
   DirModel._video_pool (2 workers), model.video_thumbs from explorer/video_thumbs
   (all/local/off; refreshed in clear_thumbs). Preview pane shows a frame + ffprobe length /
   frame size. RPM Recommends / DEB Recommends ffmpegthumbnailer.
+- Round 2 (same day, Sam): video support must be native → RPM Requires ffmpegthumbnailer,
+  /usr/bin/ffprobe (ffmpeg-free or RPM Fusion ffmpeg), qt6-qtmultimedia (Fedora's
+  python3-pyside6 is built with QtMultimedia); DEB Depends ffmpegthumbnailer, ffmpeg,
+  python3-pyside6.qtmultimedia (trixie libqt6multimedia6 links libav* directly).
+  deps.TOOLS has ffmpegthumbnailer. Settings explorer/video_local + explorer/video_remote
+  (off/thumb/play; thumbs.video_modes/mode_for); the beta explorer/video_thumbs is gone.
+  Hover to play: explorer/hoverplay.py (QMediaPlayer → QVideoSink → frames into a
+  mouse-transparent QLabel; 700 ms delay; over the thumbnail in icon views, 320×180 box in
+  Details/List; preview image too). Stop ✕: window.stop_btn / stop_loading (Esc on the
+  views), DirModel.stop_loading → model.stopped "index"/"partial" shown in status; reload()
+  clears it. Pressed look: explorer/pressfx.py overlay on nav/details/icons/results (and
+  the file chooser), Tile.mousePressEvent, theme :pressed rules with 1 px padding shift.
+  View per folder, not per window: set_view also updates other ctl.explorers on the folder.
 - Per-folder view: viewprefs.view_for/save_view/apply_view_to_all ("view" key in
   explorer/folder_prefs; explorer/view = default for folders without one;
   explorer/view_per_folder default on). Explorer _show and FileChooser go() switch view on

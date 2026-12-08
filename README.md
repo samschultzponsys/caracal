@@ -177,10 +177,16 @@ in the tray menu and under Network in Explorer.
   dead mounts (any network mount, optionally) on its own.
 - **Light or dark Explorer independent of the desktop**, including dialogs, menus and the
   matching light/dark icon set.
-- **Video thumbnails** in the icon views and the preview pane (a frame from about 10% in,
-  plus length and frame size). Needs `ffmpegthumbnailer` (recommended package) or `ffmpeg`;
-  uses the shared `~/.cache/thumbnails` cache. Preferences → Explorer → Video thumbnails:
-  everywhere, not on network drives, or off.
+- **Video thumbnails and hover to play:** a frame from about 10% in instead of the file
+  icon (icon views and the preview pane, plus length and frame size); optionally the video
+  plays, muted, when the pointer rests on it. Preferences → Explorer → "Videos on this
+  computer" / "Videos on network drives": No thumbnail, Thumbnail, or Thumbnail and play when
+  hovered. Uses ffmpegthumbnailer, ffprobe and Qt Multimedia (installed with the package) and
+  the shared `~/.cache/thumbnails` cache.
+- **Stop (✕ in the status bar, or Esc in the file list):** stops reading a folder from the
+  share, a running search or file details, and keeps what's shown (an indexed folder keeps
+  the index's copy). F5 reads the share again.
+- **Clicks you can see:** buttons press in, clicked items darken briefly.
 - **Never frozen by a dropped share:** anything that reads a file on a share (folder
   listing, preview pane, folder menus, drive status) runs in the background; a share that
   stops answering is skipped for 30 s. While a folder loads or something you clicked works,
