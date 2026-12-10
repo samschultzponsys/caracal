@@ -2828,9 +2828,34 @@ class _TypeAheadTree(_TypeAhead, QTreeView):
 
 
 class _TypeAheadList(_TypeAhead, QListView):
+    """The icon/list view. Items never move around inside it (Movement Static), but files
+    are still dragged out of it and dropped onto it, like Explorer."""
+
     def __init__(self, win):
         QListView.__init__(self)
         _TypeAhead.__init__(self, win)
+
+    def setViewMode(self, mode):
+        # Qt turns dragging and dropping off whenever the mode or movement changes and
+        # movement is Static: click-and-drag then rubber-band selects instead of dragging
+        # files, and nothing can be dropped on the view. Turn them back on.
+        QListView.setViewMode(self, mode)
+        self.setMovement(QListView.Static)
+        self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.viewport().setAcceptDrops(True)
+
+    # QListView's own icon-mode drag code moves the icons themselves around (ghost icons
+    # follow the pointer, dropped icons land where they were dropped) and reorders rows on
+    # a drop between items. Use the plain item-view behavior: drag files, drop into folders.
+    def startDrag(self, actions):
+        QAbstractItemView.startDrag(self, actions)
+
+    def dragMoveEvent(self, e):
+        QAbstractItemView.dragMoveEvent(self, e)
+
+    def dropEvent(self, e):
+        QAbstractItemView.dropEvent(self, e)
 
 
 class FileOpRunner:

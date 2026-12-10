@@ -5,6 +5,7 @@ All notable user-facing changes to Caracal (called CataMount before 0.7).
 ## [3.3] - 2026-12-10
 
 - **Folders open in Details view** unless you've picked a different view for that folder. Before, changing the view in search results or on This PC quietly changed it for every folder without a view of its own; that no longer happens, and anything it changed is reset to Details once. View → **Use this view for all folders** still sets a different default on purpose.
+- **Click and drag works in every view again.** In List and the icon views, dragging a file started a selection box instead of moving the file, and files couldn't be dropped onto a folder there (List broke too once you'd used an icon view). Dragging files out, onto folders and into other windows now works the same as in Details.
 
 ## [3.2] - 2026-12-08
 

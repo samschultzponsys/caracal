@@ -12,6 +12,15 @@ apply_view_to_all, or when per-folder views are off. One-time reset of explorer/
 "details" (flag explorer/view_default_reset_3_3) in viewprefs.default_view; Explorer and the
 Open/Save dialog now read the startup view through default_view. Saved per-folder views kept.
 
+Also (same release): drag and drop was dead in List/icon views. QListView.setViewMode (and
+setMovement) call setDragEnabled/viewport().setAcceptDrops(movement != Static), so with
+Movement Static every set_view after the first turned both off → click-drag rubber-banded,
+drops ignored. Fix in window._TypeAheadList: setViewMode override re-enables them, and
+startDrag/dragMoveEvent/dropEvent go straight to QAbstractItemView (QListView's icon-mode
+versions move the icons themselves / reorder rows). Checked headless by sending drag/drop
+events after switching views; real-mouse drag not tested here. Open/Save dialog has no DnD
+on purpose, untouched.
+
 ## 2026-12-08 — v3.2: no freeze on network drop, busy feedback, video thumbs, per-folder view
 
 Sam: on VPN, unplugging LAN → Wi-Fi gap locked Caracal up; clicks give no feedback while
