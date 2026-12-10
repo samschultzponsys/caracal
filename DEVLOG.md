@@ -2,6 +2,16 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-10 — v3.3: Details is the default view
+
+Sam: default to Details unless changed per directory. Cause: viewprefs.save_view wrote the
+global explorer/view whenever the view was picked outside a real folder (search results,
+This PC/Home pages), so the default drifted. Now, with per-folder views on, only real
+folders save a view; outside one nothing is saved. explorer/view changes only via
+apply_view_to_all, or when per-folder views are off. One-time reset of explorer/view to
+"details" (flag explorer/view_default_reset_3_3) in viewprefs.default_view; Explorer and the
+Open/Save dialog now read the startup view through default_view. Saved per-folder views kept.
+
 ## 2026-12-08 — v3.2: no freeze on network drop, busy feedback, video thumbs, per-folder view
 
 Sam: on VPN, unplugging LAN → Wi-Fi gap locked Caracal up; clicks give no feedback while

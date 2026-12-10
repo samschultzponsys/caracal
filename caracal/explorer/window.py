@@ -461,7 +461,8 @@ class ExplorerWindow(QMainWindow):
         self.sb_preview.setChecked(show_prev)
         self.model.hide_ext = not explorer_setting(self.settings, "show_ext", True)
         self._apply_hidden()
-        self.set_view(explorer_setting(self.settings, "view", "details"), save=False)
+        from caracal.explorer import viewprefs
+        self.set_view(viewprefs.default_view(self.settings), save=False)
         self.apply_layout()
 
     def _shortcuts(self):

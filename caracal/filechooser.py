@@ -349,7 +349,8 @@ class FileChooserDialog(QDialog):
         from caracal.explorer import pressfx
         for w, row in ((self.nav, True), (self.view, True), (self.results, True), (self.icons, False)):
             pressfx.install(w, full_row=row)
-        self.set_view(str(self.settings.value("explorer/view", "details") or "details"),
+        from caracal.explorer import viewprefs
+        self.set_view(viewprefs.default_view(self.settings),
                       save=False)
         v.addWidget(self.split, 1)
 

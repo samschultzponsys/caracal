@@ -4,7 +4,9 @@
 dialog, like Windows remembering each folder's view. Stored as JSON in QSettings
 explorer/folder_prefs: {folder: {"sort": [column, order], "group": key, "view": mode}}.
 The view mode (icons / list / details) is per folder only while explorer/view_per_folder
-is on (default); explorer/view is the view for folders without one of their own."""
+is on (default); explorer/view is the view for folders without one of their own: Details
+unless the user picks another with "Use this view for all folders" (or turns per-folder views
+off and picks one). Picking a view in a search or on This PC doesn't change it."""
 
 import json
 
@@ -66,7 +68,14 @@ def per_folder_view(settings):
     return v if isinstance(v, bool) else str(v).lower() in ("true", "1")
 
 
+RESET_FLAG = "explorer/view_default_reset_3_3"
+
+
 def default_view(settings):
+    if not settings.value(RESET_FLAG, False):
+        # before 3.3 a view picked in a search or on This PC became every folder's default
+        settings.setValue("explorer/view", "details")
+        settings.setValue(RESET_FLAG, True)
     return str(settings.value("explorer/view", "details") or "details")
 
 
@@ -80,9 +89,12 @@ def view_for(settings, loc):
 
 
 def save_view(settings, loc, mode):
-    """The user picked a view while in `loc` (None/"" = not in a folder)."""
-    if per_folder_view(settings) and loc and loc.startswith("/"):
-        save(settings, loc, "view", mode)
+    """The user picked a view while in `loc` (None/"" = not in a folder). With per-folder
+    views on, only that folder remembers it; outside a folder (a search, This PC) nothing is
+    saved, so the default for other folders stays as it is."""
+    if per_folder_view(settings):
+        if loc and loc.startswith("/"):
+            save(settings, loc, "view", mode)
     else:
         settings.setValue("explorer/view", mode)
 
@@ -90,6 +102,7 @@ def save_view(settings, loc, mode):
 def apply_view_to_all(settings, mode):
     """Make `mode` the view everywhere: the default, and no folder keeps its own."""
     settings.setValue("explorer/view", mode)
+    settings.setValue(RESET_FLAG, True)
     prefs = _all(settings)
     for p in prefs.values():
         if isinstance(p, dict):

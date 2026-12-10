@@ -134,8 +134,9 @@ in the tray menu and under Network in Explorer.
   Yesterday, Earlier this week…; Tiny/Small/Medium… sizes; A - H…). Hover a column header
   and click its ▾ to filter by value; filtered columns show a ✓ and the status bar says
   "N of M items (filtered)". Filters clear when you leave the folder; each folder
-  remembers its sort, grouping and view (icons, list or details; View → "Use this view for
-  all folders" resets them; Preferences → Explorer → "Remember the view for each folder"
+  remembers its sort, grouping and view (icons, list or details). Folders open in Details
+  unless you picked another view there (View → "Use this view for all folders" resets them
+  and makes that view the default; Preferences → Explorer → "Remember the view for each folder"
   turns it off). Picture/music/document details are read in the
   background only while one of their columns is shown, sorted, grouped or filtered.
   Music and video details need `ffprobe` (ffmpeg); PDF details need `pdfinfo`
