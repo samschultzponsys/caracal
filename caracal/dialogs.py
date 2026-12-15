@@ -621,7 +621,57 @@ class PreferencesDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)
+        self.reset_btn = buttons.addButton("Reset this page", QDialogButtonBox.ResetRole)
+        self.reset_btn.setToolTip("Put every setting on the page you're looking at back to how "
+                                  "Caracal comes. Nothing is saved until you press OK.")
+        self.reset_btn.clicked.connect(lambda: self.reset_page(ask=True))
         layout.addWidget(buttons)
+
+    def reset_page(self, ask=False):
+        """Set the inputs on the current page to their defaults (as a fresh install would
+        show them). Saved only on OK."""
+        import tempfile
+        from PySide6.QtCore import QSettings
+        from PySide6.QtWidgets import QAbstractButton, QAbstractSlider, QDoubleSpinBox
+        i = self.pages.stack.currentIndex()
+        title = self.pages.pages[i][0] if 0 <= i < len(self.pages.pages) else ""
+        if ask and QMessageBox.question(
+                self, "Reset this page", "Put the settings on “%s” back to their defaults?\n\n"
+                "Nothing changes until you press OK." % title) != QMessageBox.Yes:
+            return 0
+        page = self.pages.stack.widget(i)
+        with tempfile.TemporaryDirectory() as tmp:
+            fresh = PreferencesDialog(QSettings(os.path.join(tmp, "defaults.ini"),
+                                                QSettings.IniFormat))
+        pairs = [(w, getattr(fresh, name, None)) for name, w in vars(self).items()
+                 if isinstance(w, QWidget)]
+        pairs += [(w, fresh.feature_boxes.get(k)) for k, w in self.feature_boxes.items()]
+        n = 0
+        for w, d in pairs:
+            if d is None or type(d) is not type(w) or not page.isAncestorOf(w) or not w.isEnabled():
+                continue        # (disabled = locked by an environment variable)
+            if isinstance(w, QAbstractButton) and w.isCheckable():
+                changed = w.isChecked() != d.isChecked()
+                w.setChecked(d.isChecked())
+            elif isinstance(w, QComboBox):
+                changed = w.currentIndex() != d.currentIndex()
+                j = w.findData(d.currentData()) if d.currentData() is not None else -1
+                w.setCurrentIndex(j if j >= 0 else d.currentIndex())
+            elif isinstance(w, (QSpinBox, QDoubleSpinBox, QAbstractSlider)):
+                changed = w.value() != d.value()
+                w.setValue(d.value())
+            elif isinstance(w, QLineEdit) and not w.isReadOnly():
+                changed = w.text() != d.text()
+                w.setText(d.text())
+            else:
+                continue
+            n += changed
+        fresh.deleteLater()
+        if page.isAncestorOf(self.keys_editor):
+            before = self.keys_editor.mapping()
+            self.keys_editor.reset_all()
+            n += sum(1 for k, v in self.keys_editor.mapping().items() if before.get(k) != v)
+        return n
 
     def _offline_root(self):
         from caracal import offline
@@ -962,6 +1012,13 @@ class PreferencesDialog(QDialog):
         tabs.add_page("Features", "preferences-other", f_parts,
                       "Switch any part of Caracal on or off. Nearly everything is on by "
                       "default; turning something off brings back the plain behaviour.")
+        self.keys_editor = prefs_ui.ShortcutEditor(self.settings)
+        tabs.add_page("Keyboard shortcuts", "preferences-desktop-keyboard-shortcuts", [
+            prefs_ui.group("Explorer windows", [(None, self.keys_editor)],
+                           "Double-click the Keys cell to type them, or pick a row and press "
+                           "Record keys…. Separate several keys with “;”; leave it empty to turn "
+                           "a command's keys off. Your changes apply while Features → Mouse and "
+                           "keyboard → Use my keyboard shortcuts is on.")])
         self.backup = prefs_ui.BackupPage(self.settings, self)
         tabs.add_page("Backup and sync", "document-save", self.backup.parts)
 
@@ -1108,6 +1165,7 @@ class PreferencesDialog(QDialog):
         s.setValue("explorer/resume_wait", self.x_resume_wait.value())
         s.setValue("locations/root", self.loc_root.currentData())
         s.setValue("explorer/speed_limit_mbs", self.x_speed.value())
+        self.keys_editor.save()
         s.setValue("explorer/archive_max_mb", self.x_arch_max.value())
         s.setValue("offline/root", self.off_root.text().strip())
         s.setValue("offline/interval", self.off_every.value())

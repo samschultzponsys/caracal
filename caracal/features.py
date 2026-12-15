@@ -86,6 +86,9 @@ FEATURES = (
             "match is removed and reported. Safer on flaky networks, but copies take longer.",
             default=False),
     # tools
+    Feature("features/photo_date_rename", "Tools", "Rename photos by the date they were taken",
+            "Adds a Photo date tab to Rename (select several files → F2), and {taken} / {time} "
+            "to numbered names."),
     Feature("features/command_search", "Tools", "Command search (Ctrl+Shift+P)",
             "Type a few letters to run any command, open a folder, drive, tag or setting."),
     Feature("features/duplicate_finder", "Tools", "Find duplicate files",
@@ -109,6 +112,8 @@ FEATURES = (
     Feature("features/mouse_back_forward", "Mouse and keyboard", "Mouse back/forward buttons"),
     Feature("features/ctrl_wheel_zoom", "Mouse and keyboard", "Ctrl + mouse wheel changes the icon size"),
     Feature("features/type_ahead", "Mouse and keyboard", "Type a name to jump to it"),
+    Feature("features/custom_shortcuts", "Mouse and keyboard", "Use my keyboard shortcuts",
+            "The keys set on the Keyboard shortcuts page. Off: Caracal's standard keys."),
     # open/save dialog
     Feature("features/dialog_preview_on", "Open/Save dialog", "Preview pane"),
     Feature("features/dialog_drag_out", "Open/Save dialog", "Drag files out of the dialog"),

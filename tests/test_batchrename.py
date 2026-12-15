@@ -67,6 +67,42 @@ class BatchRenameTest(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(sorted(os.listdir(self.d)), ["1.txt", "2.txt", "3.txt"])
 
+    def test_photo_date(self):
+        import time as _t
+        paths = self._files("a.jpg", "b.jpg", "c.jpg", "d.txt")
+        when = _t.mktime((2024, 5, 31, 14, 22, 10, 0, 0, -1))
+        taken = {paths[0]: when, paths[1]: when, paths[2]: when + 60}
+        rows = br.plan(paths, {"mode": "photo", "photo_format": "%Y-%m-%d %H.%M.%S",
+                               "fallback_mtime": False, "taken_of": taken.get})
+        self.assertEqual([r[1] for r in rows[:3]], ["2024-05-31 14.22.10.jpg",
+                                                     "2024-05-31 14.22.10 (2).jpg",
+                                                     "2024-05-31 14.23.10.jpg"])
+        self.assertTrue(rows[3][2])                      # no date: flagged, not renamed
+        rows = br.plan(paths[:1], {"mode": "photo", "photo_format": "IMG_%Y%m%d_%H%M%S",
+                                   "photo_keep_name": True, "taken_of": taken.get})
+        self.assertEqual(rows[0][1], "IMG_20240531_142210 a.jpg")
+        rows = br.plan(paths[:1], {"mode": "pattern", "pattern": "{taken} {time} #",
+                                   "taken_of": taken.get})
+        self.assertEqual(rows[0][1], "2024-05-31 142210 1.jpg")
+
+    def test_exif_date_from_jpeg(self):
+        import struct
+        from caracal.explorer import metadata
+        # minimal JPEG: SOI + APP1 Exif with IFD0 → ExifIFD → DateTimeOriginal
+        date = b"2023:12:24 18:30:00\0"
+        ifd0 = struct.pack("<H", 1) + struct.pack("<HHII", 0x8769, 4, 1, 26) + struct.pack("<I", 0)
+        exif_ifd = struct.pack("<H", 1) + struct.pack("<HHII", 0x9003, 2, len(date), 44) + \
+            struct.pack("<I", 0)
+        tiff = b"II*\0" + struct.pack("<I", 8) + ifd0 + exif_ifd + date
+        app1 = b"Exif\0\0" + tiff
+        jpg = b"\xff\xd8\xff\xe1" + struct.pack(">H", len(app1) + 2) + app1 + b"\xff\xd9"
+        p = os.path.join(self.d, "x.jpg")
+        open(p, "wb").write(jpg)
+        t = metadata.taken_time(p)
+        self.assertIsNotNone(t)
+        import time as _t
+        self.assertEqual(_t.strftime("%Y-%m-%d %H:%M", _t.localtime(t)), "2023-12-24 18:30")
+
 
 if __name__ == "__main__":
     unittest.main()

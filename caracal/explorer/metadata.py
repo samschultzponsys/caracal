@@ -129,6 +129,28 @@ def _exif_time(text):
         return None
 
 
+def taken_time(path):
+    """When a photo was taken (epoch seconds) from its EXIF data — JPEG and TIFF-based camera
+    RAW files directly, anything else (HEIC, CR3…) through exiftool if installed — or None."""
+    ex = jpeg_exif(path)
+    t = _exif_time(ex.get("date_taken") or ex.get("date_time") or "")
+    if t:
+        return t
+    exe = shutil.which("exiftool")
+    if not exe:
+        return None
+    try:
+        proc = subprocess.run([exe, "-s3", "-DateTimeOriginal", "-CreateDate", path],
+                              capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in proc.stdout.splitlines():
+        t = _exif_time(line.strip())
+        if t:
+            return t
+    return None
+
+
 def picture_info(path):
     info = {}
     try:

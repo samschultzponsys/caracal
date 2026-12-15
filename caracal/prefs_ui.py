@@ -90,7 +90,8 @@ class SettingsPages(QWidget):
         self.none_label.setAlignment(Qt.AlignCenter)
         self.none_label.hide()
         outer.addWidget(self.none_label)
-        self.pages = []      # [(title, item, rows)] rows: [(form, row, text, groupbox)]
+        self.pages = []      # [(title, item, rows)] rows: [(form, row, text, groupbox, widgets)]
+        self._marked = {}    # widget -> (font, palette) before it was highlighted
 
     def add_page(self, title, icon, parts, blurb=""):
         page = QWidget()
@@ -139,7 +140,7 @@ class SettingsPages(QWidget):
                 ws = [w for w in ws if not isinstance(w, QGroupBox)]
                 if not ws:
                     continue
-                rows.append((f_, r, " ".join(_texts(w) for w in ws), box))
+                rows.append((f_, r, " ".join(_texts(w) for w in ws), box, ws))
         self.pages.append((title, item, rows))
         return page
 
@@ -151,10 +152,13 @@ class SettingsPages(QWidget):
             n = 0
             boxes = {}
             title_hit = bool(words) and all(w in title.lower() for w in words)
-            for f_, r, txt, box in rows:
+            for f_, r, txt, box, ws in rows:
                 box_title = box.title().lower() if box is not None else ""
                 hit = not words or title_hit or all(w in txt or w in box_title for w in words)
                 f_.setRowVisible(r, hit)
+                direct = bool(words) and all(w in txt for w in words)
+                for w in ws:
+                    self._mark(w, direct and hit)
                 if box is not None:
                     boxes[box] = boxes.get(box, False) or hit
                 n += hit
@@ -168,6 +172,27 @@ class SettingsPages(QWidget):
         self.none_label.setVisible(bool(words) and not total)
         if words and first is not None and self.side.item(self.side.currentRow()).isHidden():
             self.side.setCurrentRow(first)
+
+    def _mark(self, w, on):
+        """Bold, accent-coloured text on the settings a search found (labels and switches)."""
+        from PySide6.QtGui import QPalette
+        from PySide6.QtWidgets import QAbstractButton
+        if not isinstance(w, (QLabel, QAbstractButton)):
+            return
+        if on and w not in self._marked:
+            self._marked[w] = (w.font(), w.palette())
+            f = w.font()
+            f.setBold(True)
+            w.setFont(f)
+            pal = w.palette()
+            accent = pal.color(QPalette.Highlight)
+            for role in (QPalette.WindowText, QPalette.ButtonText, QPalette.Text):
+                pal.setColor(role, accent)
+            w.setPalette(pal)
+        elif not on and w in self._marked:
+            font, pal = self._marked.pop(w)
+            w.setFont(font)
+            w.setPalette(pal)
 
     def show_page(self, title):
         for i, (t, _item, _rows) in enumerate(self.pages):
@@ -342,3 +367,115 @@ class BackupPage:
         if self.sync.text().strip():
             from caracal import settings_io
             settings_io.bounded(settings_io.sync_out, self.settings)
+
+
+# -- Keyboard shortcuts -------------------------------------------------------------------
+
+class ShortcutEditor(QWidget):
+    """One row per Explorer command; double-click (or Record…) to set its keys. Several keys
+    for one command are separated by “;”. Clashes are shown in red."""
+
+    def __init__(self, settings, parent=None):
+        from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QPushButton, QTableWidget, \
+            QTableWidgetItem
+        from caracal import shortcuts
+        super().__init__(parent)
+        self.settings = settings
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.table = QTableWidget(len(shortcuts.CATALOG), 2)
+        self.table.setHorizontalHeaderLabels(["Command", "Keys"])
+        self.table.verticalHeader().hide()
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setMinimumHeight(360)
+        for r, (cid, label, _d) in enumerate(shortcuts.CATALOG):
+            a = QTableWidgetItem(label)
+            a.setFlags(a.flags() & ~Qt.ItemIsEditable)
+            a.setData(Qt.UserRole, cid)
+            self.table.setItem(r, 0, a)
+            self.table.setItem(r, 1, QTableWidgetItem("; ".join(shortcuts.keys(settings, cid))))
+        self.table.itemChanged.connect(lambda *_: self._check())
+        lay.addWidget(self.table)
+        row = QHBoxLayout()
+        rec = QPushButton("Record keys…")
+        rec.clicked.connect(self.record)
+        row.addWidget(rec)
+        reset = QPushButton("Default for this command")
+        reset.clicked.connect(self.reset_selected)
+        row.addWidget(reset)
+        row.addStretch(1)
+        self.clash = QLabel()
+        self.clash.setStyleSheet("color: #d93025;")
+        row.addWidget(self.clash)
+        lay.addLayout(row)
+        self._check()
+
+    def mapping(self):
+        from caracal import shortcuts
+        from PySide6.QtGui import QKeySequence
+        out = {}
+        for r in range(self.table.rowCount()):
+            cid = self.table.item(r, 0).data(Qt.UserRole)
+            seqs = []
+            for k in shortcuts._split(self.table.item(r, 1).text()):
+                q = QKeySequence(k)
+                if not q.isEmpty():
+                    seqs.append(q.toString())
+            out[cid] = tuple(seqs)
+        return out
+
+    def _check(self):
+        from PySide6.QtGui import QBrush, QColor
+        from caracal import shortcuts
+        clashes = shortcuts.conflicts(self.mapping())
+        bad = {cid for ids in clashes.values() for cid in ids}
+        self.table.blockSignals(True)
+        for r in range(self.table.rowCount()):
+            cid = self.table.item(r, 0).data(Qt.UserRole)
+            self.table.item(r, 1).setForeground(QBrush(QColor("#d93025")) if cid in bad else QBrush())
+        self.table.blockSignals(False)
+        self.clash.setText("%s is used twice" % ", ".join(sorted(clashes)) if clashes else "")
+
+    def record(self):
+        from PySide6.QtWidgets import QDialog, QDialogButtonBox, QKeySequenceEdit
+        r = self.table.currentRow()
+        if r < 0:
+            return
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Record keys — %s" % self.table.item(r, 0).text())
+        v = QVBoxLayout(dlg)
+        v.addWidget(QLabel("Press the keys, then OK. Add keeps the current ones as well."))
+        ed = QKeySequenceEdit()
+        v.addWidget(ed)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        add = bb.addButton("Add", QDialogButtonBox.ActionRole)
+        add.clicked.connect(lambda: (setattr(dlg, "adding", True), dlg.accept()))
+        bb.accepted.connect(dlg.accept)
+        bb.rejected.connect(dlg.reject)
+        v.addWidget(bb)
+        ed.setFocus()
+        if dlg.exec() and not ed.keySequence().isEmpty():
+            k = ed.keySequence().toString()
+            cur = self.table.item(r, 1).text().strip()
+            self.table.item(r, 1).setText("%s; %s" % (cur, k) if getattr(dlg, "adding", False)
+                                          and cur else k)
+
+    def reset_selected(self):
+        from caracal import shortcuts
+        for r in {i.row() for i in self.table.selectedItems()} or {self.table.currentRow()}:
+            if r >= 0:
+                cid = self.table.item(r, 0).data(Qt.UserRole)
+                self.table.item(r, 1).setText("; ".join(shortcuts.DEFAULTS[cid]))
+
+    def reset_all(self):
+        from caracal import shortcuts
+        for r in range(self.table.rowCount()):
+            cid = self.table.item(r, 0).data(Qt.UserRole)
+            self.table.item(r, 1).setText("; ".join(shortcuts.DEFAULTS[cid]))
+
+    def save(self):
+        from caracal import shortcuts
+        for cid, seqs in self.mapping().items():
+            shortcuts.set_keys(self.settings, cid, seqs)

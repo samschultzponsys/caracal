@@ -1237,6 +1237,9 @@ class MainWindow(QMainWindow):
             w.apply_appearance()
             w.apply_layout()
             w._apply_hidden()
+            for side in (w, getattr(w, "other", None)):
+                if side is not None and hasattr(side, "_shortcuts"):
+                    side._shortcuts()
 
     def browse_and_add(self):
         from caracal.browse import BrowseDialog

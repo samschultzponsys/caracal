@@ -53,6 +53,48 @@ class PrefsTest(unittest.TestCase):
         self.assertTrue(all(not it.isHidden() for _t, it, _r in pages.pages))
         d.reject()
 
+    def test_search_highlight_and_reset_page(self):
+        d = self._dialog()
+        d.pages.search.setText("limit copies")
+        self.assertTrue(d.pages._marked)
+        marked = list(d.pages._marked)
+        self.assertTrue(all(w.font().bold() for w in marked))
+        d.pages.search.setText("")
+        self.assertFalse(d.pages._marked)
+        self.assertFalse(any(w.font().bold() for w in marked))
+        d.pages.show_page("Copying")
+        d.x_speed.setValue(40)
+        d.pages.show_page("Features")
+        d.feature_boxes["features/quick_look"].setChecked(False)
+        d.feature_boxes["features/verify_copies"].setChecked(True)
+        self.assertEqual(d.reset_page(), 2)                 # only the Features page
+        self.assertTrue(d.feature_boxes["features/quick_look"].isChecked())
+        self.assertFalse(d.feature_boxes["features/verify_copies"].isChecked())
+        self.assertEqual(d.x_speed.value(), 40)
+        d.pages.show_page("Copying")
+        self.assertGreaterEqual(d.reset_page(), 1)
+        self.assertEqual(d.x_speed.value(), 0)
+        d.reject()
+
+    def test_shortcut_editor(self):
+        from caracal import shortcuts
+        d = self._dialog()
+        ed = d.keys_editor
+        row = [c[0] for c in shortcuts.CATALOG].index("refresh")
+        ed.table.item(row, 1).setText("F9; Ctrl+R")
+        self.assertEqual(ed.mapping()["refresh"], ("F9", "Ctrl+R"))
+        self.assertEqual(ed.clash.text(), "")
+        ed.table.item(row, 1).setText("F2")                 # Rename's key
+        self.assertIn("f2", ed.clash.text())
+        ed.table.item(row, 1).setText("F9")
+        d._save()
+        self.assertEqual(shortcuts.keys(self.s, "refresh"), ("F9",))
+        d2 = self._dialog()
+        d2.pages.show_page("Keyboard shortcuts")
+        self.assertEqual(d2.reset_page(), 1)
+        self.assertEqual(d2.keys_editor.mapping()["refresh"], ("F5", "Ctrl+R"))
+        d2.reject()
+
     def test_features_switch_and_save(self):
         from caracal import features
         d = self._dialog()

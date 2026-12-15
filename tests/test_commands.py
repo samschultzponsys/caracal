@@ -50,3 +50,31 @@ class TagRegistryTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ShortcutsTest(unittest.TestCase):
+    def test_keys_and_conflicts(self):
+        from caracal import shortcuts
+
+        class S(dict):
+            def value(self, k, default=None):
+                return self.get(k, default)
+
+            def setValue(self, k, v):
+                self[k] = v
+
+            def remove(self, k):
+                self.pop(k, None)
+        s = S()
+        self.assertEqual(shortcuts.keys(s, "refresh"), ("F5", "Ctrl+R"))
+        shortcuts.set_keys(s, "refresh", ["F9"])
+        self.assertEqual(shortcuts.keys(s, "refresh"), ("F9",))
+        self.assertEqual(shortcuts.keys(s, "refresh", custom=False), ("F5", "Ctrl+R"))
+        shortcuts.set_keys(s, "refresh", [])
+        self.assertEqual(shortcuts.keys(s, "refresh"), ())
+        shortcuts.set_keys(s, "refresh", ["F5", "Ctrl+R"])
+        self.assertNotIn("shortcuts/refresh", s)
+        self.assertEqual(shortcuts.conflicts({"a": ("F5",), "b": ("f5", "F6")}), {"f5": ["a", "b"]})
+        ids = [c[0] for c in shortcuts.CATALOG]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertFalse(shortcuts.conflicts(shortcuts.DEFAULTS))

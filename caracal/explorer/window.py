@@ -500,43 +500,52 @@ class ExplorerWindow(QMainWindow):
         self.apply_layout()
 
     def _shortcuts(self):
-        keys = [
-            ("Alt+Left", self.back), ("Backspace", self.back), ("Alt+Right", self.forward),
-            ("Alt+Up", self.up), ("F5", self.refresh), ("Ctrl+R", self.refresh),
-            ("Ctrl+L", self.address.start_edit), ("Alt+D", self.address.start_edit),
-            ("F4", self.address.start_edit), ("Ctrl+F", self._focus_search),
-            ("Ctrl+E", self._focus_search), ("F3", self._focus_search),
-            ("Ctrl+T", lambda: self.new_tab(None)), ("Ctrl+W", self.close_current_tab),
-            ("Ctrl+Tab", lambda: self._cycle_tab(1)), ("Ctrl+Shift+Tab", lambda: self._cycle_tab(-1)),
-            ("Ctrl+N", lambda: self.ctl.open_explorer(self.current_location())),
-            ("Ctrl+Shift+N", self.new_folder), ("F2", self.rename),
-            ("Delete", lambda: self.delete()), ("Shift+Delete", lambda: self.delete(permanent=True)),
-            ("Ctrl+D", lambda: self.delete()),
-            ("Ctrl+A", self.select_all), ("Ctrl+C", lambda: self.copy_selection()),
-            ("Ctrl+X", lambda: self.copy_selection(cut=True)), ("Ctrl+V", self.paste),
-            ("Ctrl+Z", self.undo), ("Alt+Return", self.properties), ("Alt+P", self.toggle_preview),
-            ("Ctrl+H", self.toggle_hidden), ("Ctrl+Shift+C", self.copy_path),
-            ("Ctrl+Shift+1", lambda: self.set_view("xl")), ("Ctrl+Shift+2", lambda: self.set_view("large")),
-            ("Ctrl+Shift+3", lambda: self.set_view("medium")), ("Ctrl+Shift+4", lambda: self.set_view("small")),
-            ("Ctrl+Shift+5", lambda: self.set_view("list")), ("Ctrl+Shift+6", lambda: self.set_view("details")),
-        ]
-        keys.append(("Ctrl+Shift+S", lambda: self.set_split(self.other is None)))
-        keys.append(("F6", self.focus_other_side))
-        if features.on("features/command_search"):
-            keys.append(("Ctrl+Shift+P", self.command_search))
+        from caracal import shortcuts
+        fns = {
+            "back": self.back, "forward": self.forward, "up": self.up, "refresh": self.refresh,
+            "address": self.address.start_edit, "search": self._focus_search,
+            "new_tab": lambda: self.new_tab(None), "close_tab": self.close_current_tab,
+            "next_tab": lambda: self._cycle_tab(1), "prev_tab": lambda: self._cycle_tab(-1),
+            "new_window": lambda: self.ctl.open_explorer(self.current_location()),
+            "new_folder": self.new_folder, "rename": self.rename, "delete": lambda: self.delete(),
+            "delete_now": lambda: self.delete(permanent=True), "select_all": self.select_all,
+            "copy": lambda: self.copy_selection(), "cut": lambda: self.copy_selection(cut=True),
+            "paste": self.paste, "undo": self.undo, "properties": self.properties,
+            "preview": self.toggle_preview, "hidden": self.toggle_hidden, "copy_path": self.copy_path,
+            "view_xl": lambda: self.set_view("xl"), "view_large": lambda: self.set_view("large"),
+            "view_medium": lambda: self.set_view("medium"), "view_small": lambda: self.set_view("small"),
+            "view_list": lambda: self.set_view("list"), "view_details": lambda: self.set_view("details"),
+            "split": lambda: self.set_split(self.other is None), "other_side": self.focus_other_side,
+            "command_search": self.command_search,
+        }
+        custom = features.on("features/custom_shortcuts")
+        for a in getattr(self, "_key_actions", []):
+            self.removeAction(a)
+            a.deleteLater()
         self._key_actions = []
-        for seq, fn in keys:
-            if self.embedded and seq == "Ctrl+Shift+S":
+        self.key_map = {}
+        for cid, _label, _d in shortcuts.CATALOG:
+            if cid == "split" and self.embedded:
+                continue
+            if cid == "command_search" and not features.on("features/command_search"):
+                continue
+            seqs = [QKeySequence(k) for k in shortcuts.keys(self.settings, cid, custom)]
+            seqs = [q for q in seqs if not q.isEmpty()]
+            self.key_map[cid] = [q.toString() for q in seqs]
+            if not seqs:
                 continue
             a = QAction(self)
-            a.setShortcut(QKeySequence(seq))
+            a.setShortcuts(seqs)
             # The split view's right side lives inside this window: its keys only apply
             # while it has focus, and this window's stand aside then (see _focus_changed).
             a.setShortcutContext(Qt.WidgetWithChildrenShortcut if self.embedded
                                  else Qt.WindowShortcut)
-            a.triggered.connect(fn)
+            a.triggered.connect(fns[cid])
             self.addAction(a)
             self._key_actions.append(a)
+        if getattr(self, "_esc_done", False):
+            return
+        self._esc_done = True
         # Esc in the file list stops loading (only there: Esc keeps its usual job in the
         # address bar, search box, rename editor and menus)
         for view in (self.details, self.icons, self.results):
@@ -3283,17 +3292,21 @@ class ExplorerWindow(QMainWindow):
         real = bool(loc) and loc not in PSEUDO
         sel = self.selected_paths() if real else []
         ctl = self.ctl
+        km = getattr(self, "key_map", {})
+
+        def k(cid):
+            return ", ".join(km.get(cid, []))
         out = [
-            C("Back", self.back, "Go", "Alt+Left"), C("Forward", self.forward, "Go", "Alt+Right"),
-            C("Up one level", self.up, "Go", "Alt+Up"), C("Refresh", self.refresh, "View", "F5"),
-            C("Edit the address", self.address.start_edit, "Go", "Ctrl+L", "path type location"),
-            C("Search this folder", self._focus_search, "Search", "Ctrl+F", "find"),
-            C("New tab", lambda: self.new_tab(None), "Window", "Ctrl+T"),
-            C("Close tab", self.close_current_tab, "Window", "Ctrl+W"),
-            C("New window", lambda: ctl.open_explorer(loc), "Window", "Ctrl+N"),
-            C("Show or hide the preview pane", self.toggle_preview, "View", "Alt+P", "details pane"),
+            C("Back", self.back, "Go", k("back")), C("Forward", self.forward, "Go", k("forward")),
+            C("Up one level", self.up, "Go", k("up")), C("Refresh", self.refresh, "View", k("refresh")),
+            C("Edit the address", self.address.start_edit, "Go", k("address"), "path type location"),
+            C("Search this folder", self._focus_search, "Search", k("search"), "find"),
+            C("New tab", lambda: self.new_tab(None), "Window", k("new_tab")),
+            C("Close tab", self.close_current_tab, "Window", k("close_tab")),
+            C("New window", lambda: ctl.open_explorer(loc), "Window", k("new_window")),
+            C("Show or hide the preview pane", self.toggle_preview, "View", k("preview"), "details pane"),
             C("Show or hide the navigation pane", self.toggle_nav, "View", "", "sidebar left"),
-            C("Show or hide hidden files", self.toggle_hidden, "View", "Ctrl+H", "dotfiles"),
+            C("Show or hide hidden files", self.toggle_hidden, "View", k("hidden"), "dotfiles"),
             C("Show or hide file name extensions", self.toggle_ext, "View"),
             C("Choose columns…", self.choose_columns, "View", "", "details"),
         ]
@@ -3301,13 +3314,13 @@ class ExplorerWindow(QMainWindow):
             out.append(C("%s view" % label, lambda k=key: self.set_view(k), "View", "", "icons layout"))
         if not self.embedded and features.on("features/split_view"):
             out.append(C("Split view on or off", lambda: self.set_split(self.other is None), "View",
-                         "Ctrl+Shift+S", "two panes dual side by side"))
+                         k("split"), "two panes dual side by side"))
         if self.other_side() is not None and features.on("features/compare"):
             out.append(C("Compare the two sides", self.compare_sides, "Tools", "", "diff"))
         if real:
-            out += [C("New folder", self.new_folder, "File", "Ctrl+Shift+N", "create directory"),
-                    C("Paste", self.paste, "File", "Ctrl+V"),
-                    C("Select all", self.select_all, "File", "Ctrl+A"),
+            out += [C("New folder", self.new_folder, "File", k("new_folder"), "create directory"),
+                    C("Paste", self.paste, "File", k("paste")),
+                    C("Select all", self.select_all, "File", k("select_all")),
                     C("Open in terminal", lambda: self.open_terminal(loc), "Tools", "", "shell console"),
                     C("Pin this folder to Quick access", lambda: self.pin(loc), "File", "", "favourite"),
                     C("Properties of this folder", lambda: PropertiesDialog([loc], self).exec(),
@@ -3319,12 +3332,12 @@ class ExplorerWindow(QMainWindow):
                 out.append(C("Space map…", lambda: self.space_map(loc), "Tools", "",
                              "disk usage size treemap what takes room"))
         if sel:
-            out += [C("Rename", self.rename, "File", "F2"), C("Delete", lambda: self.delete(), "File", "Del",
+            out += [C("Rename", self.rename, "File", k("rename")), C("Delete", lambda: self.delete(), "File", k("delete"),
                                                                "trash remove"),
-                    C("Copy", lambda: self.copy_selection(), "File", "Ctrl+C"),
-                    C("Cut", lambda: self.copy_selection(cut=True), "File", "Ctrl+X"),
-                    C("Copy as path", self.copy_path, "File", "Ctrl+Shift+C"),
-                    C("Properties", self.properties, "File", "Alt+Enter")]
+                    C("Copy", lambda: self.copy_selection(), "File", k("copy")),
+                    C("Cut", lambda: self.copy_selection(cut=True), "File", k("cut")),
+                    C("Copy as path", self.copy_path, "File", k("copy_path")),
+                    C("Properties", self.properties, "File", k("properties"))]
             if len(sel) > 1:
                 out.append(C("Rename all selected…", lambda: self.batch_rename(sel), "File", "",
                              "batch bulk"))
@@ -3333,7 +3346,7 @@ class ExplorerWindow(QMainWindow):
                     out.append(C("Tag selection “%s”" % n, lambda n=n: self.set_tag(sel, n, True),
                                  "Tags", "", "label colour"))
         if self.undo_stack:
-            out.append(C("Undo", self.undo, "File", "Ctrl+Z"))
+            out.append(C("Undo", self.undo, "File", k("undo")))
         if self.in_trash():
             out.append(C("Empty Trash", self.empty_trash, "File"))
         # places
@@ -3363,7 +3376,7 @@ class ExplorerWindow(QMainWindow):
             out.append(C("Preferences…", ctl.preferences, "Caracal", "", "settings options"))
             for page in ("General", "Explorer", "Views and previews", "Copying", "Search",
                          "Network drives", "System tray", "Appearance", "Features",
-                         "Backup and sync"):
+                         "Keyboard shortcuts", "Backup and sync"):
                 out.append(C(page, lambda p=page: ctl.preferences(page=p), "Settings", "",
                              "preferences options"))
             from caracal import features as F
