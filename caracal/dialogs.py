@@ -9,7 +9,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
     QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
-    QSpinBox, QSystemTrayIcon, QTabWidget, QTextBrowser, QVBoxLayout, QWidget,
+    QSpinBox, QSystemTrayIcon, QTextBrowser, QVBoxLayout, QWidget,
 )
 
 from caracal import APP_NAME, __version__
@@ -474,9 +474,10 @@ class PreferencesDialog(QDialog):
         super().__init__(parent)
         self.settings = settings
         self.setWindowTitle("Preferences")
-        self.setMinimumWidth(380)
+        self.setMinimumSize(560, 420)
+        self.resize(900, 640)
+        self.imported = False
         layout = QVBoxLayout(self)
-        form = _form()
         self.theme = _combo(THEMES, setting(settings, "theme"))
         self.mount_root = QLineEdit(setting(settings, "mount_root"))
         self.refresh = QSpinBox()
@@ -494,13 +495,6 @@ class PreferencesDialog(QDialog):
         self.idle.setValue(setting(settings, "default_idle_minutes"))
         self.confirm = QCheckBox("Ask before removing a drive")
         self.confirm.setChecked(setting(settings, "confirm_remove"))
-        form.addRow("Theme:", self.theme)
-        form.addRow("Default folder for new drives:", self.mount_root)
-        form.addRow("Status refresh:", self.refresh)
-        form.addRow(self.automount)
-        form.addRow(self.start_at_boot)
-        form.addRow("Default idle disconnect:", self.idle)
-        form.addRow(self.confirm)
         # When a drive can't connect (the root watchdog timer does the work)
         self.w_on_fail = _combo((("lock", "Lock the empty folder so nothing can write into it"),
                                  ("remove", "Remove the empty folder"),
@@ -522,9 +516,6 @@ class PreferencesDialog(QDialog):
         self.w_dead.setChecked(bool(setting(settings, "watch_recover_dead")))
         self.w_dead.setToolTip("A share whose server went away can freeze every program that "
                                "touches it. Caracal checks connected shares every minute.")
-        form.addRow("If a drive can't connect:", self.w_on_fail)
-        form.addRow("Retry failed drives every:", self.w_retry)
-        form.addRow(self.w_dead)
         self.w_sweep = QCheckBox("Also other network mounts (not made by Caracal)")
         self.w_sweep.setChecked(bool(setting(settings, "watch_sweep_all")))
         self.w_sweep.setToolTip("Detach any SMB/NFS/SFTP/FTP/WebDAV mount that stopped "
@@ -532,15 +523,11 @@ class PreferencesDialog(QDialog):
                                 "opening. Mounts that are only slow get a second chance first.")
         self.w_dead.toggled.connect(self.w_sweep.setEnabled)
         self.w_sweep.setEnabled(self.w_dead.isChecked())
-        form.addRow(self.w_sweep)
         self.auto_updates = QCheckBox("Check for updates automatically (once a day)")
         self.auto_updates.setChecked(setting(settings, "auto_check_updates"))
-        form.addRow(self.auto_updates)
-        tabs = QTabWidget()
-        general = QWidget()
-        general.setLayout(form)
-        tabs.addTab(general, "General")
-        layout.addWidget(tabs)
+        from caracal import prefs_ui
+        self.pages = tabs = prefs_ui.SettingsPages()
+        layout.addWidget(tabs, 1)
 
         tray_box = QWidget()
         tform = _form()
@@ -578,7 +565,6 @@ class PreferencesDialog(QDialog):
         self.tray_enabled.toggled.connect(self._tray_toggled)
         self._tray_toggled(self.tray_enabled.isChecked())
         tray_box.setLayout(tform)
-        tabs.addTab(tray_box, "System tray")
 
         idx_box = QWidget()
         iform = _form()
@@ -629,7 +615,7 @@ class PreferencesDialog(QDialog):
         for w in (self.watch_local, self.pause_battery, self.mount_ready, self.skip_system):
             iform.addRow(w)
         idx_box.setLayout(iform)
-        tabs.addTab(idx_box, "Search")
+        self._tray_box, self._idx_box = tray_box, idx_box
         self._build_explorer_tabs(tabs)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -660,8 +646,6 @@ class PreferencesDialog(QDialog):
                 return v if isinstance(v, bool) else str(v).lower() in ("true", "1")
             return v
 
-        page = QWidget()
-        f = _form()
         self.x_mode = QCheckBox("Use Caracal as my file explorer")
         self.x_mode.setToolTip("Opening Caracal (and clicking the tray icon) opens the "
                                "Explorer window. Network drive management stays in the tray menu "
@@ -772,23 +756,15 @@ class PreferencesDialog(QDialog):
                               ("off", "Don't show")), s.value("explorer/sevenzip_menu", "submenu"))
         self.x_terminal = QLineEdit(s.value("explorer/terminal", "") or "")
         self.x_terminal.setPlaceholderText("automatic (konsole, gnome-terminal, …)")
-        for w in (self.x_mode, self.x_default, self.x_tray, self.x_dialogs, self.x_dialogs_all):
-            f.addRow(w)
-        f.addRow("Layout:", self.x_layout)
-        f.addRow(self.x_tabs)
-        f.addRow("Open new windows to:", self.x_start)
-        f.addRow("Click items as follows:", self.x_click)
-        for w in (self.x_ext, self.x_hidden, self.x_confirm, self.x_counts, self.x_live_search,
-                  self.x_times, self.x_view_folder, self.x_busy, self.x_fit_name, self.x_pdf):
-            f.addRow(w)
-        f.addRow("Videos on this computer:", self.x_video_local)
-        f.addRow("Videos on network drives:", self.x_video_remote)
-        f.addRow("Folder sizes in Details:", self.x_folder_sizes)
-        f.addRow("Reopen Explorer windows:", self.x_restore)
-        f.addRow("Date format:", self.x_date)
-        f.addRow("File sizes:", self.x_size)
-        f.addRow("7-Zip commands:", self.x_7zip)
-        f.addRow("Terminal app:", self.x_terminal)
+        self.x_resume_wait = QSpinBox()
+        self.x_resume_wait.setRange(1, 24 * 60)
+        self.x_resume_wait.setSuffix(" min")
+        try:
+            self.x_resume_wait.setValue(int(s.value("explorer/resume_wait", 10)))
+        except (TypeError, ValueError):
+            self.x_resume_wait.setValue(10)
+        self.x_resume_wait.setToolTip("How long a copy waits for a network drive that dropped "
+                                      "before it gives up on that file.")
         names = QGroupBox("Names in the navigation pane")
         nf = _form()
         self.x_labels = {}
@@ -801,9 +777,7 @@ class PreferencesDialog(QDialog):
             self.x_labels[key] = e
             nf.addRow(hints[key] + ":", e)
         names.setLayout(nf)
-        f.addRow(names)
-        page.setLayout(f)
-        tabs.addTab(page, "Explorer")
+        self._names_box = names
 
         # Appearance
         t = xtheme.get()
@@ -884,7 +858,65 @@ class PreferencesDialog(QDialog):
         rl.addStretch(1)
         af.addRow(row)
         app.setLayout(af)
-        tabs.addTab(app, "Appearance")
+        self._build_pages(tabs, app)
+
+    def _build_pages(self, tabs, appearance):
+        from caracal import prefs_ui
+        g = prefs_ui.group
+        tabs.add_page("General", "preferences-system", [
+            g("Caracal", [(None, self.x_mode), (None, self.x_default), (None, self.x_tray),
+                          ("Reopen Explorer windows:", self.x_restore),
+                          (None, self.auto_updates)]),
+            g("Open/Save dialogs", [(None, self.x_dialogs), (None, self.x_dialogs_all)]),
+            g("Drive manager window", [("Theme:", self.theme), ("Status refresh:", self.refresh),
+                                       (None, self.confirm)]),
+        ])
+        tabs.add_page("Explorer", "system-file-manager", [
+            g("Layout", [("Layout:", self.x_layout), (None, self.x_tabs),
+                         ("Open new windows to:", self.x_start),
+                         ("Click items as follows:", self.x_click)]),
+            g("Files and folders", [(None, self.x_ext), (None, self.x_hidden),
+                                    (None, self.x_confirm), (None, self.x_view_folder),
+                                    (None, self.x_counts)]),
+            g("Formats", [("Date format:", self.x_date), ("File sizes:", self.x_size)]),
+            g("Right-click menu and tools", [("7-Zip commands:", self.x_7zip),
+                                             ("Terminal app:", self.x_terminal)]),
+            self._names_box,
+        ])
+        tabs.add_page("Views and previews", "view-preview", [
+            g("Thumbnails and previews", [("Videos on this computer:", self.x_video_local),
+                                          ("Videos on network drives:", self.x_video_remote)],
+              "Picture and PDF thumbnails, quick look and the column fill are switched on and "
+              "off under Features."),
+            g("Details view", [("Folder sizes in Details:", self.x_folder_sizes)]),
+        ])
+        tabs.add_page("Copying", "edit-copy", [
+            g("Network drops", [("Wait for a dropped drive up to:", self.x_resume_wait)],
+              "When a network drive drops in the middle of a copy, Caracal keeps what's copied "
+              "and carries on once the drive answers again (Features → Copying and moving)."),
+        ])
+        tabs.add_page("Search", "edit-find", [
+            g("Search box", [(None, self.x_live_search)]),
+            g("Search index", [(None, self._idx_box)]),
+        ])
+        tabs.add_page("Network drives", "network-server", [
+            g("New drives", [("Default folder for new drives:", self.mount_root),
+                             (None, self.automount), (None, self.start_at_boot),
+                             ("Default idle disconnect:", self.idle)]),
+            g("When a drive fails", [("If a drive can't connect:", self.w_on_fail),
+                                     ("Retry failed drives every:", self.w_retry),
+                                     (None, self.w_dead), (None, self.w_sweep)]),
+        ])
+        tabs.add_page("System tray", "preferences-desktop-notification", [
+            g("Tray and notifications", [(None, self._tray_box)])])
+        tabs.add_page("Appearance", "preferences-desktop-theme", [
+            g("Explorer look", [(None, appearance)])])
+        f_parts, self.feature_boxes = prefs_ui.features_page(self.settings)
+        tabs.add_page("Features", "preferences-other", f_parts,
+                      "Switch any part of Caracal off. Everything is on by default; turning "
+                      "something off brings back the plain behaviour.")
+        self.backup = prefs_ui.BackupPage(self.settings, self)
+        tabs.add_page("Backup and sync", "document-save", self.backup.parts)
 
     def _app_icon_picked(self, _i):
         if self.x_app_icon.currentData() != "custom":
@@ -1016,11 +1048,7 @@ class PreferencesDialog(QDialog):
         s.setValue("explorer/show_hidden", self.x_hidden.isChecked())
         s.setValue("explorer/confirm_delete", self.x_confirm.isChecked())
         s.setValue("explorer/group_counts", self.x_counts.isChecked())
-        s.setValue("explorer/show_load_times", self.x_times.isChecked())
         s.setValue("explorer/view_per_folder", self.x_view_folder.isChecked())
-        s.setValue("explorer/busy_cursor", self.x_busy.isChecked())
-        s.setValue("explorer/fit_name", self.x_fit_name.isChecked())
-        s.setValue("explorer/pdf_thumbs", self.x_pdf.isChecked())
         s.setValue("explorer/video_local", self.x_video_local.currentData())
         s.setValue("explorer/video_remote", self.x_video_remote.currentData())
         s.setValue("explorer/folder_sizes", self.x_folder_sizes.currentData())
@@ -1030,6 +1058,10 @@ class PreferencesDialog(QDialog):
         s.setValue("explorer/date_format", self.x_date.text().strip() or "M/d/yyyy h:mm AP")
         s.setValue("explorer/size_style", self.x_size.currentData())
         s.setValue("explorer/terminal", self.x_terminal.text().strip())
+        s.setValue("explorer/resume_wait", self.x_resume_wait.value())
+        from caracal import prefs_ui
+        prefs_ui.save_features(s, self.feature_boxes)
+        self.backup.save()
         for key, e in self.x_labels.items():
             s.setValue("explorer/label_" + key, e.text().strip())
         if self.x_default.isChecked() != fm1.is_default():
@@ -1058,11 +1090,20 @@ class PreferencesDialog(QDialog):
         for w in (self.close_to_tray, self.notify, self.tray_style, self.tray_status):
             w.setEnabled(on)
 
+    def save_without_closing(self):
+        """Store what's on screen (used before exporting). False if something is invalid."""
+        self._closing = False
+        try:
+            return self._save()
+        finally:
+            self._closing = True
+
     def _save(self):
         root = self.mount_root.text().strip()
         if not root.startswith("/"):
             QMessageBox.warning(self, "Preferences", "The default folder must be an absolute path.")
-            return
+            self.pages.show_page("Network drives")
+            return False
         s = self.settings
         s.setValue("theme", self.theme.currentData())
         s.setValue("mount_root", "/" + root.strip("/"))
@@ -1095,7 +1136,9 @@ class PreferencesDialog(QDialog):
             autostart.set_enabled(self.login.isChecked())
         except OSError as exc:
             QMessageBox.warning(self, "Preferences", "Could not change start at login: %s" % exc)
-        self.accept()
+        if getattr(self, "_closing", True):
+            self.accept()
+        return True
 
 
 def changelog_text():

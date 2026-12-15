@@ -143,6 +143,8 @@ def main(argv=None):
         pass
     from caracal.dialogs import setting
     from PySide6.QtCore import QSettings, QTimer
+    from caracal import settings_io
+    settings_io.bounded(settings_io.sync_in, QSettings("caracal", "caracal"))
     explorer_start = restore is None and (explore is not None or (
         not start_in_tray and search is None and
         setting(QSettings("caracal", "caracal"), "explorer_mode")))

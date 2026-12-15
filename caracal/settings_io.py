@@ -146,6 +146,17 @@ def sync_in(settings):
     return n
 
 
+def bounded(fn, settings, timeout=4.0):
+    """Run sync_in/sync_out without letting a share that stopped answering hold up
+    starting or quitting: gives up waiting after `timeout` seconds."""
+    import threading
+    box = {}
+    t = threading.Thread(target=lambda: box.update(r=fn(settings)), daemon=True)
+    t.start()
+    t.join(timeout)
+    return box.get("r")
+
+
 def sync_out(settings):
     """At quit (and after Preferences OK): write this machine's settings to the sync file."""
     path = sync_path(settings)

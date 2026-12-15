@@ -1,0 +1,82 @@
+# Copyright 2026 Spazcat Enterprises
+# SPDX-License-Identifier: Apache-2.0
+"""Preferences: searchable pages, the Features switches, Backup and sync."""
+import importlib.util
+import os
+import tempfile
+import unittest
+import unittest.mock
+
+if importlib.util.find_spec("PySide6") is None:  # CI runner without Qt
+    raise unittest.SkipTest("PySide6 not installed")
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from PySide6.QtCore import QSettings  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+app = QApplication.instance() or QApplication([])
+_TMP = tempfile.TemporaryDirectory()
+
+
+class PrefsTest(unittest.TestCase):
+    def setUp(self):
+        QSettings.setPath(QSettings.NativeFormat, QSettings.UserScope,
+                          tempfile.mkdtemp(dir=_TMP.name))
+        self.s = QSettings("caracal", "caracal")
+        from caracal import features
+        features.use(self.s)
+        self.addCleanup(features.use, None)
+
+    def _dialog(self):
+        from caracal.dialogs import PreferencesDialog
+        d = PreferencesDialog(self.s)
+        d.show()
+        app.processEvents()
+        return d
+
+    def test_search_filters_pages(self):
+        d = self._dialog()
+        pages = d.pages
+        pages.search.setText("thumbnail")
+        hits = {t: it.isHidden() for t, it, _r in pages.pages}
+        self.assertFalse(hits["Features"])
+        self.assertFalse(hits["Views and previews"])
+        self.assertTrue(hits["Network drives"])
+        cur = pages.pages[pages.side.currentRow()][0]
+        self.assertFalse(dict((t, it) for t, it, _r in pages.pages)[cur].isHidden())
+        pages.search.setText("no such setting anywhere")
+        self.assertTrue(pages.none_label.isVisible())
+        pages.search.setText("tray")
+        hits = {t: it.isHidden() for t, it, _r in pages.pages}
+        self.assertFalse(hits["System tray"])
+        pages.search.setText("")
+        self.assertTrue(all(not it.isHidden() for _t, it, _r in pages.pages))
+        d.reject()
+
+    def test_features_switch_and_save(self):
+        from caracal import features
+        d = self._dialog()
+        self.assertEqual(set(d.feature_boxes), {f.key for f in features.FEATURES})
+        d.feature_boxes["features/quick_look"].setChecked(False)
+        d.feature_boxes["explorer/pdf_thumbs"].setChecked(False)
+        with unittest.mock.patch("caracal.autostart.set_enabled"), \
+                unittest.mock.patch.object(d, "_save_dialogs"):
+            d._save()
+        self.assertFalse(features.on("features/quick_look"))
+        self.assertFalse(features.on("explorer/pdf_thumbs"))
+        self.assertTrue(features.on("features/tags" if "features/tags" in features.BY_KEY
+                                    else "explorer/tags"))
+
+    def test_sync_file_saved(self):
+        d = self._dialog()
+        path = os.path.join(_TMP.name, "sync.json")
+        d.backup.sync.setText(path)
+        with unittest.mock.patch("caracal.autostart.set_enabled"), \
+                unittest.mock.patch.object(d, "_save_dialogs"):
+            d._save()
+        self.assertEqual(self.s.value("settings/sync_file"), path)
+        self.assertTrue(os.path.exists(path))
+
+
+if __name__ == "__main__":
+    unittest.main()

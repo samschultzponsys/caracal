@@ -440,6 +440,8 @@ class MainWindow(QMainWindow):
 
     def quit(self):
         self.save_session()
+        from caracal import settings_io
+        settings_io.bounded(settings_io.sync_out, self.settings)
         self.index.stop()
         if self.search_window is not None:
             self.search_window.close()
@@ -1299,7 +1301,7 @@ class MainWindow(QMainWindow):
         from caracal import indexstore
         storage_before = indexstore.chosen_mode()
         dlg = PreferencesDialog(self.settings, parent)
-        if dlg.exec():
+        if dlg.exec() or getattr(dlg, "imported", False):
             choice = getattr(dlg, "storage_choice", storage_before)
             if choice != storage_before:
                 self.index.set_storage(choice)
