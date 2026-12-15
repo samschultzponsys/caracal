@@ -2,6 +2,52 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-15 — v3.8: third ideas list + one SpazcatDrive + /mnt
+
+Sam's report: two SpazcatDrive entries in home (Caracal's working mount at ~/SpazcatDrive2,
+plus one "from nextcloud client or something" he couldn't remove). Most likely the old
+`rclone-filerun.service` from 2.5 still mounting ~/SpazcatDrive; could also be a Nextcloud
+desktop sync folder. Both are now detected (duplicates.py), and nothing is deleted:
+- unit/mount duplicates: status-bar "⧉ mounted twice" → MainWindow.merge_duplicate →
+  FolderChoiceDialog (/mnt/<Leaf> recommended) → duplicates.stop_other (systemctl disable
+  --now, unit file kept; rmdir only if empty) + duplicates.move + rewrite_paths.
+- sync folders (Nextcloud/ownCloud cfg): _explain_sync_folder only.
+- New locations default to /mnt (locations/root, Preferences → Network drives); the helper's
+  user-folder command makes the user-owned /mnt dir. "Move to another folder…" for old ones.
+Not verified on Sam's machine: whether his extra folder is the rclone unit or a sync folder.
+
+New modules (all Qt-free cores, Qt UI separate, every feature has a features/* switch):
+- duplicates.py (mounted twice), health.py (~/.local/share/caracal/health.json),
+  offline.py (registry + manifests in ~/.local/share/caracal/offline/, two-way sync with
+  conflict copies, SyncError when a side is suddenly empty/unreachable),
+  dupfiles.py (duplicate finder: size → first/last 64 KB → blake2b; index-backed listing;
+  plus tree()/squarify() for the space map), commands.py (Ctrl+Shift+P matching),
+  shortcuts.py (CATALOG of Explorer commands; shortcuts/<id> overrides, "" = off),
+  explorer/spacetools.py (Duplicates + Space map windows), explorer/palette.py,
+  explorer/codeview.py (quick-look highlighter), explorer/archview.py (archive → read-only
+  copy in ~/.cache/caracal/archives/<sha1>/, stamp .caracal-archive.json, cleanup after 7
+  days from MainWindow at +40 s).
+- user_mounts.quota (rclone rc operations/about); model.space() ignores 1 PiB placeholders.
+- fileops: THROTTLE token bucket (explorer/speed_limit_mbs), verify (features/verify_copies,
+  default off), OperationPanel "Later…" scheduling.
+- thumbs.other_thumb: RAW (exiftool/dcraw embedded JPEG), HEIC (Qt → magick → heif-convert),
+  STL/OBJ rendered with QPainter (painter's algorithm, ≤300k triangles), and freedesktop
+  .thumbnailer files as fallback. Runs on the video pool.
+- Tags nav: tags.record() remembers what Caracal tagged in explorer/tagged_items (cap 5000);
+  pages are caracal:tag:<name> (widgets.PSEUDO is now a dict subclass that accepts that prefix).
+- Preferences: SettingsPages._mark highlights hits; PreferencesDialog.reset_page builds a
+  throwaway PreferencesDialog on an empty ini and copies same-named widget values on the
+  current page (disabled = env-locked widgets are skipped); Keyboard shortcuts page.
+- Rename: PHOTO mode + {taken}/{time}; metadata.taken_time (EXIF, exiftool fallback);
+  dialog reads dates in a worker first.
+
+Gotchas found: a test that creates QApplication locally must keep it alive (module global);
+QTimer.singleShot(ms, fn) after a window closes can hit a deleted C++ object — use
+singleShot(ms, self, fn).
+
+Open: offline sync uses mtimes (2 s slack) not hashes; space map is folders on disk only
+(no index); tags page only knows items tagged inside Caracal.
+
 ## 2026-12-15 — after 3.7: bogus free space
 
 - Status bar showed "1.1 PB free" on a share: rclone's placeholder (exactly 1 PiB, used when

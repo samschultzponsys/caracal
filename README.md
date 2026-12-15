@@ -159,6 +159,33 @@ in the tray menu and under Network in Explorer.
 - **Replace or Skip, side by side:** both files with a preview, size, date, and which is
   newer, larger or identical; Replace, Skip, Keep both, **Replace only if newer**, or **Skip
   all conflicts**.
+- **Check copies arrived intact** (Features → Copying and moving, off by default): each
+  copied file is read back and compared by checksum; a copy that doesn't match is removed
+  and reported. **Speed limit** for copies (Preferences → Copying) and **Later…** on a
+  running copy (in an hour, tonight at 22:00, or 02:00).
+- **Command search (Ctrl+Shift+P):** type a few letters to run any command, jump to a
+  folder, drive, saved search or tag, or open a settings page or feature switch.
+- **Keyboard shortcuts you choose:** Preferences → Keyboard shortcuts lists every Explorer
+  command; change, add or clear its keys (clashes show in red).
+- **Tags section** in the navigation pane (and the Open/Save dialog): every tag in use;
+  click one to see what carries it (items tagged in Caracal).
+- **Find duplicate files** (right-click a folder): same-size files are compared by content,
+  across several folders or shares; indexed folders are listed from the search index. Tick
+  extra copies (all but the newest/oldest/first) and move them to the Trash.
+- **Space map** (right-click a folder): a coloured map of what takes up room; click into
+  folders, double-click a file to show it.
+- **More thumbnails:** camera RAW (the preview inside the file, via exiftool or dcraw),
+  HEIC/AVIF (Qt, ImageMagick or heif-convert), STL/OBJ 3D models (drawn by Caracal), and
+  anything with a system thumbnailer (`/usr/share/thumbnailers`).
+- **Richer quick look:** Markdown formatted, code in colour, music and audio playing (with
+  a position slider, videos too).
+- **Archives as folders:** double-click a ZIP, TAR or 7z to look inside (a read-only copy
+  in `~/.cache/caracal/archives`, removed after a week unused) with **Extract all…** and
+  **Close archive** in a bar at the top. Archives bigger than 2 GB ask first (Preferences →
+  Explorer).
+- **Rename photos by date taken:** the Rename window's **Photo date** tab names photos from
+  their EXIF date ("2024-05-31 14.22.10", "IMG_20240531_142210"…); numbered names can use
+  {taken} and {time}.
 - **Your windows come back:** reopening Caracal (or logging in, if you choose) brings back
   the Explorer windows you had, with their tabs, split view and size (Preferences → General).
 - **Folder sizes** in the Size column, worked out in the background (a folder too big to
@@ -321,8 +348,30 @@ OpenCloud / ownCloud Infinite Scale. Type the server address; **Detect** reads i
 FileRun) creates an app password for Caracal through Login Flow v2. ownCloud and OpenCloud
 use your user name and an app password / app token. Give the drive a display name (e.g.
 "Spazcat Drive"): it's used in Explorer's navigation pane, the tray and other file
-managers' sidebars, and the folder defaults to a space-free version in your home
-(`~/SpazcatDrive`).
+managers' sidebars, and the folder defaults to a space-free version under `/mnt`
+(`/mnt/SpazcatDrive`; Preferences → Network drives → "Put new locations in" switches back
+to your home folder). Right-click a location → **Move to another folder…** moves an
+existing one; pins, bookmarks and saved searches follow.
+
+**Real free space:** cloud drives don't have a disk size, so rclone reports a made-up 1 PiB.
+Caracal ignores that and asks the service for its quota instead (shown in the status bar
+and on This PC), or shows no free space.
+
+**Mounted twice?** If the same drive is mounted at two folders (an old `rclone mount`
+service next to Caracal's, say), the status bar shows "⧉ mounted twice" and **Keep just
+one…** disables the extra service (its unit file is kept) and moves the mount you keep where
+you choose. A Nextcloud or ownCloud **desktop sync folder** for the same server is
+explained instead, with how to remove it in that app; Caracal never deletes synced files.
+
+**Keep a copy on this computer (offline copies):** right-click a folder on any network drive
+→ *Keep a copy on this computer*. The local copy (in `~/Offline` by default) works without
+the network and syncs both ways every few minutes when the drive is reachable (Preferences →
+Network drives). Files changed on both sides are kept as "(conflict from this computer …)"
+copies; files deleted on one side go to the Trash on the other. If a whole side suddenly
+looks empty, the sync stops instead of deleting.
+
+**Drive health:** right-click a drive → *Drive health…* for its drops, reconnects and
+response times over the last weeks, and a speed test.
 
 **Files on demand** (like Windows' *Files On-Demand*) is the default for every rclone-based
 location (cloud drives, WebDAV, FTP), with a per-location switch:
@@ -493,7 +542,8 @@ says so in the changelog window.
 
 **File → Preferences** has a category list on the left and a **search box** at the top:
 type a word (thumbnails, tray, copy, tags…) and every page filters to the matching options,
-with a count next to each category.
+which are highlighted, with a count next to each category. **Reset this page** puts the page
+you're on back to the defaults (saved when you press OK).
 
 - **General:** use Caracal as your file explorer and default file manager, the tray icon in
   explorer mode, reopening Explorer windows, update checks, Open/Save dialogs in other apps,
@@ -503,15 +553,17 @@ with a count next to each category.
   and size formats, 7-Zip menu, terminal, names in the navigation pane.
 - **Views and previews:** video thumbnails and hover-to-play (local and network), folder
   sizes in Details.
-- **Copying:** how long a copy waits for a network drive that dropped.
+- **Copying:** speed limit, and how long a copy waits for a network drive that dropped.
 - **Search:** search as you type; the index's refresh times, content size limit, storage
   (encrypted, memory only, plain) and what to skip.
 - **Network drives:** defaults for new drives (folder, connect on first access, reconnect at
-  startup, idle disconnect) and what happens when a drive fails (lock the empty folder,
-  retry, unmount shares that stop responding).
+  startup, idle disconnect), where new network locations go (/mnt or home), offline copies
+  (folder and how often they sync), and what happens when a drive fails (lock the empty
+  folder, retry, unmount shares that stop responding).
 - **System tray:** tray icon and style, close to tray, notifications, start at login.
 - **Appearance:** Explorer's light/dark theme, app icon, icon theme, font, row height,
   accent colour, theme import.
+- **Keyboard shortcuts:** the keys for every Explorer command.
 - **Features:** an on/off switch for every feature, grouped by area, each with a short
   explanation; *Turn everything on/off* buttons. Everything is on by default.
 - **Backup and sync:** export or import your settings (preferences, pinned folders, folder

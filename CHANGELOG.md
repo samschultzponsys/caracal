@@ -2,9 +2,26 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
-## [Unreleased]
+## [3.8] - 2026-12-15
 
-- **No more made-up free space.** Cloud drives mounted with rclone (and some other network mounts) report a fake 1 PiB disk when the service doesn't share its quota, which showed as "1.1 PB free" in the status bar and on This PC. Caracal now recognises those placeholder numbers and leaves free space out instead.
+- **One location per drive.** When the same share or cloud drive is mounted twice (for example an old rclone service mounting "SpazcatDrive" next to Caracal's "SpazcatDrive2"), the status bar says so and **Keep just one…** stops the extra mount for good and moves the one you keep to a folder you choose. If the other copy is a Nextcloud/ownCloud **sync folder**, Caracal explains how to remove it in that app instead (it never deletes synced files).
+- **New network locations go under /mnt** (e.g. /mnt/SpazcatDrive) instead of your home folder (Preferences → Network drives → Put new locations in). Existing ones can move with right-click → **Move to another folder…**; bookmarks, pins and saved searches follow.
+- **No more made-up free space.** Cloud drives that report a fake 1 PiB disk no longer show "1.1 PB free"; Caracal asks rclone for the **real quota** instead (Google Drive, OneDrive, Dropbox, Nextcloud…), or leaves free space out.
+- **Keep a folder on this computer (offline copy).** Right-click a folder on a network drive → **Keep a copy on this computer**: a local copy you can use without the network, synced both ways whenever the drive is reachable. Edits on both sides are kept as "(conflict from this computer …)" copies, never overwritten.
+- **Check copies arrived intact** (Features → Copying and moving): each copied file is read back and compared by checksum; a copy that doesn't match is removed and reported. Off by default because it takes longer.
+- **Speed limit for copies** (Preferences → Copying), and **Later…** on a running copy to pause it until in an hour, tonight at 22:00 or 02:00.
+- **Drive health.** Right-click a drive → **Drive health…**: drops, reconnects and how fast it answers over the last weeks, plus a **speed test** (write and read 64 MB).
+- **Find duplicate files** (right-click a folder): files with the same size are compared by content, across several folders or shares at once; indexed folders are listed from the search index. Tick copies (e.g. all but the newest) and move them to the Trash.
+- **Space map** (right-click a folder): a coloured map of what takes up room; click a box to go into it.
+- **Command search: Ctrl+Shift+P.** Type a few letters to run any command, jump to a folder, drive, saved search or tag, or open a settings page or feature switch.
+- **Tags in the navigation pane** and the Open/Save dialog: a **Tags** section lists every tag in use; click one to see everything carrying it.
+- **More thumbnails:** photos from cameras (RAW: the preview inside the file), HEIC/AVIF, STL and OBJ 3D models (drawn by Caracal), plus anything your system has a thumbnailer for.
+- **Richer quick look:** Markdown shown formatted, code in colour, and music plays (with a position slider; video gets one too).
+- **Open ZIP and other archives like folders.** Double-click shows what's inside as a read-only copy, with a bar to **Extract all…** or **Close archive**. Right-click → Open with the default app still works. Big archives ask first (Preferences → Explorer).
+- **Preferences:** search results are highlighted, and **Reset this page** puts the page you're on back to the defaults.
+- **Keyboard shortcuts you choose** (Preferences → Keyboard shortcuts): change, add or turn off the keys for every Explorer command; clashes are shown in red.
+- **Rename photos by when they were taken:** the Rename window (F2 on several files) has a **Photo date** tab (e.g. "2024-05-31 14.22.10"), and numbered names can use {taken} and {time}. Photos from the same second get (2), (3)…
+- Every new feature has its own switch on the Features page.
 
 ## [3.7] - 2026-12-15
 

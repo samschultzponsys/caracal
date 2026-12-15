@@ -1,3 +1,14 @@
+caracal (3.8) unstable; urgency=medium
+
+  * One location for drives mounted twice, new drives under /mnt, offline
+    copies, verified copies, speed limit and scheduling, drive health and
+    speed test, real cloud quota, duplicate finder, space map, command
+    search, tags in the navigation pane, more thumbnails, richer quick look,
+    archives as folders, shortcut editor, rename photos by date taken.
+    See CHANGELOG.md.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Tue, 15 Dec 2026 23:00:00 +0000
+
 caracal (3.7) unstable; urgency=medium
 
   * Preferences redesign (searchable, a switch for every feature, backup and
