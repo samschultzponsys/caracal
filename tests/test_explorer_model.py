@@ -95,3 +95,36 @@ class DriveDialogSuggestTests(unittest.TestCase):
             dlg = DriveDialog(s, template={"type": "nfs", "server": "nas", "share": "/x/media",
                                            "name": "Media", "mount_point": "/mnt/Media"})
             self.assertEqual(dlg.mount_point.text(), "/mnt/Media")    # kept when given
+
+
+class FolderSizeTests(unittest.TestCase):
+    def test_folder_size_column(self):
+        from caracal.explorer import foldersize
+        with tempfile.TemporaryDirectory() as d:
+            sub = os.path.join(d, "folder", "deeper")
+            os.makedirs(sub)
+            with open(os.path.join(sub, "x.bin"), "wb") as fh:
+                fh.write(b"x" * 5000)
+            with open(os.path.join(d, "folder", "y.bin"), "wb") as fh:
+                fh.write(b"y" * 3000)
+            self.assertEqual(foldersize.measure(os.path.join(d, "folder")), (8000, True))
+            foldersize.forget()
+            s = QSettings(os.path.join(d, "s.ini"), QSettings.IniFormat)
+            model = m.DirModel(s)
+            model.setRootPath(d)
+            idx = None
+            end = time.time() + 5
+            while time.time() < end:
+                QApplication.processEvents()
+                idx = model.index_for_path(os.path.join(d, "folder"))
+                if idx.isValid() and model.data(idx.siblingAtColumn(m.SIZE)):
+                    break
+                time.sleep(0.02)
+            self.assertEqual(model.data(idx.siblingAtColumn(m.SIZE)), "8 KB")
+            s.setValue("explorer/folder_sizes", "off")
+            model.reload()
+            end = time.time() + 2
+            while time.time() < end and model.loading:
+                QApplication.processEvents()
+            idx = model.index_for_path(os.path.join(d, "folder"))
+            self.assertEqual(model.data(idx.siblingAtColumn(m.SIZE)), "")

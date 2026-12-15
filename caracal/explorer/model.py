@@ -49,6 +49,8 @@ class Entry:
     is_link: bool = False
     link: str = None        # symlink target, read on demand
     meta: dict = None       # extra details (picture/media/document), loaded in the background
+    dir_size: int = None    # folders: total size, worked out in the background (foldersize)
+    dir_size_partial: bool = False
 
 
 def win_size(n):
@@ -66,6 +68,7 @@ class _Relay(QObject):
     thumb = Signal(str, QImage)
     meta = Signal(int, list)
     partial = Signal(int, str, list, int)
+    dirsize = Signal(int, str, object, bool)
 
     def __init__(self, owner):
         super().__init__()
@@ -74,6 +77,7 @@ class _Relay(QObject):
         self.thumb.connect(lambda *a: self._call("_thumb_ready", a))
         self.meta.connect(lambda *a: self._call("_meta_ready", a))
         self.partial.connect(lambda *a: self._call("_partial", a))
+        self.dirsize.connect(lambda *a: self._call("_dirsize_ready", a))
 
     def _call(self, name, args):
         owner = self._owner()
@@ -122,6 +126,7 @@ class DirModel(QAbstractItemModel):
         self._lock = threading.Lock()
         self._pool = ThreadPoolExecutor(max_workers=2)
         self._video_pool = ThreadPoolExecutor(max_workers=2)   # slow ones: don't hold up pictures
+        self._size_pool = ThreadPoolExecutor(max_workers=2)    # folder sizes
         self.video_modes = ("thumb", "thumb")   # (local, network): off / thumb / play
         self._relay = _Relay(self)
         _RELAYS.append(self._relay)   # outlives the model: worker threads may still emit
@@ -277,6 +282,7 @@ class DirModel(QAbstractItemModel):
         self._by_path = {e.path: e for e in entries}
         self._rebuild()
         self._request_meta()
+        self._request_dir_sizes()
         self.progress.emit()
         self.directoryLoaded.emit(root)
 
@@ -356,6 +362,45 @@ class DirModel(QAbstractItemModel):
     def set_visible_columns(self, visible):
         self.visible_cols = set(visible)
         self._request_meta()
+        self._request_dir_sizes()
+
+    # -- folder sizes (Size column) -------------------------------------------------------
+
+    def _request_dir_sizes(self):
+        from caracal.explorer import foldersize
+        if SIZE not in self.visible_cols or not self.root or \
+                not foldersize.wanted(self.settings, self.root):
+            return
+        gen = self._gen
+        for e in self.all_entries:
+            if not e.is_dir or e.dir_size is not None or e.is_link:
+                continue
+            hit = foldersize.cached(e.path)
+            if hit:
+                e.dir_size, e.dir_size_partial = hit[0], not hit[1]
+                continue
+            self._size_pool.submit(self._measure_dir, gen, e.path)
+
+    def _measure_dir(self, gen, path):
+        from caracal.explorer import foldersize
+        if gen != self._gen:
+            return
+        size, complete = foldersize.measure(path, lambda: gen != self._gen)
+        self._relay.dirsize.emit(gen, path, size, complete)
+
+    def _dirsize_ready(self, gen, path, size, complete):
+        if gen != self._gen:
+            return
+        e = self._by_path.get(path)
+        if e is None:
+            return
+        e.dir_size, e.dir_size_partial = int(size), not complete
+        idx = self.index_for_path(path)
+        if idx.isValid():
+            i = idx.siblingAtColumn(SIZE)
+            self.dataChanged.emit(i, i, [Qt.DisplayRole])
+        if self.sort_col == SIZE or self.group_col() == SIZE:
+            self._meta_timer.start(400)
 
     def _request_meta(self):
         if not self.meta_needed():

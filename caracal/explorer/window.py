@@ -880,6 +880,9 @@ class ExplorerWindow(QMainWindow):
 
     def refresh(self):
         loc = self.current_location()
+        if loc and loc.startswith("/"):
+            from caracal.explorer import foldersize
+            foldersize.forget(loc)
         self.ctl.refresh()
         if loc:
             self._show(loc)

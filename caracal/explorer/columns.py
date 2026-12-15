@@ -122,7 +122,7 @@ def value(col, e):
     if key == "type":
         return e.type_name
     if key == "size":
-        return None if e.is_dir else e.size
+        return getattr(e, "dir_size", None) if e.is_dir else e.size
     if key == "accessed":
         return e.atime or None
     if key == "ext":
@@ -171,7 +171,8 @@ def display(col, e, model):
     if c.kind == "date":
         return model.format_date(v)
     if c.kind == "size":
-        return model.format_size(v)
+        text = model.format_size(v)
+        return text + "+" if getattr(e, "dir_size_partial", False) else text
     if c.kind == "dur":
         return fmt_duration(v)
     if c.key == "bitrate":
