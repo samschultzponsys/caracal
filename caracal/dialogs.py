@@ -743,6 +743,12 @@ class PreferencesDialog(QDialog):
         self.x_video_remote = _combo(video_items, v_remote)
         from caracal.explorer import foldersize
         self.x_folder_sizes = _combo(foldersize.MODES, foldersize.mode(s))
+        rv = str(s.value("explorer/restore_windows", "open") or "open")
+        self.x_restore = _combo((("open", "When I open Caracal"),
+                                 ("login", "When I open Caracal and after login"),
+                                 ("off", "Never (start fresh)")), rv)
+        self.x_restore.setToolTip("Brings back the Explorer windows you had open last (tabs, "
+                                  "split view and size) instead of one new window.")
         self.x_folder_sizes.setToolTip("Show each folder's total size in the Size column of "
                                        "Details view, worked out in the background. A folder "
                                        "too big to finish in a few seconds shows the size so far "
@@ -778,6 +784,7 @@ class PreferencesDialog(QDialog):
         f.addRow("Videos on this computer:", self.x_video_local)
         f.addRow("Videos on network drives:", self.x_video_remote)
         f.addRow("Folder sizes in Details:", self.x_folder_sizes)
+        f.addRow("Reopen Explorer windows:", self.x_restore)
         f.addRow("Date format:", self.x_date)
         f.addRow("File sizes:", self.x_size)
         f.addRow("7-Zip commands:", self.x_7zip)
@@ -1017,6 +1024,7 @@ class PreferencesDialog(QDialog):
         s.setValue("explorer/video_local", self.x_video_local.currentData())
         s.setValue("explorer/video_remote", self.x_video_remote.currentData())
         s.setValue("explorer/folder_sizes", self.x_folder_sizes.currentData())
+        s.setValue("explorer/restore_windows", self.x_restore.currentData())
         s.setValue("explorer/search_as_you_type", self.x_live_search.isChecked())
         s.setValue("explorer/sevenzip_menu", self.x_7zip.currentData())
         s.setValue("explorer/date_format", self.x_date.text().strip() or "M/d/yyyy h:mm AP")

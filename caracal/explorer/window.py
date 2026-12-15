@@ -2268,8 +2268,10 @@ class ExplorerWindow(QMainWindow):
 
     def restore_state(self):
         """What a restart needs to reopen this window the same way."""
+        other = self.other.current_location() if self.other is not None else ""
         return {"tabs": [t["loc"] for t in self.tabs_state if t.get("loc")],
                 "current": self.current_location() or "",
+                "split": other or "",
                 "geometry": bytes(self.saveGeometry().toBase64()).decode()}
 
     def copy_selection(self, cut=False):
@@ -2961,6 +2963,10 @@ class ExplorerWindow(QMainWindow):
 
     def closeEvent(self, event):
         if not self.embedded:
+            closing = getattr(self.ctl, "explorer_closing", None)
+            if callable(closing) and not getattr(self.ctl, "_quitting", False) and \
+                    not getattr(self.ctl, "_logging_out", False):
+                closing(self)
             if self.other is not None:
                 self.set_split(False, remember=False)
             self.settings.setValue("explorer/geometry", self.saveGeometry())

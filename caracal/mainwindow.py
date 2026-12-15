@@ -213,7 +213,10 @@ class MainWindow(QMainWindow):
     def _tray_activated(self, reason):
         if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
             if setting(self.settings, "explorer_mode"):
-                self.open_explorer()
+                if self.explorers:
+                    self.open_explorer()
+                else:
+                    self.open_explorer_or_restore()
             elif self.isVisible() and not self.isMinimized() and self.isActiveWindow():
                 self.hide()
             else:
@@ -435,6 +438,7 @@ class MainWindow(QMainWindow):
         self.search_window.open_search(query, folder)
 
     def quit(self):
+        self.save_session()
         self.index.stop()
         if self.search_window is not None:
             self.search_window.close()
@@ -864,9 +868,76 @@ class MainWindow(QMainWindow):
     def show_default(self):
         """What a plain launch does: Explorer in explorer mode, else the drives window."""
         if setting(self.settings, "explorer_mode"):
-            self.open_explorer()
+            self.open_explorer_or_restore()
         else:
             self.show_window()
+
+    # -- reopening Explorer windows where you left off ----------------------------------
+
+    def restore_mode(self):
+        """explorer/restore_windows: "open" (default: when Caracal is opened and no Explorer
+        window is open), "login" (also right after login) or "off"."""
+        v = str(self.settings.value("explorer/restore_windows", "open") or "open")
+        return v if v in ("open", "login", "off") else "open"
+
+    def saved_session(self):
+        import json
+        try:
+            data = json.loads(self.settings.value("explorer/session", "") or "[]")
+        except ValueError:
+            return []
+        return [w for w in data if isinstance(w, dict) and w.get("tabs")] if isinstance(data, list) else []
+
+    def save_session(self, windows=None):
+        """Remember the open Explorer windows (tabs, split view, size). Called on quit and
+        when the last window closes; nothing open means the last saved set stays."""
+        import json
+        if windows is None:
+            windows = [w.restore_state() for w in self.explorers
+                       if w.isVisible() and not getattr(w, "embedded", False)]
+        if windows:
+            self.settings.setValue("explorer/session", json.dumps(windows))
+
+    def explorer_closing(self, win):
+        """An Explorer window is closing: if it's the last one, it's what reopens next time."""
+        if not any(w is not win and w.isVisible() for w in self.explorers):
+            try:
+                self.save_session([win.restore_state()])
+            except Exception:
+                pass
+
+    def open_explorer_or_restore(self):
+        if not self.explorers and self.restore_mode() != "off":
+            windows = self.saved_session()
+            if windows and self.restore_session(windows):
+                return self.explorers[-1]
+        return self.open_explorer()
+
+    def restore_session(self, windows):
+        """Open Explorer windows as saved (tabs, current tab, split view, size). True if any
+        window came back."""
+        from PySide6.QtCore import QByteArray
+        opened = False
+        for w in windows:
+            tabs = [t for t in w.get("tabs") or [] if t]
+            try:
+                x = self.open_explorer(tabs[0] if tabs else None)
+                for loc in tabs[1:]:
+                    x.new_tab(loc)
+                if w.get("current") in tabs:
+                    x.tabbar.setCurrentIndex(tabs.index(w["current"]))
+                if w.get("geometry"):
+                    x.restoreGeometry(QByteArray.fromBase64(w["geometry"].encode()))
+                if w.get("split"):
+                    x.set_split(True, remember=False)
+                    if x.other is not None:
+                        x.other.go(w["split"])
+                elif x.other is not None:
+                    x.set_split(False, remember=False)
+                opened = True
+            except Exception:      # a window that can't come back shouldn't stop the rest
+                continue
+        return opened
 
     def refresh_soon(self):
         QTimer.singleShot(600, self.refresh)

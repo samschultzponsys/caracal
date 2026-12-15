@@ -295,5 +295,54 @@ class SplitViewTest(unittest.TestCase):
         w.close()
 
 
+class SessionTest(unittest.TestCase):
+    def test_save_and_restore_windows(self):
+        from caracal.explorer.window import ExplorerWindow
+        from caracal.mainwindow import MainWindow
+        root = tempfile.mkdtemp(dir=_TMP.name)
+        a, b = os.path.join(root, "A"), os.path.join(root, "B")
+        os.makedirs(a)
+        os.makedirs(b)
+        _fake_drive(root)
+
+        class Host(_Ctl):
+            pass
+        host = Host()
+        host.explorers = []
+        host._quitting = host._logging_out = False
+
+        def open_explorer(path=None):
+            w = ExplorerWindow(host, path)
+            host.explorers.append(w)
+            w.show()
+            return w
+        host.open_explorer = open_explorer
+        for name in ("restore_mode", "saved_session", "save_session", "restore_session",
+                     "explorer_closing", "open_explorer_or_restore"):
+            setattr(host, name, getattr(MainWindow, name).__get__(host))
+        host.settings.remove("explorer/session")
+        w = host.open_explorer(a)
+        w.new_tab(b)
+        w.set_split(True, remember=False)
+        w.other.go(a)
+        w.close()                                # last window: it's what comes back
+        host.explorers = []
+        saved = host.saved_session()
+        self.assertEqual(saved[0]["tabs"], [a, b])
+        self.assertEqual(saved[0]["split"], a)
+        x = host.open_explorer_or_restore()
+        self.assertEqual([t["loc"] for t in x.tabs_state], [a, b])
+        self.assertIsNotNone(x.other)
+        self.assertEqual(x.other.current_location(), a)
+        x.set_split(False, remember=False)
+        host.settings.setValue("explorer/restore_windows", "off")
+        host.explorers = []
+        y = host.open_explorer_or_restore()
+        self.assertEqual(len(y.tabs_state), 1)
+        host.settings.remove("explorer/restore_windows")
+        for win in (x, y):
+            win.close()
+
+
 if __name__ == "__main__":
     unittest.main()

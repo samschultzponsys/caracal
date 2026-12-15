@@ -149,7 +149,18 @@ def main(argv=None):
     win = MainWindow(start_in_tray=start_in_tray or explorer_start or restore is not None,
                      search=search)
     if explorer_start:
-        QTimer.singleShot(0, lambda: win.open_explorer(explore or None))
+        QTimer.singleShot(0, lambda: win.open_explorer(explore) if explore
+                          else win.open_explorer_or_restore())
+    elif start_in_tray and restore is None and search is None and \
+            win.restore_mode() == "login" and setting(QSettings("caracal", "caracal"), "explorer_mode"):
+        QTimer.singleShot(0, lambda: win.restore_session(win.saved_session()))
+    app.aboutToQuit.connect(win.save_session)       # shutdown
+
+    def _logout(*_a):
+        # the session manager closes every window next: keep them all, not just the last
+        win.save_session()
+        win._logging_out = True
+    app.commitDataRequest.connect(_logout)
     if restore is not None:
         QTimer.singleShot(0, lambda: _reopen(win, restore, handle))
     from caracal.explorer import fm1
@@ -158,7 +169,8 @@ def main(argv=None):
 
     def handle(msg):
         if msg.startswith("explore\t"):
-            win.open_explorer(msg.split("\t", 1)[1] or None)
+            path = msg.split("\t", 1)[1]
+            win.open_explorer(path) if path else win.open_explorer_or_restore()
         elif msg.startswith("search\t"):
             _, folder, query = (msg.split("\t", 2) + ["", ""])[:3]
             win.open_search(query, folder)
@@ -220,18 +232,6 @@ def _apply_defaults(win):
 
 def _reopen(win, state, handle):
     """After a restart: the same Explorer windows and tabs, then whatever was asked for."""
-    from PySide6.QtCore import QByteArray
-    for w in state.get("windows") or []:
-        tabs = [t for t in w.get("tabs") or [] if t]
-        try:
-            x = win.open_explorer(tabs[0] if tabs else None)
-            for loc in tabs[1:]:
-                x.new_tab(loc)
-            if w.get("current") in tabs:
-                x.tabbar.setCurrentIndex(tabs.index(w["current"]))
-            if w.get("geometry"):
-                x.restoreGeometry(QByteArray.fromBase64(w["geometry"].encode()))
-        except Exception:      # a window that can't come back shouldn't stop the rest
-            continue
+    win.restore_session(state.get("windows") or [])
     if state.get("request"):
         handle(state["request"])
