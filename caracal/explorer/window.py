@@ -628,6 +628,9 @@ class ExplorerWindow(QMainWindow):
         }
 
     def _after_reset(self):
+        import shiboken6
+        if not shiboken6.isValid(self) or not shiboken6.isValid(self.status):
+            return          # queued from a model reset just before the window closed
         root = self.model.root
         if self.model.grouped():
             collapsed = self._collapsed.get(root, set())
