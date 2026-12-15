@@ -1,3 +1,11 @@
+caracal (3.6) unstable; urgency=medium
+
+  * Split view, quick look (Space), batch rename, folder sizes, drive names in
+    the address bar, expandable pins, Name column fills the width, drag out of
+    the Open/Save dialog. See CHANGELOG.md.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Tue, 15 Dec 2026 20:00:00 +0000
+
 caracal (3.5) unstable; urgency=medium
 
   * Preview pane in the Open/Save dialog. See CHANGELOG.md.

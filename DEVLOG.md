@@ -2,6 +2,45 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-15 — v3.6: the "ideas list" release
+
+Sam asked for a list of improvements, then "add all this stuff" (and keep the README current).
+- Address bar drive names: NavPane.roots()/root_map ({mount: (label, icon)}, built in
+  rebuild from mounted_volumes, drives, locations; "/" excluded). AddressBar.nav points at the
+  pane; _root_for (longest mount) → trail "This PC › label › …" (pc_crumb False in the
+  dialog, whose go() can't open caracal:thispc — that "This PC" crumb was already broken there
+  for "Local Disk"). refresh_names() after nav rebuilds (not while typing).
+- Name fills: headers.NameFitter (viewport Resize + other sections' resize → Name = viewport
+  − others, min 200). Setting explorer/fit_name (Preferences → Explorer). Both views.
+- Pins expandable (lazy=path). reveal rank: (pin exactly == loc, not pinned, len, lazy) so
+  a pin is highlighted only when it IS the open folder; otherwise the This PC tree.
+- Nav tidy: reveal → _collapse_except(best) when explorer/nav_collapse (default on, toggle
+  in the pane's empty-space menu); scrollTo PositionAtCenter. Full names: tooltips already.
+- Tests: tests/test_gui_nav.py (nav reveal on slow share, collapse, address bar, pins,
+  dialog Enter/preview/Name/pin/drag-out, split view with a fake ctl), test_batchrename.py,
+  FolderSizeTests in test_explorer_model.py.
+- Batch rename: explorer/batchrename.py (Qt-free plan/apply; two-phase via temp names so
+  1→2, 2→3 shifts work; undo kind "rename_many" in fileops.undo). F2 / Rename with >1
+  selected → BatchRenameDialog (Find and replace / Numbered / Change case tabs).
+- Quick look: explorer/quicklook.py (QuickLook dialog, _preview_info in a worker, video via
+  QMediaPlayer+QAudioOutput+QVideoSink; step_view sends Down/Up (Right/Left in icon mode) to
+  the view and skips group headers). Space in _TypeAhead.keyPressEvent unless typing a name;
+  dialog eventFilter too.
+- Folder sizes: explorer/foldersize.py (walk, no symlinks / other devices, 8 s / 300k entry
+  cap → "+", 5 min cache, forget on F5). DirModel._request_dir_sizes after load and when
+  columns change, _size_pool (2), relay dirsize → Entry.dir_size; columns.value/display use
+  it. Setting explorer/folder_sizes local|all|off.
+- Dialog drag-out: model.drag_actions = Copy|Link; view DragOnly; icons are _DragOutList
+  (setViewMode re-enables drag, startDrag → QAbstractItemView's).
+- Split view: ExplorerWindow(embedded=True) is the right side (Qt.Widget, no ribbon/cbar/
+  tabrow/nav/preview/version label), inserted in self.split after content. Shortcuts:
+  embedded uses WidgetWithChildrenShortcut; the main window disables its own _key_actions
+  while focus is in the right side (_focus_changed) to avoid ambiguous shortcuts. nav →
+  _nav_go → side used last (_other_active). to_other_side(copy|move) via run_op. Setting
+  explorer/split_view remembers it; Ctrl+Shift+S, View → Show menu, ribbon View tab.
+- Not verified on a real desktop: split view focus/shortcut handoff with a real mouse, quick
+  look video sound, real drag out of the dialog into another app.
+
 ## 2026-12-15 — v3.5: preview pane in the Open/Save dialog
 
 Sam (screenshot of the dialog, after 3.4 was released): why no preview pane? It had never been

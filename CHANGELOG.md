@@ -2,6 +2,18 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [3.6] - 2026-12-15
+
+- **Split view:** two folders side by side in one window (**Ctrl+Shift+S**, View → Split view, or the ribbon's View tab). Each side has its own address bar; the navigation pane and keyboard act on the side you used last. Drag files across, or right-click → **Copy to other side** / **Move to other side**. It stays on until you turn it off.
+- **Quick look:** press **Space** on a file for a large preview: the picture, the text, or the video playing with sound. Arrow keys step to the next or previous file, Enter opens it, Space or Esc closes it. Works in the Open/Save dialog too.
+- **Rename many files at once:** select several files and press **F2** (or right-click → Rename). Find and replace (plain text or regular expressions), numbered names like "Trip ###" (Trip 001, Trip 002…, with {name}, {date} and {folder} available), or change case. A preview shows every new name and marks clashes in red before anything changes; **Ctrl+Z** undoes the whole rename.
+- **Folder sizes** now fill in the Size column in Details, worked out in the background. A folder too big to finish in a few seconds shows the size so far with a **+**. Preferences → Explorer → **Folder sizes in Details**: on this computer (default), everywhere (slow on network drives), or off. F5 re-measures.
+- **The address bar names your drives:** inside a network drive or disk the trail reads "This PC › Spazcat Drive › @Home › …" instead of the folder it's mounted on (in the Open/Save dialog it starts at the drive).
+- **Pinned folders expand** in Quick access like any other folder.
+- **The navigation pane stays tidy:** following you into a folder now folds the branches you've left and keeps the open folder in the middle of the pane. Right-click the pane → **Collapse folders you've left** turns it off.
+- **The Name column fills the width** in Details (Explorer and the Open/Save dialog), so wide windows have no empty strip on the right. Preferences → Explorer turns it off.
+- **Drag files out of the Open/Save dialog** into the app, the desktop or Explorer. They're always copied (or linked), never moved.
+
 ## [3.5] - 2026-12-15
 
 - **Preview pane in the Open/Save dialog**, the same one Explorer has: a picture, text, or a video frame plus the file's details, on the right. It's on by default; the **Preview pane** button in the dialog's toolbar (or **Alt+P**) hides it, and the dialog remembers.

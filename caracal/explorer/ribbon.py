@@ -388,7 +388,9 @@ class Ribbon(QWidget):
         cols_menu.aboutToShow.connect(lambda: (cols_menu.clear(), w.fill_columns_menu(cols_menu)))
         return self._page([
             self._group("Panes", [self._big("view", "Navigation\npane", w.toggle_nav),
-                                  self._big("preview-pane", "Preview\npane", w.toggle_preview)]),
+                                  self._big("preview-pane", "Preview\npane", w.toggle_preview),
+                                  self._big("view", "Split\nview",
+                                            lambda: w.set_split(w.other is None))]),
             self._group("Layout", [], [
                 self._small("icons-view", "Extra large icons", lambda: w.set_view("xl")),
                 self._small("icons-view", "Large icons", lambda: w.set_view("large")),

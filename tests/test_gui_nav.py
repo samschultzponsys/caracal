@@ -246,5 +246,54 @@ class FileChooserTest(unittest.TestCase):
         d.reject()
 
 
+class _Ctl:
+    """Just enough of the tray app for an Explorer window."""
+
+    def __init__(self):
+        self.settings = QSettings("caracal", "caracal")
+        self.drive_listeners, self.locations, self.drives = [], [], []
+        self.faster, self.index, self.explorers, self.stuck_mounts = {}, None, [], []
+
+    def version_html(self):
+        return "v", "v"
+
+    def __getattr__(self, name):
+        return lambda *a, **k: None
+
+
+class SplitViewTest(unittest.TestCase):
+    def test_split_view(self):
+        from caracal.explorer.window import ExplorerWindow
+        root = tempfile.mkdtemp(dir=_TMP.name)
+        a, b = os.path.join(root, "A"), os.path.join(root, "B")
+        os.makedirs(a)
+        os.makedirs(b)
+        with open(os.path.join(a, "f.txt"), "w") as fh:
+            fh.write("x")
+        _fake_drive(root)
+        w = ExplorerWindow(_Ctl(), a)
+        w.resize(1400, 700)
+        w.show()
+        self.assertTrue(wait(lambda: w.model.index_for_path(os.path.join(a, "f.txt")).isValid()))
+        w.set_split(True)
+        o = w.other
+        self.assertIsNotNone(o)
+        self.assertFalse(o.nav.isVisible())
+        self.assertFalse(o.ribbon.isVisible())
+        o.go(b)
+        i = w.model.index_for_path(os.path.join(a, "f.txt"))
+        w.details.selectionModel().select(
+            i, QItemSelectionModel.ClearAndSelect | QItemSelectionModel.Rows)
+        w.to_other_side("copy")
+        self.assertTrue(wait(lambda: os.path.exists(os.path.join(b, "f.txt"))))
+        o.details.setFocus()
+        spin(50)
+        w._nav_go(a)
+        self.assertEqual(o.current_location(), a)       # the left pane follows the side in use
+        w.set_split(False)
+        self.assertIsNone(w.other)
+        w.close()
+
+
 if __name__ == "__main__":
     unittest.main()

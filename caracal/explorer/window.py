@@ -65,11 +65,16 @@ class _SearchRelay(QObject):
 
 
 class ExplorerWindow(QMainWindow):
-    def __init__(self, ctl, location=None):
+    def __init__(self, ctl, location=None, embedded=False):
         super().__init__()
         self.ctl = ctl
         self.settings = ctl.settings
+        self.embedded = embedded        # the right-hand side of another window's split view
+        self.other = None               # that right-hand side, while split view is on
+        self._other_active = False      # the left pane / shortcuts act on the right side
         self.setAttribute(Qt.WA_DeleteOnClose)
+        if embedded:
+            self.setWindowFlags(Qt.Widget)
         self.setObjectName("ExplorerRoot")
         self.update_window_icon()
         self.tabs_state = []
@@ -80,7 +85,7 @@ class ExplorerWindow(QMainWindow):
         self._net_sig = None
         self.resize(1180, 720)
         geo = self.settings.value("explorer/geometry")
-        if geo is not None:
+        if geo is not None and not embedded:
             self.restoreGeometry(geo)
         self._build()
         self.apply_appearance()
@@ -92,6 +97,8 @@ class ExplorerWindow(QMainWindow):
         # first fill from the tray's last refresh (no waiting), then check for real
         self._apply_drives(list(getattr(ctl, "locations", [])))
         self._drives_changed()
+        if not embedded and explorer_setting(self.settings, "split_view", False):
+            QTimer.singleShot(0, lambda: self.set_split(True, remember=False))
 
     # ======================================================================
     # construction
@@ -227,7 +234,7 @@ class ExplorerWindow(QMainWindow):
         # Body
         self.split = QSplitter(Qt.Horizontal)
         self.nav = NavPane()
-        self.nav.navigate.connect(self.go)
+        self.nav.navigate.connect(self._nav_go)
         self.address.nav = self.nav
         self.nav.context.connect(self._nav_menu)
         self.nav.on_drop = self.run_op
@@ -491,12 +498,20 @@ class ExplorerWindow(QMainWindow):
             ("Ctrl+Shift+3", lambda: self.set_view("medium")), ("Ctrl+Shift+4", lambda: self.set_view("small")),
             ("Ctrl+Shift+5", lambda: self.set_view("list")), ("Ctrl+Shift+6", lambda: self.set_view("details")),
         ]
+        keys.append(("Ctrl+Shift+S", lambda: self.set_split(self.other is None)))
+        self._key_actions = []
         for seq, fn in keys:
+            if self.embedded and seq == "Ctrl+Shift+S":
+                continue
             a = QAction(self)
             a.setShortcut(QKeySequence(seq))
-            a.setShortcutContext(Qt.WindowShortcut)
+            # The split view's right side lives inside this window: its keys only apply
+            # while it has focus, and this window's stand aside then (see _focus_changed).
+            a.setShortcutContext(Qt.WidgetWithChildrenShortcut if self.embedded
+                                 else Qt.WindowShortcut)
             a.triggered.connect(fn)
             self.addAction(a)
+            self._key_actions.append(a)
         # Esc in the file list stops loading (only there: Esc keeps its usual job in the
         # address bar, search box, rename editor and menus)
         for view in (self.details, self.icons, self.results):
@@ -511,8 +526,8 @@ class ExplorerWindow(QMainWindow):
     def apply_layout(self):
         self.layout_style = explorer_setting(self.settings, "layout", "win10")
         win10 = self.layout_style == "win10"
-        self.ribbon.setVisible(win10)
-        self.cbar.setVisible(not win10)
+        self.ribbon.setVisible(win10 and not self.embedded)
+        self.cbar.setVisible(not win10 and not self.embedded)
         self._update_tabrow()
         self.nav.style = self.layout_style
         from caracal.explorer.navpane import LABEL_DEFAULTS
@@ -529,8 +544,8 @@ class ExplorerWindow(QMainWindow):
 
     def _update_tabrow(self):
         default = self.layout_style != "win10"
-        self.tabrow.setVisible(explorer_setting(self.settings, "tabs", default)
-                               or self.tabbar.count() > 1)
+        self.tabrow.setVisible(not self.embedded and (explorer_setting(self.settings, "tabs", default)
+                                                      or self.tabbar.count() > 1))
 
     def _fill_recent_menu(self):
         m = self.recent_menu
@@ -1293,6 +1308,8 @@ class ExplorerWindow(QMainWindow):
         show = m.addMenu("Show")
         for label, on, fn in (("Navigation pane", self.nav.isVisible(), self.toggle_nav),
                               ("Preview pane", self.preview.isVisible(), self.toggle_preview),
+                              ("Split view (Ctrl+Shift+S)", self.other is not None,
+                               lambda: self.set_split(self.other is None)),
                               ("File name extensions", not self.model.hide_ext, self.toggle_ext),
                               ("Hidden items", explorer_setting(self.settings, "show_hidden", False),
                                self.toggle_hidden)):
@@ -2327,6 +2344,96 @@ class ExplorerWindow(QMainWindow):
         if paths and idx.isValid():
             view.edit(idx.siblingAtColumn(0))
 
+    # -- split view: a second folder side by side ---------------------------------------
+
+    def set_split(self, on, remember=True):
+        """Split view: a second, slimmer Explorer (address bar, files, status bar) to the
+        right of this one. Drag between the sides, or right-click → Copy/Move to the other
+        side. The navigation pane and the keyboard act on the side you used last."""
+        if self.embedded:
+            return
+        if remember:
+            self.settings.setValue("explorer/split_view", bool(on))
+        if on and self.other is None:
+            loc = self.current_location() or "caracal:home"
+            other = ExplorerWindow(self.ctl, loc, embedded=True)
+            other.owner = self
+            other.nav.hide()
+            other.preview.hide()
+            other.version_label.hide()
+            self.other = other
+            i = self.split.indexOf(self.content) + 1
+            self.split.insertWidget(i, other)
+            sizes = self.split.sizes()
+            half = (sizes[i - 1] + sizes[i]) // 2 if len(sizes) > i else 400
+            sizes[i - 1] = sizes[i] = max(half, 200)
+            self.split.setSizes(sizes)
+            QApplication.instance().focusChanged.connect(self._focus_changed)
+            other.destroyed.connect(lambda *_: self._split_gone())
+            other.show()
+        elif not on and self.other is not None:
+            other, self.other = self.other, None
+            self._other_active = False
+            self._set_keys_enabled(True)
+            try:
+                QApplication.instance().focusChanged.disconnect(self._focus_changed)
+            except (RuntimeError, TypeError):
+                pass
+            other.close()
+            self.current_view().setFocus()
+        self.status.setText("Split view on: Ctrl+Shift+S turns it off." if on and remember else "")
+
+    def _split_gone(self):
+        self.other = None
+        self._other_active = False
+        self._set_keys_enabled(True)
+
+    def _in_other(self, w):
+        while w is not None:
+            if w is self.other:
+                return True
+            if w is self:
+                return False
+            w = w.parentWidget()
+        return False
+
+    def _focus_changed(self, _old, new):
+        if self.other is None or new is None:
+            return
+        if self._in_other(new):
+            self._other_active = True
+        elif new.window() is self and not self.nav.isAncestorOf(new) and new is not self.nav:
+            self._other_active = False
+        self._set_keys_enabled(not self._in_other(new))
+
+    def _set_keys_enabled(self, on):
+        for a in getattr(self, "_key_actions", []):
+            a.setEnabled(on)
+
+    def _nav_go(self, loc):
+        """The navigation pane opens folders on the side you used last (split view)."""
+        if self.other is not None and self._other_active:
+            self.other.go(loc)
+            self.other.current_view().setFocus()
+        else:
+            self.go(loc)
+
+    def other_side(self):
+        """The other side of a split view (from either side), or None."""
+        if self.embedded:
+            return getattr(self, "owner", None)
+        return self.other
+
+    def to_other_side(self, kind):
+        """Copy or move the selection into the folder shown on the other side."""
+        side = self.other_side()
+        dest = side.current_location() if side is not None else None
+        paths = self.selected_paths()
+        if not paths or not dest or not dest.startswith("/"):
+            self.status.setText("The other side isn't showing a folder.")
+            return
+        self.run_op(kind, paths, dest)
+
     def quick_look(self):
         """Space: a big preview of the selected file. True when it opened."""
         paths = self.selected_paths()
@@ -2546,6 +2653,9 @@ class ExplorerWindow(QMainWindow):
                         "Always keep on this device", lambda: self.keep_on_device(one)
                         if fsinfo.isdir(one) else self.keep_on_device(os.path.dirname(one)))
         m.addSeparator()
+        if self.other_side() is not None:
+            m.addAction(t.icon("copy"), "Copy to other side", lambda: self.to_other_side("copy"))
+            m.addAction(t.icon("cut"), "Move to other side", lambda: self.to_other_side("move"))
         m.addAction("Copy as path", self.copy_path)
         if one and fsinfo.isdir(one):
             if one in self.nav.pinned:
@@ -2850,9 +2960,12 @@ class ExplorerWindow(QMainWindow):
     # ======================================================================
 
     def closeEvent(self, event):
-        self.settings.setValue("explorer/geometry", self.saveGeometry())
-        self.settings.setValue("explorer/columns2", self.details.header().saveState())
-        self.settings.setValue("explorer/split", self.split.sizes())
+        if not self.embedded:
+            if self.other is not None:
+                self.set_split(False, remember=False)
+            self.settings.setValue("explorer/geometry", self.saveGeometry())
+            self.settings.setValue("explorer/columns2", self.details.header().saveState())
+            self.settings.setValue("explorer/split", self.split.sizes())
         if self._drives_changed in self.ctl.drive_listeners:
             self.ctl.drive_listeners.remove(self._drives_changed)
         super().closeEvent(event)

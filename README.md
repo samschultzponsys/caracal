@@ -121,9 +121,29 @@ in the tray menu and under Network in Explorer.
 
 - **Layouts:** Windows 10 (ribbon, the default) or Windows 11 (command bar). Tabs are optional.
 - **Navigation pane:** Quick access (right-click any folder → Pin to Quick access, or drop a
-  folder on Quick access; drag pinned folders to reorder them), This PC (your folders, disks, USB
-  drives, and network drives as "name (\\server)"), Network, Trash. Rename any of these
-  in Preferences → Explorer.
+  folder on Quick access; drag pinned folders to reorder them; pinned folders expand like any
+  other), This PC (your folders, disks, USB drives, and network drives as "name (\\server)"),
+  Network, Trash. Rename any of these in Preferences → Explorer. It expands to the folder
+  you're in (even deep inside a slow share) and folds the branches you've left; right-click
+  empty space for "Expand to open folder" and "Collapse folders you've left".
+- **Address bar names your drives:** inside a network drive or disk the trail starts with
+  its name ("This PC › Spazcat Drive › @Home › …"), not the folder it's mounted on.
+- **Split view (Ctrl+Shift+S, or View → Split view):** a second folder side by side, each
+  with its own address bar. The navigation pane and keyboard act on the side you used last;
+  drag files across, or right-click → Copy/Move to other side. It stays on until you turn
+  it off.
+- **Quick look (Space):** a large preview of the selected file (picture, text, or the video
+  playing with sound). Arrow keys step through the folder, Enter opens the file, Space or
+  Esc closes it. Works in the Open/Save dialog too.
+- **Rename many files at once:** select several and press F2 (or right-click → Rename):
+  find and replace (plain or regular expression), numbered names ("Trip ###" → Trip 001,
+  Trip 002…, plus {name}, {date}, {folder}), or change case. A live preview shows every new
+  name and marks clashes in red before anything changes; Ctrl+Z undoes the whole rename.
+- **Folder sizes** in the Size column, worked out in the background (a folder too big to
+  finish in a few seconds shows the size so far with a +). Preferences → Explorer → "Folder
+  sizes in Details": on this computer (default), everywhere (slow on network drives), or off.
+- **Name fills the width:** in Details the Name column takes the space the other columns
+  leave, so wide windows have no empty strip (Preferences → Explorer turns it off).
 - **Details view** with Explorer's columns: Name, Date modified, Type and Size by default,
   plus Date created, Date accessed, File extension, Filename, Folder path, Path,
   Attributes, Owner, Group, Permissions and Link target; for pictures Dimensions, Width,
@@ -214,9 +234,10 @@ your next login). Preferences → Explorer → **Use Caracal for Open/Save dialo
 "Browse…", "Open" and "Save as" dialogs of other apps Caracal's: Explorer's navigation pane
 (Quick access, your network drives and locations; a drive that isn't connected connects when
 you click it; right-click a folder to pin or unpin it, drag pins to reorder), address bar, type
-filters, search (instant on indexed drives), New folder, Hidden items (Ctrl+H) and the preview
-pane (Alt+P). Enter on a
-folder opens it; the Open/Select button (or Enter in the name box) picks. Each app reopens in the folder it last used. The dialog shares
+filters, search (instant on indexed drives), New folder, Hidden items (Ctrl+H), the preview
+pane (Alt+P) and quick look (Space). Files can be dragged out of the dialog (as a copy) into
+the app or anywhere else. Enter on a folder opens it; the Open/Select button (or Enter in the
+name box) picks. Each app reopens in the folder it last used. The dialog shares
 Explorer's view settings (layout, each folder's sort and grouping, columns, extensions, hidden
 items), so a change in either shows up in the other.
 
