@@ -120,7 +120,8 @@ Caracal (or clicking the tray icon) opens Explorer. Network drive management sta
 in the tray menu and under Network in Explorer.
 
 - **Layouts:** Windows 10 (ribbon, the default) or Windows 11 (command bar). Tabs are optional.
-- **Navigation pane:** Quick access (pin any folder), This PC (your folders, disks, USB
+- **Navigation pane:** Quick access (right-click any folder → Pin to Quick access, or drop a
+  folder on Quick access; drag pinned folders to reorder them), This PC (your folders, disks, USB
   drives, and network drives as "name (\\server)"), Network, Trash. Rename any of these
   in Preferences → Explorer.
 - **Details view** with Explorer's columns: Name, Date modified, Type and Size by default,
@@ -212,8 +213,9 @@ your next login). Preferences → Explorer → **Use Caracal for Open/Save dialo
 (and **Also for apps that draw their own dialog**) turn it off; that choice sticks. It makes the
 "Browse…", "Open" and "Save as" dialogs of other apps Caracal's: Explorer's navigation pane
 (Quick access, your network drives and locations; a drive that isn't connected connects when
-you click it), address bar, type filters, search (instant on indexed drives), New folder and
-Hidden items (Ctrl+H). Each app reopens in the folder it last used. The dialog shares
+you click it; right-click a folder to pin or unpin it, drag pins to reorder), address bar, type
+filters, search (instant on indexed drives), New folder and Hidden items (Ctrl+H). Enter on a
+folder opens it; the Open/Select button (or Enter in the name box) picks. Each app reopens in the folder it last used. The dialog shares
 Explorer's view settings (layout, each folder's sort and grouping, columns, extensions, hidden
 items), so a change in either shows up in the other.
 

@@ -1,6 +1,8 @@
 caracal (3.4) unstable; urgency=medium
 
-  * The navigation pane expands to the open folder on network drives again.
+  * The navigation pane expands to the open folder on network drives again;
+    drag to reorder Quick access; pin from the Open/Save dialog; Enter opens
+    folders in the dialog.
     See CHANGELOG.md.
 
  -- Spazcat Enterprises <support@spazcat.com>  Tue, 15 Dec 2026 12:00:00 +0000

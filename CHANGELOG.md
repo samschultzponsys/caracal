@@ -5,6 +5,9 @@ All notable user-facing changes to Caracal (called CataMount before 0.7).
 ## [3.4] - 2026-12-15
 
 - **The navigation pane follows you into network folders.** Opening a folder deep inside a network drive (in Explorer or the Open/Save dialog) left only the drive highlighted on the left, because the pane gave up while the drive's subfolders were still loading. It now waits for each level and expands all the way down to the open folder.
+- **Reorder Quick access by dragging.** Drag a pinned folder up or down in the navigation pane; a line shows where it will go. You can also drop a folder from the file list (or another app) onto **Quick access** to pin it.
+- **Pin folders from the Open/Save dialog.** Right-click a folder in the dialog's navigation pane or file list (or empty space, for the folder you're in) → **Pin to Quick access** / **Unpin from Quick access**. Pins are shared with Explorer.
+- **Enter opens folders in the Open/Save dialog**, like Explorer, instead of choosing the highlighted folder. To choose a folder, use the Open/Select button or type in the name box and press Enter.
 
 ## [3.3] - 2026-12-10
 

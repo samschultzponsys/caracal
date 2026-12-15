@@ -12,6 +12,23 @@ _pending_reveal; _expand_done calls reveal again when the loaded path is on the 
 select_location and a new reveal clear it. Placeholder rows (no LOC) no longer match
 names. Checked headless with a 0.2 s delayed listdirs: old code selects the drive, new
 selects "Demo". Shared by Explorer and the file chooser.
+Same release, Sam: pin any folder from right-click (a custom section if needed), drag to
+reorder, and Enter in the dialog should open a folder, not pick it.
+- Quick access already was the pin section (Explorer had Pin/Unpin in every folder menu), so
+  no new section. New caracal/explorer/pins.py (load/save/add/remove/moved, QSettings
+  explorer/pinned) used by ExplorerWindow and FileChooserDialog.
+- Reorder: NavPane starts its own QDrag on PINNED items (mousePress/Move; only when
+  on_pins_reordered is set) with mime application/x-caracal-pin and NO urls, so a pin drag
+  can never move files. Drop line drawn in paintEvent (_pin_line); target = upper/lower half
+  of a pinned row, or the Quick access header (→ first). Dropping folder URLs on the Quick
+  access header pins them (on_pin), answered as Link/Copy, never Move.
+- Dialog: nav context menu (Open, Pin/Unpin), file list/icons context menu (folder: Open,
+  Pin/Unpin; empty space: pin current folder, New folder). _set_pins saves + rebuilds +
+  re-reveals. eventFilter on view/icons/results: Enter with one folder selected → go().
+- Tested headless: drop reorder C onto A's top half → C, A, B; URL drop on Quick access pins;
+  Enter on folder in directory mode navigates. Not tested: a real mouse drag (QDrag.exec
+  blocks offscreen) and the menus' look.
+
 Not changed: the breadcrumb shows the mount folder name ("SpazcatDrive2"), not the drive's
 label — offered to Sam as a follow-up.
 

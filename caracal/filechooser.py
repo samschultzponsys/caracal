@@ -266,6 +266,9 @@ class FileChooserDialog(QDialog):
         self.split = QSplitter(Qt.Horizontal)
         self.nav = NavPane()
         self.nav.navigate.connect(self._nav_clicked)
+        self.nav.context.connect(self._nav_menu)
+        self.nav.on_pins_reordered = self._set_pins
+        self.nav.on_pin = lambda paths: self._set_pins(self.nav.pinned + paths)
         self.split.addWidget(self.nav)
 
         self.model = DirModel(self.settings, self)
@@ -306,6 +309,10 @@ class FileChooserDialog(QDialog):
             hdr.restoreState(state)
         hdr.sortIndicatorChanged.connect(self._sort_changed)
         self.view.doubleClicked.connect(self._activated)
+        self.view.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.view.customContextMenuRequested.connect(
+            lambda pos: self._view_menu(self.view, pos))
+        self.view.installEventFilter(self)
         self.view.selectionModel().selectionChanged.connect(self._selection_changed)
 
         from PySide6.QtWidgets import QListView
@@ -322,6 +329,10 @@ class FileChooserDialog(QDialog):
         self.icons.setSelectionMode(self.view.selectionMode())
         self.icons.setDragEnabled(False)
         self.icons.doubleClicked.connect(self._activated)
+        self.icons.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.icons.customContextMenuRequested.connect(
+            lambda pos: self._view_menu(self.icons, pos))
+        self.icons.installEventFilter(self)
 
         self.results = QTreeWidget()
         self.results.setObjectName("FileView")
@@ -331,6 +342,7 @@ class FileChooserDialog(QDialog):
         self.results.setSelectionMode(QAbstractItemView.ExtendedSelection if self.req.multiple
                                       else QAbstractItemView.SingleSelection)
         self.results.itemDoubleClicked.connect(self._result_activated)
+        self.results.installEventFilter(self)
         self.results.itemSelectionChanged.connect(self._selection_changed)
 
         self.content = QStackedWidget()
@@ -437,7 +449,6 @@ class FileChooserDialog(QDialog):
         self.setFont(t.font(self.font()))
 
     def _load_places(self):
-        from caracal.explorer import places
         from caracal.explorer.navpane import LABEL_DEFAULTS
         self.nav.style = str(self.settings.value("explorer/layout", "win10") or "win10")
         self.nav.labels = {k: str(self.settings.value("explorer/label_" + k, "") or "")
@@ -449,15 +460,8 @@ class FileChooserDialog(QDialog):
         except ValueError:
             self.nav.hidden = set()
         self.nav.hidden.add("trash")
-        raw = self.settings.value("explorer/pinned", "")
-        try:
-            import json
-            pins = json.loads(raw) if raw else None
-        except ValueError:
-            pins = None
-        if pins is None:
-            pins = [p for _n, p, _i in places.user_dirs()[:4]]
-        self.nav.pinned = [p for p in pins if isinstance(p, str)]
+        from caracal.explorer import pins
+        self.nav.pinned = pins.load(self.settings)
         try:
             from caracal.model import load_drives, refresh_states
             drives = load_drives()
@@ -783,6 +787,68 @@ class FileChooserDialog(QDialog):
         self.settings.setValue("explorer/show_ext", show)
         self.model.hide_ext = not show
         self.model._rebuild()
+
+    # -- Enter in the file list, right-click menus, pins ---------------------------------
+
+    def eventFilter(self, obj, e):
+        # Enter on a folder opens it, like Explorer and Windows' dialogs; it only picks the
+        # folder from the name box or the button. Enter on files still accepts.
+        from PySide6.QtCore import QEvent
+        if e.type() == QEvent.KeyPress and e.key() in (Qt.Key_Return, Qt.Key_Enter) and \
+                not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier) and \
+                obj in (self.view, self.icons, self.results):
+            paths = self._selected_paths()
+            if len(paths) == 1 and fsinfo.isdir(paths[0]):
+                self.go(paths[0])
+                (self.icons if self.view_mode_is_icons() else self.view).setFocus()
+                return True
+        return super().eventFilter(obj, e)
+
+    def view_mode_is_icons(self):
+        return self.content.currentWidget() is self.icons
+
+    def _set_pins(self, order):
+        from caracal.explorer import pins
+        self.nav.pinned = pins.save(self.settings, order)
+        self.nav.rebuild()
+        self._drop_add_item()
+        if self.folder and not self.nav.reveal(self.folder):
+            self.nav.select_location(self.folder)
+
+    def _pin_actions(self, m, path):
+        from caracal.explorer import theme
+        if path in self.nav.pinned:
+            m.addAction(theme.get().icon("pin"), "Unpin from Quick access",
+                        lambda: self._set_pins([p for p in self.nav.pinned if p != path]))
+        else:
+            m.addAction(theme.get().icon("pin"), "Pin to Quick access",
+                        lambda: self._set_pins(self.nav.pinned + [path]))
+
+    def _nav_menu(self, loc, pos):
+        if not loc.startswith("/"):
+            return
+        from PySide6.QtWidgets import QMenu
+        from caracal.explorer import theme
+        m = QMenu(self)
+        m.addAction(theme.get().icon("open"), "Open", lambda: self.go(loc))
+        self._pin_actions(m, loc)
+        m.exec(pos)
+
+    def _view_menu(self, view, pos):
+        from PySide6.QtWidgets import QMenu
+        from caracal.explorer import theme
+        idx = view.indexAt(pos)
+        path = self.model.filePath(idx) if idx.isValid() and not self.model.is_group(idx) else ""
+        m = QMenu(self)
+        if path and fsinfo.isdir(path):
+            m.addAction(theme.get().icon("open"), "Open", lambda: self.go(path))
+            self._pin_actions(m, path)
+        elif path:
+            return
+        elif self.folder:
+            self._pin_actions(m, self.folder)
+            m.addAction(theme.get().icon("new-folder"), "New folder", self.new_folder)
+        m.exec(view.viewport().mapToGlobal(pos))
 
     # -- selection -----------------------------------------------------------------------
 

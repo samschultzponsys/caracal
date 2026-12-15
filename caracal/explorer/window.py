@@ -230,6 +230,8 @@ class ExplorerWindow(QMainWindow):
         self.nav.navigate.connect(self.go)
         self.nav.context.connect(self._nav_menu)
         self.nav.on_drop = self.run_op
+        self.nav.on_pins_reordered = self._pins_reordered
+        self.nav.on_pin = self._pins_dropped
         self.split.addWidget(self.nav)
 
         self.model = DirModel(self.settings, self)
@@ -2411,25 +2413,27 @@ class ExplorerWindow(QMainWindow):
     # -- pins ----------------------------------------------------------------------------
 
     def _load_pins(self):
-        raw = self.settings.value("explorer/pinned", "")
-        try:
-            pins = json.loads(raw) if raw else None
-        except ValueError:
-            pins = None
-        if pins is None:
-            pins = [p for _n, p, _i in places.user_dirs()[:4]]
-        return [p for p in pins if isinstance(p, str)]
+        from caracal.explorer import pins
+        return pins.load(self.settings)
 
     def pin(self, path):
-        pins = self._load_pins()
-        if path not in pins:
-            pins.append(path)
-            self.settings.setValue("explorer/pinned", json.dumps(pins))
+        from caracal.explorer import pins
+        pins.add(self.settings, [path])
         self._drives_changed()
 
     def unpin(self, path):
-        pins = [p for p in self._load_pins() if p != path]
-        self.settings.setValue("explorer/pinned", json.dumps(pins))
+        from caracal.explorer import pins
+        pins.remove(self.settings, path)
+        self._drives_changed()
+
+    def _pins_reordered(self, order):
+        from caracal.explorer import pins
+        self.nav.pinned = pins.save(self.settings, order)
+        self._rebuild_nav()             # right away; other windows catch up on their refresh
+
+    def _pins_dropped(self, paths):
+        from caracal.explorer import pins
+        pins.add(self.settings, paths)
         self._drives_changed()
 
     # ======================================================================

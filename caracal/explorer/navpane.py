@@ -4,9 +4,9 @@
 
 import os
 
-from PySide6.QtCore import QPersistentModelIndex, QSize, Qt, Signal
-from PySide6.QtGui import QStandardItem, QStandardItemModel
-from PySide6.QtWidgets import QAbstractItemView, QStyledItemDelegate, QTreeView
+from PySide6.QtCore import QMimeData, QPersistentModelIndex, QSize, Qt, Signal
+from PySide6.QtGui import QDrag, QPainter, QPen, QStandardItem, QStandardItemModel
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QStyledItemDelegate, QTreeView
 
 from caracal import fsinfo
 from caracal.background import run_async
@@ -16,6 +16,7 @@ LOC = Qt.UserRole
 LAZY = Qt.UserRole + 1          # folder path whose subfolders load on expand
 PINNED = Qt.UserRole + 2        # draw a pin at the right edge (Quick access)
 SPACER = Qt.UserRole + 3        # blank gap between sections
+PIN_MIME = "application/x-caracal-pin"   # a pinned folder dragged to a new place
 LOADING = Qt.UserRole + 4       # placeholder row while subfolders load
 STATUS = Qt.UserRole + 5        # network drive dot: "up", "busy", "down"
 
@@ -115,6 +116,10 @@ class NavPane(QTreeView):
         self.drives = []        # Caracal system drives (model.Drive)
         self.locations = []     # user_mounts.Location
         self.on_drop = None
+        self.on_pins_reordered = None   # callback(new ordered list of pinned paths)
+        self.on_pin = None              # callback(list of folders dropped on Quick access)
+        self._press = None              # (pos, path) of a press on a pinned item
+        self._pin_line = None           # y of the drop line while reordering pins
         self._expanded_keys = set()
         self.hidden = set()     # locations the user hid from the pane
         self.setUniformRowHeights(False)
@@ -483,23 +488,129 @@ class NavPane(QTreeView):
         if idx is not None:
             self.setCurrentIndex(idx)
 
+    # -- dragging pinned folders to reorder them; dropping folders to pin them ---------
+
+    def mousePressEvent(self, e):
+        idx = self.indexAt(e.position().toPoint())
+        self._press = None
+        if e.button() == Qt.LeftButton and idx.isValid() and idx.data(PINNED) and \
+                self.on_pins_reordered:
+            self._press = (e.position().toPoint(), idx.data(LOC))
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if self._press and e.buttons() & Qt.LeftButton and \
+                (e.position().toPoint() - self._press[0]).manhattanLength() >= \
+                QApplication.startDragDistance():
+            path = self._press[1]
+            self._press = None
+            mime = QMimeData()
+            mime.setData(PIN_MIME, path.encode("utf-8"))   # no URLs: can't move files
+            drag = QDrag(self)
+            drag.setMimeData(mime)
+            idx = self.currentIndex()
+            icon = idx.data(Qt.DecorationRole) if idx.isValid() else None
+            if icon is not None:
+                drag.setPixmap(icon.pixmap(16, 16))
+            drag.exec(Qt.MoveAction)
+            self._set_pin_line(None)
+            return
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        self._press = None
+        super().mouseReleaseEvent(e)
+
+    def _pin_target(self, pos):
+        """Where a dragged pin would land: (target path or None for first, after, line y),
+        or None when pos isn't on Quick access or a pinned folder."""
+        idx = self.indexAt(pos)
+        if not idx.isValid():
+            return None
+        rect = self.visualRect(idx)
+        if idx.data(PINNED):
+            after = pos.y() >= rect.center().y()
+            return idx.data(LOC), after, rect.bottom() + 1 if after else rect.top()
+        if idx.data(LOC) == "caracal:home":
+            return None, False, rect.bottom() + 1
+        return None
+
+    def _set_pin_line(self, y):
+        if y != self._pin_line:
+            self._pin_line = y
+            self.viewport().update()
+
+    @staticmethod
+    def _pin_action(e):
+        """Pinning leaves the files alone: never answer Move, or the source might delete."""
+        return Qt.LinkAction if e.possibleActions() & Qt.LinkAction else Qt.CopyAction
+
+    def _dropped_dirs(self, mime):
+        paths = [u.toLocalFile() for u in mime.urls() if u.isLocalFile()]
+        return [p.rstrip("/") or "/" for p in paths if fsinfo.isdir(p)]
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if self._pin_line is not None:
+            p = QPainter(self.viewport())
+            p.setPen(QPen(self.palette().highlight().color(), 2))
+            p.drawLine(4, self._pin_line, self.viewport().width() - 4, self._pin_line)
+            p.end()
+
+    def dragLeaveEvent(self, e):
+        self._set_pin_line(None)
+        super().dragLeaveEvent(e)
+
     # -- drops onto folders in the pane -------------------------------------------------
 
     def dragEnterEvent(self, e):
-        if e.mimeData().hasUrls():
+        if e.mimeData().hasUrls() or e.mimeData().hasFormat(PIN_MIME):
             e.acceptProposedAction()
 
     def dragMoveEvent(self, e):
-        idx = self.indexAt(e.position().toPoint())
+        pos = e.position().toPoint()
+        idx = self.indexAt(pos)
         loc = idx.data(LOC) if idx.isValid() else None
-        if loc and loc.startswith("/"):
+        if e.mimeData().hasFormat(PIN_MIME):
+            t = self._pin_target(pos)
+            self._set_pin_line(t[2] if t else None)
+            if t:
+                e.setDropAction(Qt.MoveAction)
+                e.accept()
+            else:
+                e.ignore()
+            return
+        self._set_pin_line(None)
+        if loc == "caracal:home" and self.on_pin:
+            # Explorer: drop a folder on Quick access to pin it
+            e.setDropAction(self._pin_action(e))
+            e.accept()
+        elif loc and loc.startswith("/"):
             e.acceptProposedAction()
         else:
             e.ignore()
 
     def dropEvent(self, e):
-        idx = self.indexAt(e.position().toPoint())
+        pos = e.position().toPoint()
+        self._set_pin_line(None)
+        if e.mimeData().hasFormat(PIN_MIME):
+            t = self._pin_target(pos)
+            path = bytes(e.mimeData().data(PIN_MIME)).decode("utf-8")
+            if t and self.on_pins_reordered and (t[0] != path):
+                from caracal.explorer import pins
+                self.on_pins_reordered(pins.moved(self.pinned, path, t[0], t[1]))
+            e.setDropAction(Qt.MoveAction)
+            e.accept()
+            return
+        idx = self.indexAt(pos)
         loc = idx.data(LOC) if idx.isValid() else None
+        if loc == "caracal:home" and self.on_pin:
+            dirs = self._dropped_dirs(e.mimeData())
+            if dirs:
+                self.on_pin(dirs)
+            e.setDropAction(self._pin_action(e))
+            e.accept()
+            return
         if not (loc and loc.startswith("/") and self.on_drop):
             return
         sources = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
