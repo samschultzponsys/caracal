@@ -11,6 +11,7 @@ setting filechooser/preview (default on, own setting, not Explorer's explorer/pr
 filechooser/split saved with 2 sizes gets 280 appended. _selection_changed → _update_preview
 (show_paths, first 50). Not wired: hover-to-play over the preview image (Explorer only).
 Checked offscreen: PNG selected → picture + details; toggle hides/shows.
+Released v3.5 (RPM, DEB, SHA256SUMS on the release).
 
 ## 2026-12-15 — v3.4: nav pane expands to the open folder on shares
 
