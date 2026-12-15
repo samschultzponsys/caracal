@@ -760,7 +760,8 @@ class DirModel(QAbstractItemModel):
         return md
 
     def supportedDragActions(self):
-        return Qt.CopyAction | Qt.MoveAction | Qt.LinkAction
+        # the Open/Save dialog lets files be dragged out, but never moved away
+        return getattr(self, "drag_actions", None) or (Qt.CopyAction | Qt.MoveAction | Qt.LinkAction)
 
     def supportedDropActions(self):
         return Qt.CopyAction | Qt.MoveAction | Qt.LinkAction

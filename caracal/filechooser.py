@@ -305,7 +305,12 @@ class FileChooserDialog(QDialog):
         self.view.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.view.setSelectionMode(QAbstractItemView.ExtendedSelection if self.req.multiple
                                    else QAbstractItemView.SingleSelection)
-        self.view.setDragEnabled(False)
+        # Files can be dragged out of the dialog (into the app, the desktop, Explorer) as a
+        # copy or link, like Windows' dialogs; nothing can be dropped in.
+        self.model.drag_actions = Qt.CopyAction | Qt.LinkAction
+        self.view.setDragEnabled(True)
+        self.view.setDragDropMode(QAbstractItemView.DragOnly)
+        self.view.setDefaultDropAction(Qt.CopyAction)
         self.view.setAcceptDrops(False)
         hdr = self.view.header()
         hdr.setSectionResizeMode(QHeaderView.Interactive)
@@ -329,7 +334,20 @@ class FileChooserDialog(QDialog):
         self.view.selectionModel().selectionChanged.connect(self._selection_changed)
 
         from PySide6.QtWidgets import QListView
-        self.icons = QListView()
+
+        class _DragOutList(QListView):
+            """setViewMode turns dragging off and icon mode's own drag moves the icons
+            around; this keeps a plain drag-out of the files."""
+            def setViewMode(self, mode):
+                super().setViewMode(mode)
+                self.setDragEnabled(True)
+                self.setDragDropMode(QAbstractItemView.DragOnly)
+                self.setAcceptDrops(False)
+
+            def startDrag(self, actions):
+                QAbstractItemView.startDrag(self, actions)
+
+        self.icons = _DragOutList()
         self.icons.setObjectName("FileView")
         self.icons.setModel(self.model)
         self.icons.setSelectionModel(self.view.selectionModel())
@@ -340,7 +358,8 @@ class FileChooserDialog(QDialog):
         self.icons.setSpacing(6)
         self.icons.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.icons.setSelectionMode(self.view.selectionMode())
-        self.icons.setDragEnabled(False)
+        self.icons.setDragEnabled(True)
+        self.icons.setDragDropMode(QAbstractItemView.DragOnly)
         self.icons.doubleClicked.connect(self._activated)
         self.icons.setContextMenuPolicy(Qt.CustomContextMenu)
         self.icons.customContextMenuRequested.connect(

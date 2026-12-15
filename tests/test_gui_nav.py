@@ -225,6 +225,18 @@ class FileChooserTest(unittest.TestCase):
         self.assertGreater(h.sectionSize(NAME), 300)
         d.reject()
 
+    def test_drag_out_copy_only(self):
+        d = self._dialog()
+        for mode in ("large", "list", "details"):
+            d.set_view(mode, save=False)
+            self.assertTrue(d.icons.dragEnabled())
+        self.assertTrue(d.view.dragEnabled())
+        self.assertFalse(d.model.supportedDragActions() & Qt.MoveAction)
+        i = d.model.index_for_path(os.path.join(self.dir, "a.png"))
+        urls = d.model.mimeData([i]).urls()
+        self.assertEqual([u.toLocalFile() for u in urls], [os.path.join(self.dir, "a.png")])
+        d.reject()
+
     def test_pin_from_dialog(self):
         d = self._dialog()
         target = os.path.join(self.dir, "Folder")
