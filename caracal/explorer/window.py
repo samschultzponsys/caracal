@@ -2889,6 +2889,7 @@ class ExplorerWindow(QMainWindow):
             m.addAction(t.icon("search"), "Search in this folder (instant)",
                         lambda: self.ctl.open_search("", one))
             self._index_menu(m, one)
+            self._space_tools_menu(m, one)
         if self.model.tags_on() and not self.in_trash():
             self._tags_menu(m.addMenu("Tags"), paths)
         if one:
@@ -3137,7 +3138,31 @@ class ExplorerWindow(QMainWindow):
         m.addAction(t.icon("terminal"), "Open in terminal", lambda: self.open_terminal(loc))
         m.addAction(t.icon("pin"), "Pin to Quick access", lambda: self.pin(loc))
         self._index_menu(m, loc)
+        if not self.in_trash():
+            self._space_tools_menu(m, loc)
         m.addAction(t.icon("properties"), "Properties", self.properties)
+
+    def _space_tools_menu(self, m, path):
+        if not path or path.startswith("caracal:") or not fsinfo.isdir(path):
+            return
+        t = theme.get()
+        if features.on("features/duplicate_finder"):
+            m.addAction(t.icon("copy"), "Find duplicate files…", lambda: self.find_duplicates(path))
+        if features.on("features/space_map"):
+            m.addAction(t.icon("view"), "Space map…", lambda: self.space_map(path))
+
+    def find_duplicates(self, path=None):
+        from caracal.explorer.spacetools import DuplicatesDialog
+        roots = [path or self.current_location()]
+        other = self.other_side()
+        if other is not None and other.current_location() not in roots \
+                and not other.current_location().startswith("caracal:"):
+            roots.append(other.current_location())
+        DuplicatesDialog(self, roots).show()
+
+    def space_map(self, path=None):
+        from caracal.explorer.spacetools import SpaceMapDialog
+        SpaceMapDialog(self, path or self.current_location()).show()
 
     # ======================================================================
     # search

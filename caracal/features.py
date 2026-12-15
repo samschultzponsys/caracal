@@ -18,7 +18,7 @@ class Feature:
 
 
 SECTIONS = ("Navigation pane", "Address bar and search", "Files and folders", "Views and previews",
-            "Copying and moving", "Split view", "Tags", "Windows and sessions", "Mouse and keyboard",
+            "Copying and moving", "Tools", "Split view", "Tags", "Windows and sessions", "Mouse and keyboard",
             "Open/Save dialog", "Network drives")
 
 FEATURES = (
@@ -77,6 +77,11 @@ FEATURES = (
             "Reads each copy back and compares a checksum with the original; a copy that doesn't "
             "match is removed and reported. Safer on flaky networks, but copies take longer.",
             default=False),
+    # tools
+    Feature("features/duplicate_finder", "Tools", "Find duplicate files",
+            "Right-click a folder → Find duplicate files…; works across several shares."),
+    Feature("features/space_map", "Tools", "Space map",
+            "Right-click a folder → Space map…: a coloured map of what takes up room."),
     # split view
     Feature("features/split_view", "Split view", "Split view (Ctrl+Shift+S)"),
     Feature("explorer/split_tabs", "Split view", "Tabs on the right-hand side"),
