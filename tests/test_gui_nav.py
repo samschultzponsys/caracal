@@ -1,0 +1,238 @@
+# Copyright 2026 Spazcat Enterprises
+# SPDX-License-Identifier: Apache-2.0
+"""Headless checks of the navigation pane, address bar and Open/Save dialog behaviour
+(3.4–3.6): following into slow shares, pins, Enter on folders, preview, Name width."""
+import importlib.util
+import os
+import tempfile
+import time
+import unittest
+
+if importlib.util.find_spec("PySide6") is None:  # CI runner without Qt
+    raise unittest.SkipTest("PySide6 not installed")
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import (QEvent, QEventLoop, QItemSelectionModel, QMimeData, QPointF,
+                            QSettings, Qt, QTimer, QUrl)
+from PySide6.QtGui import QColor, QDropEvent, QImage, QKeyEvent
+from PySide6.QtWidgets import QApplication
+
+app = QApplication.instance() or QApplication([])
+
+from caracal import fsinfo  # noqa: E402
+from caracal.explorer import navpane, pins, places, widgets  # noqa: E402
+
+_TMP = tempfile.TemporaryDirectory()
+_saved = {}
+
+
+def setUpModule():
+    QSettings.setPath(QSettings.NativeFormat, QSettings.UserScope, os.path.join(_TMP.name, "cfg"))
+    for k in ("HOME",):
+        _saved[k] = os.environ.get(k)
+    os.environ["HOME"] = os.path.join(_TMP.name, "home")
+    os.makedirs(os.environ["HOME"], exist_ok=True)
+    _saved["volumes"] = (places.mounted_volumes, places.unmounted_devices)
+
+
+def tearDownModule():
+    for k, v in _saved.items():
+        if k == "volumes":
+            places.mounted_volumes, places.unmounted_devices = v
+        elif v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+
+
+def spin(ms):
+    loop = QEventLoop()
+    QTimer.singleShot(ms, loop.quit)
+    loop.exec()
+
+
+def wait(cond, ms=4000):
+    end = time.time() + ms / 1000
+    while time.time() < end:
+        if cond():
+            return True
+        spin(30)
+    return cond()
+
+
+class _Vol:
+    def __init__(self, label, path):
+        self.label, self.path, self.removable = label, path, False
+
+
+def _fake_drive(path, label="Spazcat Drive (cloud)"):
+    places.mounted_volumes = lambda: [_Vol(label, path)]
+    places.unmounted_devices = lambda: []
+
+
+def _find(nav, loc, pinned=None):
+    m = nav.model_
+
+    def walk(parent):
+        for r in range(m.rowCount(parent)):
+            i = m.index(r, 0, parent)
+            if i.data(navpane.LOC) == loc and (pinned is None or bool(i.data(navpane.PINNED)) == pinned):
+                return i
+            f = walk(i)
+            if f is not None:
+                return f
+        return None
+    return walk(m.index(-1, -1))
+
+
+class NavPaneTest(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp(dir=_TMP.name)
+        self.deep = os.path.join(self.root, "@Home", "Work Share", "Sites", "Demo")
+        os.makedirs(self.deep)
+        os.makedirs(os.path.join(self.root, "@Shares", "x"))
+        _fake_drive(self.root)
+
+    def test_reveal_waits_for_slow_share(self):
+        orig = fsinfo.listdirs
+
+        def slow(p, **kw):
+            time.sleep(0.15)
+            return orig(p, **kw)
+        fsinfo.listdirs = slow
+        try:
+            n = navpane.NavPane()
+            n.rebuild()
+            self.assertTrue(n.reveal(self.deep))
+            self.assertTrue(wait(lambda: n.currentIndex().data(navpane.LOC) == self.deep))
+        finally:
+            fsinfo.listdirs = orig
+
+    def test_collapse_branches_left(self):
+        n = navpane.NavPane()
+        n.rebuild()
+        n.reveal(os.path.join(self.root, "@Shares", "x"))
+        self.assertTrue(wait(lambda: n.currentIndex().data(navpane.LOC) ==
+                             os.path.join(self.root, "@Shares", "x")))
+        n.reveal(self.deep)
+        self.assertTrue(wait(lambda: n.currentIndex().data(navpane.LOC) == self.deep))
+        self.assertFalse(n.isExpanded(_find(n, os.path.join(self.root, "@Shares"))))
+
+    def test_address_bar_uses_drive_name(self):
+        n = navpane.NavPane()
+        n.rebuild()
+        a = widgets.AddressBar()
+        a.nav = n
+        labels = [s[0] for s in a._segments(self.deep)]
+        self.assertEqual(labels[:3], ["This PC", "Spazcat Drive (cloud)", "@Home"])
+        a.pc_crumb = False
+        self.assertEqual(a._segments(self.deep)[0][0], "Spazcat Drive (cloud)")
+
+    def test_pins_moved(self):
+        self.assertEqual(pins.moved(["a", "b", "c"], "c", "a", False), ["c", "a", "b"])
+        self.assertEqual(pins.moved(["a", "b", "c"], "a", "c", True), ["b", "c", "a"])
+        self.assertEqual(pins.moved(["a", "b", "c"], "b", None, False), ["b", "a", "c"])
+
+    def test_pin_drag_reorder_and_drop_to_pin(self):
+        a, b = (os.path.join(self.root, x) for x in ("@Home", "@Shares"))
+        n = navpane.NavPane()
+        n.pinned = [a, b]
+        got = []
+        n.on_pins_reordered = got.append
+        n.on_pin = got.append
+        n.rebuild()
+        n.show()
+        r = n.visualRect(_find(n, a, pinned=True))
+        mime = QMimeData()
+        mime.setData(navpane.PIN_MIME, b.encode())
+        n.dropEvent(QDropEvent(QPointF(r.center().x(), r.top() + 2), Qt.MoveAction, mime,
+                               Qt.LeftButton, Qt.NoModifier))
+        self.assertEqual(got[-1], [b, a])
+        hr = n.visualRect(_find(n, "caracal:home"))
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(self.deep)])
+        ev = QDropEvent(QPointF(hr.center()), Qt.CopyAction | Qt.LinkAction, mime,
+                        Qt.LeftButton, Qt.NoModifier)
+        n.dropEvent(ev)
+        self.assertEqual(got[-1], [self.deep])
+        self.assertNotEqual(ev.dropAction(), Qt.MoveAction)
+
+    def test_pins_expand(self):
+        a = os.path.join(self.root, "@Home")
+        n = navpane.NavPane()
+        n.pinned = [a]
+        n.rebuild()
+        idx = _find(n, a, pinned=True)
+        n.expand(idx)
+        self.assertTrue(wait(lambda: n.model_.rowCount(idx) == 1 and
+                             n.model_.index(0, 0, idx).data() == "Work Share"))
+
+
+class FileChooserTest(unittest.TestCase):
+    def setUp(self):
+        from caracal import filechooser as fc
+        self.fc = fc
+        self.dir = tempfile.mkdtemp(dir=_TMP.name)
+        os.makedirs(os.path.join(self.dir, "Folder"))
+        img = QImage(32, 32, QImage.Format_RGB32)
+        img.fill(QColor("red"))
+        img.save(os.path.join(self.dir, "a.png"))
+        _fake_drive(self.dir)
+
+    def _dialog(self, **opts):
+        d = self.fc.FileChooserDialog(self.fc.Request(self.fc.OPEN, options=opts))
+        d.resize(1400, 600)
+        d.show()
+        d.go(self.dir)
+        self.assertTrue(wait(lambda: d.model.rowCount() >= (1 if opts.get("directory") else 2)))
+        return d
+
+    def _select(self, d, name):
+        for r in range(d.model.rowCount()):
+            i = d.model.index(r, 0)
+            if d.model.filePath(i) == os.path.join(self.dir, name):
+                d.view.selectionModel().select(
+                    i, QItemSelectionModel.ClearAndSelect | QItemSelectionModel.Rows)
+                return
+        self.fail(name)
+
+    def test_enter_opens_folder(self):
+        d = self._dialog(directory=True)
+        self._select(d, "Folder")
+        d.eventFilter(d.view, QKeyEvent(QEvent.KeyPress, Qt.Key_Return, Qt.NoModifier))
+        self.assertEqual(d.folder, os.path.join(self.dir, "Folder"))
+        self.assertTrue(d.isVisible())
+        d.reject()
+
+    def test_preview_pane(self):
+        d = self._dialog()
+        self._select(d, "a.png")
+        self.assertTrue(wait(lambda: d.preview.title.text() == "a.png" and
+                             not d.preview.image.pixmap().isNull()))
+        d.preview_btn.toggle()
+        self.assertFalse(d.preview.isVisible())
+        d.preview_btn.toggle()
+        d.reject()
+
+    def test_name_column_fills(self):
+        from caracal.explorer.columns import NAME
+        d = self._dialog()
+        spin(100)
+        h = d.view.header()
+        total = sum(h.sectionSize(i) for i in range(h.count()) if not h.isSectionHidden(i))
+        self.assertEqual(total, d.view.viewport().width())
+        self.assertGreater(h.sectionSize(NAME), 300)
+        d.reject()
+
+    def test_pin_from_dialog(self):
+        d = self._dialog()
+        target = os.path.join(self.dir, "Folder")
+        d._set_pins(d.nav.pinned + [target])
+        self.assertIn(target, pins.load(d.settings))
+        self.assertIsNotNone(_find(d.nav, target, pinned=True))
+        d.reject()
+
+
+if __name__ == "__main__":
+    unittest.main()
