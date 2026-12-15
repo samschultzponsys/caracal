@@ -191,6 +191,19 @@ def validate_spec(raw):
             raise HelperError("The option '%s' cannot be set as an extra option." % key)
     spec["extra_options"] = extra
 
+    # Wake-on-LAN and network-aware connecting are done by the app; stored with the drive
+    mac = _str(raw, "wol_mac").strip().lower()
+    if mac and not re.match(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$", mac):
+        raise HelperError("Invalid network card address for Wake-on-LAN.")
+    if mac:
+        spec["wol_mac"] = mac
+    nets = raw.get("networks") or []
+    if not isinstance(nets, list) or len(nets) > 20 or not all(
+            isinstance(n, str) and 0 < len(n) <= 64 and CRED_FIELD_RE.match(n) for n in nets):
+        raise HelperError("Invalid network names.")
+    if nets:
+        spec["networks"] = nets
+
     if kind == "smb":
         smb = raw.get("smb") or {}
         if not isinstance(smb, dict):

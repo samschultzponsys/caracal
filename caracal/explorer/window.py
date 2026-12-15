@@ -1825,6 +1825,8 @@ class ExplorerWindow(QMainWindow):
                 m.addAction(theme.get().icon("drive-network"),
                             "Faster connection available: switch to NFS (%s)…" % fast,
                             lambda: self.ctl.switch_to_faster(d, fast))
+            if d.spec.get("wol_mac") and features.on("features/wake_on_lan"):
+                m.addAction("Wake the server", lambda: self.ctl.wake_server(d))
             m.addSeparator()
             if features.on("features/drive_health"):
                 m.addAction("Drive health…", lambda: self.ctl.show_health(d, self))
@@ -1886,6 +1888,16 @@ class ExplorerWindow(QMainWindow):
         QTimer.singleShot(800, check)
 
     def _connect_user(self, l_, then_open=False):
+        from caracal import netaware
+        mac = l_.spec.get("wol_mac") if features.on("features/wake_on_lan") else ""
+
+        def connect():
+            if mac:
+                host, port = netaware.server_of(l_.spec)
+                if host:
+                    netaware.wake_and_wait(mac, host, port)
+            return user_mounts.connect(l_)
+
         def done(_r, err):
             self._drives_changed()
             if err:
@@ -1894,8 +1906,8 @@ class ExplorerWindow(QMainWindow):
                                     % (l_.name, detail or err))
             elif then_open:
                 self._wait_mounted(l_.mount_point, 30)
-        self.status.setText("Connecting %s…" % l_.name)
-        run_async(self, lambda: user_mounts.connect(l_), done)
+        self.status.setText(("Waking and connecting %s…" if mac else "Connecting %s…") % l_.name)
+        run_async(self, connect, done)
 
     def _wait_mounted(self, mp, tries):
         if fsinfo.is_mounted(mp):

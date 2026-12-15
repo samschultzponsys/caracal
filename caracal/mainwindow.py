@@ -167,6 +167,12 @@ class MainWindow(QMainWindow):
         self._metered_timer.timeout.connect(self._check_metered)
         self._metered_timer.start(60000)
         QTimer.singleShot(8000, self, self._check_metered)
+        QTimer.singleShot(2500, self, self.show_whats_new)
+        self._away = set()              # locations disconnected because we left their network
+        self._net_timer = QTimer(self)
+        self._net_timer.timeout.connect(self._check_networks)
+        self._net_timer.start(30000)
+        QTimer.singleShot(5000, self, self._check_networks)
         self.backups_running = set()
         self._backup_timer = QTimer(self)
         self._backup_timer.timeout.connect(self._check_backups)
@@ -372,6 +378,60 @@ class MainWindow(QMainWindow):
     def resume_uploads(self):
         self._metered_ok = True
         self._set_uploads_paused(False)
+
+    # -- network-aware locations ---------------------------------------------------------
+
+    def _check_networks(self):
+        from caracal import features, netaware, user_mounts
+        locs = [l for l in self.locations if l.spec.get("networks")]
+        if not locs or not features.on("features/network_aware") or \
+                getattr(self, "_net_busy", False):
+            return
+        self._net_busy = True
+        away = set(self._away)
+
+        def work():
+            active = netaware.active_networks()
+            changes = []
+            for l_ in locs:
+                ok = netaware.allowed(l_.spec, active)
+                if ok and l_.id in away and l_.state != "connected":
+                    user_mounts.connect(l_)
+                    changes.append((l_, "back"))
+                elif not ok and l_.state in ("connected", "connecting"):
+                    user_mounts.disconnect(l_)
+                    changes.append((l_, "away"))
+            return changes
+
+        def done(changes, err):
+            self._net_busy = False
+            for l_, what in changes or []:
+                if what == "away":
+                    self._away.add(l_.id)
+                    self.notify("Disconnected %s: this isn't one of its networks." % l_.name)
+                else:
+                    self._away.discard(l_.id)
+                    self.notify("Reconnected %s." % l_.name)
+            if changes:
+                self.refresh()
+        run_async(self, work, done, busy=False)
+
+    # -- what's new ----------------------------------------------------------------------
+
+    def show_whats_new(self, force=False):
+        from caracal import crashlog, whatsnew
+        from caracal.whatsnew_ui import WhatsNewDialog
+        show, seen = whatsnew.should_show(self.settings)
+        if not force and (not show or crashlog.SAFE):
+            return
+        whatsnew.mark_seen(self.settings)
+        if force and (not seen or whatsnew._vt(seen) >= whatsnew._vt(__version__)):
+            seen = whatsnew.previous()
+        dlg = WhatsNewDialog(self, seen, self.dialog_parent())
+        dlg.setAttribute(Qt.WA_DeleteOnClose)
+        self._whats_new = dlg
+        dlg.show()
+        dlg.raise_()
 
     # -- scheduled backups -------------------------------------------------------------
 
@@ -946,7 +1006,10 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(self.act_refresh)
         m = mb.addMenu("&Help")
+        self.act_whats_new = m.addAction("What's new in Caracal %s" % __version__,
+                                         lambda: self.show_whats_new(force=True))
         m.addAction(self.act_changelog)
+        self.act_support = m.addAction("Copy support info", self.copy_support_info)
         m.addAction(self.act_check_updates)
         self.act_go_back = m.addAction("Go back to the previous version…", self.go_back)
         self.act_restart_normal = m.addAction("Restart normally (leave safe mode)", self.restart)
@@ -1545,11 +1608,45 @@ class MainWindow(QMainWindow):
         if d:
             self._run_on(d, command)
 
-    def _run_on(self, d, command):
+    def _run_on(self, d, command, woken=False):
         if self.helper.busy:
             return
+        from caracal import features, netaware
+        if command == "connect" and not woken:
+            nets = d.spec.get("networks") or []
+            if nets and features.on("features/network_aware"):
+                active = netaware.active_networks()
+                if not netaware.allowed(d.spec, active) and QMessageBox.question(
+                        self.dialog_parent(), APP_NAME,
+                        "%s is set to connect only on %s. Connect anyway?"
+                        % (d.name, ", ".join(nets))) != QMessageBox.Yes:
+                    return
+            if d.spec.get("wol_mac") and features.on("features/wake_on_lan"):
+                self.wake_server(d, then=lambda: self._run_on(d, command, woken=True))
+                return
         verb = "Connecting" if command == "connect" else "Disconnecting"
         self._run(command, {"id": d.id}, "%s %s" % (verb, d.name), d.id)
+
+    def wake_server(self, d, then=None):
+        """Wake a drive's server (Wake-on-LAN) and wait for it, then call then()."""
+        from caracal import netaware
+        host, port = netaware.server_of(d.spec)
+        mac = d.spec.get("wol_mac")
+        if not mac or not host:
+            return then() if then else None
+        self.statusBar().showMessage("Waking %s…" % d.name)
+        for w in list(self.explorers):
+            w.status.setText("Waking %s's server…" % d.name)
+
+        def done(up, _err):
+            self.statusBar().showMessage("%s is awake." % d.name if up else
+                                         "%s didn't wake up." % d.name, 5000)
+            if not up:
+                self.notify("%s's server didn't answer after waking it. Check that "
+                            "Wake-on-LAN is on in its settings." % d.name, warning=True)
+            if then:
+                then()
+        run_async(self, lambda: netaware.wake_and_wait(mac, host, port), done)
 
     def open_folder(self):
         d = self.selected()
@@ -1829,8 +1926,18 @@ class MainWindow(QMainWindow):
         self.notify("Caracal started in safe mode: optional features are off for this run. "
                     "Help → Restart normally turns them back on.", warning=True, timeout=12000)
 
+    def copy_support_info(self):
+        from PySide6.QtGui import QGuiApplication
+        from caracal import support
+        text = support.collect(self.drives, self.locations, self.settings)
+        QGuiApplication.clipboard().setText(text)
+        self.notify("Support info copied. Paste it into your bug report; it has no passwords, "
+                    "server names or addresses.")
+
     def _help_menu_shown(self):
         from caracal import features, rollback
+        self.act_support.setVisible(features.on("features/support_info"))
+        self.act_whats_new.setVisible(features.on("features/whats_new"))
         k = rollback.kept()
         self.act_go_back.setVisible(features.on("features/rollback"))
         self.act_go_back.setEnabled(bool(k) and k.get("version") != __version__)

@@ -70,6 +70,14 @@ class ValidationTests(unittest.TestCase):
         with self.assertRaises(helper.HelperError):
             helper.validate_spec(smb_spec(**over))
 
+    def test_wake_and_networks(self):
+        spec = helper.validate_spec(smb_spec(wol_mac="00:11:32:ab:cd:ef", networks=["Home"]))
+        self.assertEqual((spec["wol_mac"], spec["networks"]), ("00:11:32:ab:cd:ef", ["Home"]))
+        self.assertNotIn("wol_mac", helper.validate_spec(smb_spec()))
+        self.bad(wol_mac="zz")
+        self.bad(networks="Home")
+        self.bad(networks=["bad\nname"])
+
     def test_rejects(self):
         self.bad(id="not-a-uuid")
         self.bad(name="")

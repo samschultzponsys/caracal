@@ -137,6 +137,12 @@ FEATURES = (
             "Drops, reconnects and how fast each drive answers (right-click → Drive health…)."),
     Feature("features/duplicate_check", "Network drives", "Tell me when a drive is mounted twice",
             "E.g. an old rclone service and Caracal both mounting the same cloud drive."),
+    Feature("features/wake_on_lan", "Network drives", "Wake-on-LAN before connecting",
+            "For drives with “Wake this server” filled in: Caracal wakes the NAS and waits for "
+            "it before connecting."),
+    Feature("features/network_aware", "Network drives", "Connect drives only on their networks",
+            "Drives with “Connect only on these networks” set connect and disconnect as you "
+            "move between networks (your own drives), or ask first (system drives)."),
     # cloud drives (rclone files-on-demand locations; server features need Nextcloud/FileRun)
     Feature("features/sync_status", "Cloud drives", "Sync status on files",
             "A small mark on each file: on the server only, on this device, or waiting to upload."),
@@ -159,6 +165,11 @@ FEATURES = (
             "On a phone hotspot or mobile data, cloud drives hold back uploads (downloads keep "
             "working). A notice offers Resume anyway."),
     # safety and updates (stay on in safe mode)
+    Feature("features/whats_new", "Safety and updates", "Show What's new after an update",
+            "Lists new features, which are on or off, and what needs setting up. Also in Help."),
+    Feature("features/support_info", "Safety and updates", "Help → Copy support info",
+            "Copies versions, desktop, drives (no passwords or addresses) and recent errors, "
+            "ready to paste into a bug report."),
     Feature("features/crash_reports", "Safety and updates", "Show a report window when something goes wrong",
             "Errors are always saved to ~/.local/state/caracal/crashes; this also shows them, at most "
             "once per run, with Copy and Report buttons."),
@@ -181,7 +192,8 @@ def _store():
     return _settings
 
 
-SAFETY = ("features/crash_reports", "features/safe_start", "features/rollback")
+SAFETY = ("features/crash_reports", "features/safe_start", "features/rollback",
+          "features/support_info")
 
 
 def on(key, settings=None):
@@ -191,14 +203,14 @@ def on(key, settings=None):
         return False
     f = BY_KEY.get(key)
     default = f.default if f else True
-    v = (settings or _store()).value(key, default)
+    v = (settings if settings is not None else _store()).value(key, default)
     if isinstance(v, bool):
         return v
     return str(v).lower() in ("true", "1")
 
 
 def set_on(key, value, settings=None):
-    (settings or _store()).setValue(key, bool(value))
+    (settings if settings is not None else _store()).setValue(key, bool(value))
 
 
 def use(settings):

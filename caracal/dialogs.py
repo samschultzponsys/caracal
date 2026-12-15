@@ -232,6 +232,10 @@ class DriveDialog(QDialog):
         oform.addRow(self.read_only)
         oform.addRow(self.bookmark)
         oform.addRow("Extra options:", self.extra)
+        from caracal.netfields import network_fields
+        self.wol, self.nets, nets_row = network_fields(self, spec)
+        oform.addRow("Wake this server:", self.wol)
+        oform.addRow("Connect only on:", nets_row)
         opt_box.setLayout(oform)
         layout.addWidget(opt_box)
 
@@ -447,6 +451,8 @@ class DriveDialog(QDialog):
             "bookmark": self.bookmark.isChecked(),
             "extra_options": self.extra.text().strip(),
         }
+        from caracal.netfields import network_values
+        spec.update(network_values(self.wol, self.nets))
         password = None
         if addr.kind == "smb":
             mode = self.auth.currentData()

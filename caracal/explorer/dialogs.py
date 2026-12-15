@@ -650,6 +650,10 @@ class LocationDialog(QDialog):
                          ("Local folder:", self.mp)):
             form.addRow(label, w)
             self.rows[w] = label
+        from caracal.netfields import network_fields
+        self.wol, self.nets, nets_row = network_fields(self, spec)
+        form.addRow("Wake this server:", self.wol)
+        form.addRow("Connect only on:", nets_row)
         form.addRow(self.reconnect)
         form.addRow(self.ro)
         form.addRow(self.bookmark)
@@ -791,6 +795,8 @@ class LocationDialog(QDialog):
              "start_at_login": self.reconnect.isChecked(), "read_only": self.ro.isChecked(),
              "bookmark": self.bookmark.isChecked(),
              "key_file": self.key.text().strip()}
+        from caracal.netfields import network_values
+        s.update(network_values(self.wol, self.nets))
         if self.loc_id:
             s["id"] = self.loc_id
         if k == "webdav":

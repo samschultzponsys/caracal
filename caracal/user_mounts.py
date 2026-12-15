@@ -234,6 +234,16 @@ def validate(raw):
     spec["read_only"] = bool(raw.get("read_only", False))
     # listed in other file managers' sidebars (GTK / KDE bookmarks) under its name
     spec["bookmark"] = bool(raw.get("bookmark", kind in ("cloud", "rclone")))
+    from caracal import netaware
+    try:
+        mac = netaware.normalize_mac(raw.get("wol_mac", ""))
+    except ValueError as exc:
+        raise LocationError(str(exc))
+    if mac:
+        spec["wol_mac"] = mac
+    nets = netaware.normalize_networks(raw.get("networks") or [])
+    if nets:
+        spec["networks"] = nets
     if kind in RCLONE_KINDS:
         spec["vfs_full"] = bool(raw.get("vfs_full", VFS_DEFAULTS["vfs_full"]))
         for key, lo, hi in (("cache_gb", 1, 100000), ("cache_days", 1, 3650)):
