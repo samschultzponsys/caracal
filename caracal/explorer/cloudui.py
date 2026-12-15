@@ -289,3 +289,74 @@ class UploadsDialog(_ListDialog):
         if self.resume_fn:
             self.resume_fn()
         self.reload()
+
+
+class PrivateFolderDialog(QDialog):
+    """Add an encrypted private folder to a cloud drive."""
+
+    def __init__(self, parent, base):
+        super().__init__(parent)
+        from caracal import private
+        self.base = base
+        self.setWindowTitle("Private folder on %s" % base.name)
+        lay = QVBoxLayout(self)
+        intro = QLabel("Files you put in a private folder are encrypted on this computer before "
+                       "they upload. The server (and anyone who can see it) gets only scrambled "
+                       "names and contents.")
+        intro.setWordWrap(True)
+        lay.addWidget(intro)
+        form = QFormLayout()
+        self.name = QLineEdit("%s Private" % base.name)
+        self.folder = QLineEdit("Private")
+        self.folder.setToolTip("The folder on the server that holds the encrypted files")
+        self.mp = QLineEdit(private.default_mount_point(base, self.name.text()))
+        self.name.textEdited.connect(lambda t: self.mp.setText(private.default_mount_point(base, t)))
+        self.pw = QLineEdit()
+        self.pw.setEchoMode(QLineEdit.Password)
+        self.pw2 = QLineEdit()
+        self.pw2.setEchoMode(QLineEdit.Password)
+        form.addRow("Name:", self.name)
+        form.addRow("Folder on the server:", self.folder)
+        form.addRow("Local folder:", self.mp)
+        form.addRow("Password:", self.pw)
+        form.addRow("Again:", self.pw2)
+        lay.addLayout(form)
+        self.ack = QCheckBox("I've stored this password somewhere safe. Without it the files "
+                            "can't be opened — not even by the server's owner.")
+        lay.addWidget(self.ack)
+        self.note = QLabel("")
+        self.note.setWordWrap(True)
+        lay.addWidget(self.note)
+        bb = QDialogButtonBox(QDialogButtonBox.Cancel)
+        self.ok = bb.addButton("Create", QDialogButtonBox.AcceptRole)
+        self.ok.setEnabled(False)
+        self.ack.toggled.connect(self.ok.setEnabled)
+        bb.accepted.connect(self._create)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+        self.resize(520, 0)
+        self.created = None
+
+    def _create(self):
+        from caracal import private
+        if self.pw.text() != self.pw2.text():
+            self.note.setText("The passwords don't match.")
+            return
+        if len(self.pw.text()) < private.MIN_PASSWORD:
+            self.note.setText("Use a password of at least %d characters." % private.MIN_PASSWORD)
+            return
+        args = (self.base, self.name.text().strip(), self.folder.text(), self.pw.text(),
+                self.mp.text().strip())
+        self.setEnabled(False)
+        self.note.setText("Creating…")
+
+        def done(loc, err):
+            if not shiboken6.isValid(self):
+                return
+            self.setEnabled(True)
+            if err:
+                self.note.setText(str(err))
+                return
+            self.created = loc
+            self.accept()
+        run_async(self, lambda: private.create(*args), done)

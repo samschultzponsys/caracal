@@ -162,6 +162,11 @@ def validate(raw):
         if imported and not re.match(r"^[A-Za-z0-9@_.:-]+\.service$", imported):
             raise LocationError("Invalid unit name.")
         spec["imported_from"] = imported
+        private_of = (raw.get("private_of") or "").strip()
+        if private_of and not ID_RE.match(private_of):
+            raise LocationError("Invalid id.")
+        if private_of:
+            spec["private_of"] = private_of
     elif kind == "cloud":
         server = (raw.get("server") or "").strip().rstrip("/")
         if not re.match(r"^https?://[^\s/]+(/[^\s]*)?$", server):

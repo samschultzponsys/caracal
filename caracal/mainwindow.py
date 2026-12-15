@@ -173,6 +173,11 @@ class MainWindow(QMainWindow):
         self._net_timer.timeout.connect(self._check_networks)
         self._net_timer.start(30000)
         QTimer.singleShot(5000, self, self._check_networks)
+        self._lowspace_told = {}
+        self._lowspace_timer = QTimer(self)
+        self._lowspace_timer.timeout.connect(self._check_low_space)
+        self._lowspace_timer.start(30 * 60000)
+        QTimer.singleShot(120000, self, self._check_low_space)
         self.backups_running = set()
         self._backup_timer = QTimer(self)
         self._backup_timer.timeout.connect(self._check_backups)
@@ -415,6 +420,32 @@ class MainWindow(QMainWindow):
             if changes:
                 self.refresh()
         run_async(self, work, done, busy=False)
+
+    # -- low space -----------------------------------------------------------------------
+
+    def _check_low_space(self):
+        from caracal import features, lowspace, user_mounts
+        if not features.on("features/low_space"):
+            return
+        try:
+            percent = float(self.settings.value("lowspace/percent", 10) or 10)
+        except (TypeError, ValueError):
+            percent = 10
+        drives, locs = list(self.drives), list(self.locations)
+
+        def quota(loc):
+            return user_mounts.quota(loc) if loc.kind in user_mounts.RCLONE_KINDS else None
+
+        def done(low, _err):
+            from caracal.model import format_size
+            today = time.strftime("%Y-%m-%d")
+            for key, label, free, total in low or []:
+                if self._lowspace_told.get(key) == today:
+                    continue
+                self._lowspace_told[key] = today
+                self.notify("%s is almost full: %s free of %s." % (
+                    label, format_size(free), format_size(total)), warning=True, timeout=10000)
+        run_async(self, lambda: lowspace.check(drives, locs, percent, quota), done, busy=False)
 
     # -- what's new ----------------------------------------------------------------------
 

@@ -231,3 +231,36 @@ class CloudDialogTests(unittest.TestCase):
             for d in (v, t, s, u):
                 d.deleteLater()
             spin()
+
+
+class PrivateFolderTests(unittest.TestCase):
+    def test_conf_and_create(self):
+        from caracal import private
+        conf = private.render_conf("[loc]\ntype = webdav\nurl = https://c/x\npass = OBS\n",
+                                   "/Private/", "SECRET")
+        self.assertIn("[base]\ntype = webdav", conf)
+        self.assertIn("[loc]\ntype = crypt\nremote = base:Private\n", conf)
+        self.assertIn("password = SECRET", conf)
+        self.assertNotIn("password2", conf)
+        with self.assertRaises(user_mounts.LocationError):
+            private.render_conf("[loc]\n", "../x", "S")
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": tmp, "HOME": tmp}):
+            base = Location({"id": LID, "name": "Cloud", "type": "cloud",
+                             "mount_point": os.path.join(tmp, "Cloud")}, "connected")
+            user_mounts._write_private(user_mounts.rclone_conf(LID),
+                                       "[loc]\ntype = webdav\nurl = https://c/x\n")
+            self.assertTrue(private.can_add(base))
+            with mock.patch.object(user_mounts, "obscure", return_value="OBSC"), \
+                    mock.patch.object(user_mounts, "save", side_effect=lambda raw, connect: raw) as sv:
+                with self.assertRaises(user_mounts.LocationError):
+                    private.create(base, "P", "Private", "short")
+                raw = private.create(base, "Cloud Private", "Private", "long enough pw")
+            self.assertEqual((raw["rclone_type"], raw["private_of"]), ("crypt", LID))
+            self.assertEqual(raw["mount_point"], os.path.join(tmp, "Cloud Private"))
+            with open(user_mounts.rclone_conf(raw["id"])) as fh:
+                self.assertIn("remote = base:Private", fh.read())
+            spec = user_mounts.validate(dict(raw))
+            self.assertEqual(spec["private_of"], LID)
+            self.assertFalse(private.can_add(Location(spec)))

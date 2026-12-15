@@ -78,6 +78,11 @@ FEATURES = (
     Feature("explorer/rich_conflicts", "Copying and moving", "Side-by-side “Replace or Skip” dialog",
             "Previews, sizes and dates of both files, plus Replace if newer and Skip all."),
     Feature("features/undo", "Copying and moving", "Undo with Ctrl+Z"),
+    Feature("features/picture_actions", "Files and folders", "Picture actions (rotate, smaller copy, save as)",
+            "Right-click pictures → Picture. JPEG photos keep their date taken, camera and GPS details."),
+    Feature("features/smb_share", "Files and folders", "Give access to… (share a folder on the network)",
+            "Right-click a folder you own → Give access to…: shares it over SMB for you or, read-"
+            "only, for anyone. Installs Samba when first used."),
     Feature("features/backups", "Copying and moving", "Scheduled backups (File → Backups…)",
             "Nothing is backed up until you add a backup. Right-click a folder → Back up this "
             "folder… is the quickest way."),
@@ -160,11 +165,17 @@ FEATURES = (
     Feature("features/server_search", "Cloud drives", "Search the whole server",
             "Nextcloud and FileRun: searching in a cloud drive also asks the server, so files in "
             "folders you haven't opened are found too."),
+    Feature("features/private_folder", "Cloud drives", "Private (encrypted) folders",
+            "Right-click a cloud drive → Add a private folder…: files are encrypted on this "
+            "computer before they upload (rclone crypt)."),
     Feature("features/offline_size_check", "Cloud drives", "Check there's room before keeping a folder offline"),
     Feature("features/metered_pause", "Cloud drives", "Pause uploads on metered connections",
             "On a phone hotspot or mobile data, cloud drives hold back uploads (downloads keep "
             "working). A notice offers Resume anyway."),
     # safety and updates (stay on in safe mode)
+    Feature("features/low_space", "Safety and updates", "Low-space warnings",
+            "This computer, connected network drives and cloud drive quotas; the level is on "
+            "the General page. At most once a day per place."),
     Feature("features/whats_new", "Safety and updates", "Show What's new after an update",
             "Lists new features, which are on or off, and what needs setting up. Also in Help."),
     Feature("features/support_info", "Safety and updates", "Help → Copy support info",

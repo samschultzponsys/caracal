@@ -935,10 +935,21 @@ class PreferencesDialog(QDialog):
     def _build_pages(self, tabs, appearance):
         from caracal import prefs_ui
         g = prefs_ui.group
+        self.low_space = QSpinBox()
+        self.low_space.setRange(1, 50)
+        self.low_space.setSuffix(" % free")
+        try:
+            self.low_space.setValue(int(float(self.settings.value("lowspace/percent", 10) or 10)))
+        except (TypeError, ValueError):
+            self.low_space.setValue(10)
+        self.low_space.setToolTip("Warn when this computer, a network drive or a cloud drive's "
+                                  "quota has less free space than this (switch: Features → "
+                                  "Safety and updates → Low-space warnings).")
         tabs.add_page("General", "preferences-system", [
             g("Caracal", [(None, self.x_mode), (None, self.x_default), (None, self.x_tray),
                           ("Reopen Explorer windows:", self.x_restore),
-                          (None, self.auto_updates)]),
+                          (None, self.auto_updates),
+                          ("Warn about low space below:", self.low_space)]),
             g("Open/Save dialogs", [(None, self.x_dialogs), (None, self.x_dialogs_all)]),
             g("Drive manager window", [("Theme:", self.theme), ("Status refresh:", self.refresh),
                                        (None, self.confirm)]),
@@ -1173,6 +1184,7 @@ class PreferencesDialog(QDialog):
         s.setValue("explorer/speed_limit_mbs", self.x_speed.value())
         self.keys_editor.save()
         s.setValue("explorer/archive_max_mb", self.x_arch_max.value())
+        s.setValue("lowspace/percent", self.low_space.value())
         s.setValue("offline/root", self.off_root.text().strip())
         s.setValue("offline/interval", self.off_every.value())
         from caracal import prefs_ui

@@ -372,6 +372,71 @@ class InstallUpdateTests(unittest.TestCase):
             helper.cmd_install_update({"path": old, "sha256": sha2, "downgrade": True})
 
 
+
+class SmbShareTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.folder = os.path.join(self.tmp, "Photos")
+        os.mkdir(self.folder)
+        smb = os.path.join(self.tmp, "smb.conf")
+        with open(smb, "w") as fh:
+            fh.write("[global]\n   workgroup = HOME\n")
+        self.calls = []
+        import pwd as _pwd
+        me = _pwd.getpwuid(os.getuid())
+        for p in (mock.patch.object(helper, "SMB_CONF", smb),
+                  mock.patch.object(helper, "SHARES_CONF", os.path.join(self.tmp, "shares.conf")),
+                  mock.patch.object(helper, "run", self.fake_run),
+                  mock.patch.object(helper, "_install_samba", lambda: None),
+                  mock.patch.object(helper, "_set_samba_password", lambda u, p: self.calls.append(("pw", u))),
+                  mock.patch.object(helper, "_caller", lambda: me)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.me = me
+
+    def fake_run(self, *args, check=True):
+        self.calls.append(args)
+        return subprocess.CompletedProcess(args, 0 if args[:2] == ("systemctl", "cat") and
+                                           args[2] == "smb.service" else 1, "", "")
+
+    def test_share_and_unshare(self):
+        r = helper.cmd_smb_share({"name": "Photos", "path": self.folder, "access": "change",
+                                  "password": "longpassword"})
+        self.assertEqual(r["name"], "Photos")
+        self.assertIn(("pw", self.me.pw_name), self.calls)
+        shares = helper.read_shares()
+        self.assertEqual(shares["Photos"], {"path": os.path.realpath(self.folder), "user": self.me.pw_name,
+                                            "guest": False, "access": "change"})
+        with open(helper.SMB_CONF) as fh:
+            conf = fh.read()
+        self.assertEqual(conf.count("include = " + helper.SHARES_CONF), 1)
+        self.assertTrue(conf.startswith("[global]\n   workgroup = HOME\n"))   # untouched
+        helper.cmd_smb_share({"name": "Pics", "path": self.folder, "guest": True})   # rename
+        self.assertEqual(list(helper.read_shares()), ["Pics"])
+        self.assertTrue(helper.read_shares()["Pics"]["guest"])
+        with open(helper.SMB_CONF) as fh:
+            self.assertEqual(fh.read().count("include ="), 1)
+        helper.cmd_smb_unshare({"name": "Pics"})
+        self.assertEqual(helper.read_shares(), {})
+
+    def test_rejections(self):
+        for req in ({"name": "global", "path": self.folder},
+                    {"name": "x", "path": "/etc"},
+                    {"name": "x", "path": "/"},
+                    {"name": "x", "path": self.folder, "guest": True, "access": "change"},
+                    {"name": "bad\nname", "path": self.folder},
+                    {"name": "x", "path": self.folder, "password": "short"}):
+            with self.assertRaises(helper.HelperError):
+                helper.cmd_smb_share(req)
+        if os.getuid() == 0:
+            other = os.path.join(self.tmp, "theirs")
+            os.mkdir(other)
+            os.chown(other, 12345, 12345)
+            with self.assertRaises(helper.HelperError):        # not the caller's folder
+                helper.cmd_smb_share({"name": "t", "path": other})
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -1872,6 +1872,9 @@ class ExplorerWindow(QMainWindow):
                                 lambda: self.keep_on_device(l_.mount_point))
                 if features.on("features/uploads_list"):
                     m.addAction("Uploads…", lambda: self.show_uploads([l_]))
+            from caracal import private
+            if features.on("features/private_folder") and private.can_add(l_):
+                m.addAction("Add a private (encrypted) folder…", lambda: self.add_private_folder(l_))
             from caracal import cloudapi
             if cloudapi.supported(l_) and l_.state == "connected" and \
                     features.on("features/server_versions"):
@@ -2066,6 +2069,60 @@ class ExplorerWindow(QMainWindow):
             m.addAction("Share link…", lambda: self.share_link(l_, one))
         if features.on("features/server_versions") and not fsinfo.isdir(one):
             m.addAction("Previous versions…", lambda: self.previous_versions(l_, one))
+
+    def add_private_folder(self, base):
+        from caracal.explorer.cloudui import PrivateFolderDialog
+        dlg = PrivateFolderDialog(self, base)
+        if dlg.exec() and dlg.created is not None:
+            self._drives_changed()
+            self.status.setText("Created %s. Anything you put in it is encrypted before it "
+                                "uploads." % dlg.created.name)
+            QTimer.singleShot(1500, lambda: self._wait_mounted(dlg.created.mount_point, 30))
+
+    def _picture_menu(self, m, paths):
+        from caracal.explorer import pictures
+        pics = [p for p in paths if pictures.editable(p)]
+        if not pics or not features.on("features/picture_actions"):
+            return
+        sub = m.addMenu("Picture")
+        sub.addAction("Rotate right", lambda: self.picture_action("rotate", pics, 90))
+        sub.addAction("Rotate left", lambda: self.picture_action("rotate", pics, -90))
+        rs = sub.addMenu("Make a smaller copy")
+        for edge in pictures.SIZES:
+            rs.addAction("%d px" % edge, lambda e=edge: self.picture_action("resize", pics, e))
+        cv = sub.addMenu("Save a copy as")
+        for key, label in (("jpg", "JPEG"), ("png", "PNG"), ("webp", "WebP")):
+            cv.addAction(label, lambda k=key: self.picture_action("convert", pics, k))
+
+    def picture_action(self, action, paths, arg):
+        from caracal.explorer import pictures
+        fn = {"rotate": pictures.rotate, "resize": pictures.resize, "convert": pictures.convert}[action]
+        self.status.setText("Working on %d picture%s…" % (len(paths), "" if len(paths) == 1 else "s"))
+
+        def done(res, err):
+            if not shiboken6.isValid(self):
+                return
+            made, errors = res if res else ([], [str(err)])
+            if action != "rotate" and made:
+                for p in made:
+                    self.undo_stack.append({"kind": "create", "path": p})
+            self.status.setText("%s %d picture%s.%s" % (
+                {"rotate": "Turned", "resize": "Made smaller copies of",
+                 "convert": "Saved copies of"}[action], len(made), "" if len(made) == 1 else "s",
+                (" %d couldn't be done." % len(errors)) if errors else ""))
+            if errors:
+                QMessageBox.warning(self, "Picture", "\n".join(errors[:10]))
+            self.model._thumbs.clear()
+            self.refresh()
+            if made and action != "rotate":
+                QTimer.singleShot(400, self, lambda: self.select_paths(made))
+        run_async(self, lambda: pictures.run_many(fn, paths, arg), done)
+
+    def give_access(self, folder):
+        from caracal.explorer.sharing import ShareDialog
+        dlg = ShareDialog(self, folder)
+        if dlg.exec() and dlg.result_text:
+            self.status.setText(dlg.result_text)
 
     def share_link(self, l_, path):
         from caracal.explorer.cloudui import ShareLinkDialog
@@ -3179,6 +3236,13 @@ class ExplorerWindow(QMainWindow):
             m.addAction(t.icon("copy"), "Copy to other side", lambda: self.to_other_side("copy"))
             m.addAction(t.icon("cut"), "Move to other side", lambda: self.to_other_side("move"))
         m.addAction("Copy as path", self.copy_path)
+        self._picture_menu(m, paths)
+        if one and features.on("features/smb_share") and not fsinfo.is_remote(one):
+            from caracal.explorer import sharing
+            if sharing.can_share(one):
+                shared = sharing.share_of(one)
+                m.addAction(("Shared as “%s” — change…" % shared) if shared else "Give access to…",
+                            lambda: self.give_access(one))
         if one and fsinfo.isdir(one) and features.on("features/backups") and \
                 hasattr(self.ctl, "show_backups"):
             m.addAction("Back up this folder…", lambda: self.ctl.show_backups(self, one))

@@ -16,6 +16,8 @@ import json
 import os
 import pwd
 import re
+import shutil
+import socket
 import stat
 import subprocess
 import sys
@@ -1248,6 +1250,207 @@ def cmd_install_update(req):
     return {"version": version}
 
 
+# --------------------------------------------------------------------------
+# sharing folders over SMB ("Give access to…")
+# Shares live in their own file, included once from smb.conf; nothing else in smb.conf is
+# touched. Only folders the calling user owns can be shared, only to that user (with their
+# Samba password) or read-only to guests.
+# --------------------------------------------------------------------------
+
+SMB_CONF = "/etc/samba/smb.conf"
+SHARES_CONF = "/etc/samba/caracal-shares.conf"
+SHARE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$")
+SHARES_HEADER = "# Managed by Caracal: folders shared with Give access to…\n"
+FORBIDDEN_SHARE_ROOTS = ("/etc", "/root", "/boot", "/proc", "/sys", "/dev", "/run", "/var",
+                         "/usr", "/bin", "/sbin", "/lib", "/lib64", "/opt")
+
+
+def _caller():
+    uid = int(os.environ.get("PKEXEC_UID", "-1") or -1)
+    try:
+        return pwd.getpwuid(uid)
+    except KeyError:
+        raise HelperError("Couldn't tell who asked.")
+
+
+def read_shares(path=None):
+    """{name: {"path", "access", "guest", "user"}} from Caracal's shares file."""
+    shares, cur = {}, None
+    try:
+        with open(path or SHARES_CONF, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if line.startswith("[") and line.endswith("]"):
+                    cur = shares.setdefault(line[1:-1], {})
+                elif cur is not None and " = " in line and not line.startswith("#"):
+                    k, v = line.split(" = ", 1)
+                    cur[k.strip()] = v.strip()
+    except OSError:
+        return {}
+    out = {}
+    for name, d in shares.items():
+        out[name] = {"path": d.get("path", ""), "user": d.get("force user", ""),
+                     "guest": d.get("guest ok") == "yes",
+                     "access": "change" if d.get("read only") == "no" else "read"}
+    return out
+
+
+def render_shares(shares):
+    out = [SHARES_HEADER]
+    for name in sorted(shares):
+        sh = shares[name]
+        out.append("[%s]" % name)
+        out.append("   path = %s" % sh["path"])
+        out.append("   force user = %s" % sh["user"])
+        if sh.get("guest"):
+            out.append("   guest ok = yes")
+            out.append("   read only = yes")
+        else:
+            out.append("   valid users = %s" % sh["user"])
+            out.append("   read only = %s" % ("no" if sh.get("access") == "change" else "yes"))
+        out.append("   browseable = yes")
+        out.append("")
+    return "\n".join(out)
+
+
+def _ensure_include():
+    try:
+        with open(SMB_CONF, encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError:
+        text = ""
+    if SHARES_CONF in text:
+        return
+    with open(SMB_CONF, "a", encoding="utf-8") as fh:
+        fh.write("\n# Added by Caracal (Give access to…); remove this line to drop its shares\n"
+                 "include = %s\n" % SHARES_CONF)
+
+
+def _samba_service():
+    for unit in ("smb.service", "smbd.service"):
+        if run("systemctl", "cat", unit, check=False).returncode == 0:
+            return unit
+    return ""
+
+
+def _install_samba():
+    if shutil.which("smbd") or os.path.exists("/usr/sbin/smbd"):
+        return
+    if shutil.which("dnf"):
+        proc = run("dnf", "install", "-y", "samba", check=False)
+    elif shutil.which("apt-get"):
+        proc = run("env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "samba",
+                   check=False)
+    else:
+        raise HelperError("Install Samba first (package “samba”).")
+    if proc.returncode != 0:
+        raise HelperError("Samba couldn't be installed:\n" +
+                          "\n".join((proc.stdout + proc.stderr).strip().splitlines()[-8:]))
+
+
+def _open_firewall():
+    if shutil.which("firewall-cmd") and run("firewall-cmd", "--state", check=False).returncode == 0:
+        run("firewall-cmd", "--permanent", "--add-service=samba", check=False)
+        run("firewall-cmd", "--reload", check=False)
+    elif shutil.which("ufw") and "active" in run("ufw", "status", check=False).stdout:
+        run("ufw", "allow", "samba", check=False)
+
+
+def _selinux(path, access):
+    if not shutil.which("setsebool") or \
+            run("getenforce", check=False).stdout.strip() in ("", "Disabled"):
+        return
+    if path.startswith("/home/"):
+        run("setsebool", "-P", "samba_enable_home_dirs", "1", check=False)
+    run("setsebool", "-P", "samba_export_all_rw" if access == "change" else "samba_export_all_ro",
+        "1", check=False)
+
+
+def _set_samba_password(user, password):
+    proc = subprocess.run(["smbpasswd", "-s", "-a", user],
+                          input="%s\n%s\n" % (password, password), stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, env=SAFE_ENV, text=True)
+    if proc.returncode != 0:
+        raise HelperError("Couldn't set the Samba password: %s"
+                          % (proc.stderr or proc.stdout).strip())
+
+
+def validate_share(req, user):
+    name = _str(req, "name").strip()
+    if not SHARE_NAME_RE.match(name) or name.lower() in ("global", "homes", "printers", "print$"):
+        raise HelperError("Choose a share name: letters, digits, space, _ . - (up to 64).")
+    path = os.path.realpath(_str(req, "path"))
+    if any(c in path for c in "\n\r\x00") or not os.path.isdir(path) or path == "/" or \
+            any(path == r or path.startswith(r + "/") for r in FORBIDDEN_SHARE_ROOTS):
+        raise HelperError("That folder can't be shared.")
+    if os.stat(path).st_uid != user.pw_uid:
+        raise HelperError("Only folders you own can be shared.")
+    access = _str(req, "access") or "read"
+    if access not in ("read", "change"):
+        raise HelperError("Invalid access.")
+    guest = _bool(req, "guest", False)
+    if guest and access != "read":
+        raise HelperError("Guests can only read.")
+    return {"path": path, "user": user.pw_name, "access": access, "guest": guest}, name
+
+
+def _write_shares(shares):
+    os.makedirs(os.path.dirname(SHARES_CONF), exist_ok=True)
+    tmp = SHARES_CONF + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(render_shares(shares))
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, SHARES_CONF)
+    _ensure_include()
+
+
+def cmd_smb_share(req):
+    user = _caller()
+    share, name = validate_share(req, user)
+    shares = read_shares()
+    other = shares.get(name)
+    if other and other["path"] != share["path"]:
+        raise HelperError("There's already a share called “%s”." % name)
+    for n, sh in list(shares.items()):
+        if sh["path"] == share["path"] and n != name:
+            if sh["user"] != user.pw_name:
+                raise HelperError("Someone else already shares that folder.")
+            del shares[n]                     # renamed
+    password = req.get("password")
+    if password is not None and (not isinstance(password, str) or not 8 <= len(password) <= 256
+                                 or any(c in password for c in "\n\r\x00")):
+        raise HelperError("Use a Samba password of 8 or more characters.")
+    _install_samba()
+    if password is not None:
+        _set_samba_password(user.pw_name, password)
+    shares[name] = share
+    _write_shares(shares)
+    _selinux(share["path"], share["access"])
+    _open_firewall()
+    unit = _samba_service()
+    if unit:
+        run("systemctl", "enable", "--now", unit, check=False)
+        run("systemctl", "reload-or-restart", unit, check=False)
+    return {"name": name, "host": socket.gethostname()}
+
+
+def cmd_smb_unshare(req):
+    user = _caller()
+    name = _str(req, "name")
+    shares = read_shares()
+    sh = shares.get(name)
+    if sh is None:
+        return {}
+    if sh["user"] != user.pw_name:
+        raise HelperError("That share belongs to someone else.")
+    del shares[name]
+    _write_shares(shares)
+    unit = _samba_service()
+    if unit:
+        run("systemctl", "reload-or-restart", unit, check=False)
+    return {}
+
+
 COMMANDS = {
     "apply": cmd_apply,
     "connect": cmd_connect,
@@ -1255,6 +1458,8 @@ COMMANDS = {
     "remove": cmd_remove,
     "log": cmd_log,
     "install-update": cmd_install_update,
+    "smb-share": cmd_smb_share,
+    "smb-unshare": cmd_smb_unshare,
     "user-folder": cmd_user_folder,
     "watchdog": cmd_watchdog,
     "set-watchdog": cmd_set_watchdog,
