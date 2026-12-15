@@ -1,0 +1,304 @@
+# Copyright 2026 Spazcat Enterprises
+# SPDX-License-Identifier: Apache-2.0
+"""The same server mounted twice: a Caracal location plus an older `rclone mount` service
+(or a hand-made FUSE mount, or a second Caracal location for the same server). Finds them
+and merges them into one folder, and moves a location to another folder (e.g. /mnt).
+
+Nothing here deletes files: an old mount folder is only removed with rmdir, which fails on
+anything that isn't empty. An outside service is stopped and disabled but its unit file is
+kept, so `systemctl --user enable --now <unit>` brings it back. Qt-free."""
+
+import os
+import re
+import subprocess
+import time
+from urllib.parse import urlsplit
+
+from caracal import fsinfo, user_mounts
+
+
+def host_of(text):
+    """Lower-case server name from a URL, user@host:path or host:path ("" if none)."""
+    text = (text or "").strip()
+    if not text:
+        return ""
+    if "://" in text:
+        host = urlsplit(text).hostname or ""
+    else:
+        m = re.match(r"^(?:[^@/]+@)?([^:/\s]+)", text)
+        host = m.group(1) if m else ""
+    host = host.lower().rstrip(".")
+    return host[4:] if host.startswith("www.") else host
+
+
+def section_host(section):
+    """Server of an rclone config section (webdav url, sftp/ftp host)."""
+    if not isinstance(section, dict):
+        return ""
+    return host_of(section.get("url") or section.get("host") or section.get("endpoint") or "")
+
+
+def location_host(loc):
+    s = loc.spec
+    kind = s.get("type")
+    if kind in ("cloud", "webdav"):
+        return host_of(s.get("url") or s.get("server"))
+    if kind == "rclone":
+        try:
+            sections = user_mounts.read_rclone_config(user_mounts.rclone_conf(loc.id))
+        except Exception:
+            sections = {}
+        for sec in sections.values():
+            h = section_host(sec)
+            if h:
+                return h
+        return ""
+    return host_of(s.get("host"))
+
+
+def _mount_host(m, units_by_mp):
+    """Server of a mount from /proc/self/mountinfo."""
+    unit = units_by_mp.get(m["path"])
+    if unit is not None:
+        return section_host(unit.get("section"))
+    src = m.get("source", "")
+    if m["fstype"] == "fuse.rclone":
+        name = src.split(":", 1)[0]
+        return section_host(user_mounts.read_rclone_config().get(name))
+    return host_of(src)
+
+
+def sync_folders(config_home=None):
+    """Folders the Nextcloud / ownCloud desktop app keeps a synced copy in:
+    [{app, url, host, path}] from ~/.config/Nextcloud/nextcloud.cfg (owncloud.cfg)."""
+    base = config_home or os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    out = []
+    for app, rel in (("Nextcloud", ("Nextcloud", "nextcloud.cfg")),
+                     ("ownCloud", ("ownCloud", "owncloud.cfg"))):
+        try:
+            with open(os.path.join(base, *rel), encoding="utf-8", errors="replace") as fh:
+                lines = fh.read().splitlines()
+        except OSError:
+            continue
+        urls, paths, section = {}, [], ""
+        for line in lines:
+            line = line.strip()
+            if line.startswith("["):
+                section = line.strip("[]")
+                continue
+            if section != "Accounts" or "=" not in line:
+                continue
+            key, _, val = line.partition("=")
+            parts = key.split("\\")
+            if len(parts) == 2 and parts[1] == "url":
+                urls[parts[0]] = val
+            elif len(parts) >= 4 and parts[1] in ("Folders", "FoldersWithPlaceholders",
+                                                  "Multifolders") and parts[-1] == "localPath":
+                paths.append((parts[0], val))
+        for acct, path in paths:
+            url = urls.get(acct, "")
+            out.append({"app": app, "url": url, "host": host_of(url),
+                        "path": (path.rstrip("/") or "/")})
+    return out
+
+
+def find(locations, units=None, mounts=None, syncs=None):
+    """[{loc, other_kind, other_label, mount_point, unit, other_loc, host}] — each a second
+    mount of a Caracal location's server. other_kind: "unit" (an rclone service), "mount"
+    (any other mount) or "location" (another Caracal location)."""
+    if units is None:
+        units = user_mounts.find_rclone_mounts()
+    if mounts is None:
+        from caracal import mountcheck
+        mounts = mountcheck.network_mounts()
+    ours = {}
+    for loc in locations:
+        h = location_host(loc)
+        if h:
+            ours.setdefault(h, []).append(loc)
+    out = []
+    seen_mp = {loc.mount_point for loc in locations}
+    units_by_mp = {u["mount_point"]: u for u in units}
+    for u in units:
+        if not u.get("active") and not fsinfo.is_mounted(u["mount_point"]):
+            continue
+        h = section_host(u.get("section"))
+        if h in ours and u["mount_point"] not in seen_mp:
+            out.append({"loc": ours[h][0], "other_kind": "unit", "unit": u["unit"],
+                        "other_label": "the service %s" % u["unit"], "other_loc": None,
+                        "mount_point": u["mount_point"], "host": h})
+            seen_mp.add(u["mount_point"])
+    for m in mounts:
+        if m["path"] in seen_mp:
+            continue
+        h = _mount_host(m, units_by_mp)
+        if h in ours:
+            out.append({"loc": ours[h][0], "other_kind": "mount", "unit": None,
+                        "other_label": "another %s mount" % m["fstype"].replace("fuse.", ""),
+                        "other_loc": None, "mount_point": m["path"], "host": h})
+            seen_mp.add(m["path"])
+    for f in (sync_folders() if syncs is None else syncs):
+        if f["host"] in ours and f["path"] not in seen_mp:
+            out.append({"loc": ours[f["host"]][0], "other_kind": "sync", "unit": None,
+                        "other_label": "the %s desktop app (a synced copy)" % f["app"],
+                        "app": f["app"], "other_loc": None, "mount_point": f["path"],
+                        "host": f["host"]})
+            seen_mp.add(f["path"])
+    for h, locs in ours.items():
+        # two Caracal locations for the same server *and* the same folder on it
+        by_target = {}
+        for loc in locs:
+            by_target.setdefault(_target(loc), []).append(loc)
+        for group in by_target.values():
+            keep = _best(group)
+            for other in group:
+                if other is not keep:
+                    out.append({"loc": keep, "other_kind": "location", "unit": None,
+                                "other_label": "the location “%s”" % other.name,
+                                "other_loc": other, "mount_point": other.mount_point,
+                                "host": h})
+    return out
+
+
+def _target(loc):
+    s = loc.spec
+    return (s.get("url") or "").rstrip("/") or "%s:%s:%s" % (
+        s.get("user", ""), s.get("remote_name", ""), (s.get("path") or "/").rstrip("/"))
+
+
+def _best(group):
+    """Of several locations for the same place keep the connected one, then the oldest."""
+    return sorted(group, key=lambda l: (l.state != "connected", l.mount_point))[0]
+
+
+def suggested_folder(loc, prefer="mnt"):
+    """/mnt/<Name> (or ~/<Name>) for a location, e.g. Spazcat Drive -> /mnt/SpazcatDrive."""
+    leaf = re.sub(r"[^A-Za-z0-9]+", "", (loc.name or "").title()) or "Drive"
+    base = "/mnt" if prefer == "mnt" else os.path.expanduser("~")
+    return os.path.join(base, leaf)
+
+
+def folder_free(path, allow=()):
+    """Can a location be mounted at path? (missing, or an empty folder that isn't a mount,
+    or one of `allow`, which are about to be freed)."""
+    if path in allow:
+        return True
+    if fsinfo.is_mounted(path):
+        return False
+    if not os.path.exists(path):
+        return True
+    try:
+        return os.path.isdir(path) and not os.listdir(path)
+    except OSError:
+        return False
+
+
+def _wait_unmounted(path, secs=10):
+    for _ in range(int(secs * 2)):
+        fsinfo.invalidate()
+        if not fsinfo.is_mounted(path):
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def _rmdir_if_empty(path):
+    try:
+        if path and os.path.isdir(path) and not fsinfo.is_mounted(path) and not os.listdir(path):
+            os.rmdir(path)
+            return True
+    except OSError:
+        pass
+    return False
+
+
+def stop_other(dup):
+    """Take the second mount away (keeping everything needed to bring it back). Raises
+    LocationError with a reason when it can't."""
+    LocationError = user_mounts.LocationError
+    mp = dup["mount_point"]
+    if dup["other_kind"] == "unit":
+        user_mounts.systemctl("disable", "--now", dup["unit"], check=False)
+    elif dup["other_kind"] == "location":
+        other = dup["other_loc"]
+        if user_mounts.pending_uploads(other.id):
+            raise LocationError("“%s” still has files uploading. Try again once they're "
+                                "done." % other.name)
+        user_mounts.remove(other)
+    else:
+        tool = user_mounts.fusermount()
+        r = subprocess.run([tool, "-u", mp] if tool else ["umount", mp],
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        if r.returncode != 0 and fsinfo.is_mounted(mp):
+            raise LocationError("Couldn't unmount %s: %s. If it belongs to another user or "
+                                "to the system, use File → Check network mounts." % (
+                                    mp, (r.stderr or "").strip() or "busy"))
+    if not _wait_unmounted(mp):
+        raise LocationError("%s is still mounted. Close programs using it and try again." % mp)
+    _rmdir_if_empty(mp)
+
+
+def move(loc, new_mp):
+    """Mount a location at new_mp instead (the folder must be missing or empty; a /mnt
+    folder must already exist and be yours — the helper's user-folder makes it). Returns
+    the saved Location."""
+    old = loc.mount_point
+    new_mp = "/" + new_mp.strip("/")
+    if new_mp == old:
+        return loc
+    if not folder_free(new_mp):
+        raise user_mounts.LocationError("%s isn't empty. Choose an empty or new folder." % new_mp)
+    user_mounts.systemctl("stop", loc.unit, check=False)
+    _wait_unmounted(old)
+    spec = dict(loc.spec)
+    spec["mount_point"] = new_mp
+    try:
+        saved = user_mounts.save(spec, None, connect=True)
+    except user_mounts.LocationError:
+        user_mounts.systemctl("start", loc.unit, check=False)   # leave it as it was
+        raise
+    _rmdir_if_empty(old)
+    return saved
+
+
+def rewrite_paths(settings, old, new):
+    """Point pins, indexed folders, saved searches and per-folder views at the new folder."""
+    import json
+    if not old or old == new:
+        return
+
+    def fix(p):
+        if p == old:
+            return new
+        if isinstance(p, str) and p.startswith(old + "/"):
+            return new + p[len(old):]
+        return p
+
+    for key in ("explorer/pinned", "index/folders"):
+        raw = settings.value(key, "")
+        try:
+            data = json.loads(raw) if isinstance(raw, str) and raw else raw
+        except ValueError:
+            continue
+        if isinstance(data, list):
+            data = [fix(p) if isinstance(p, str) else
+                    ({**p, "path": fix(p.get("path"))} if isinstance(p, dict) else p)
+                    for p in data]
+            settings.setValue(key, json.dumps(data) if isinstance(raw, str) else data)
+    raw = settings.value("explorer/saved_searches", "")
+    try:
+        items = json.loads(raw or "[]")
+    except ValueError:
+        items = []
+    if isinstance(items, list) and items:
+        for it in items:
+            if isinstance(it, dict) and it.get("folder"):
+                it["folder"] = fix(it["folder"])
+        settings.setValue("explorer/saved_searches", json.dumps(items))
+    raw = settings.value("explorer/folder_prefs", "")
+    try:
+        prefs = json.loads(raw or "{}")
+    except ValueError:
+        prefs = {}
+    if isinstance(prefs, dict) and prefs:
+        settings.setValue("explorer/folder_prefs", json.dumps({fix(k): v for k, v in prefs.items()}))

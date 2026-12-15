@@ -899,8 +899,14 @@ class PreferencesDialog(QDialog):
             g("Search box", [(None, self.x_live_search)]),
             g("Search index", [(None, self._idx_box)]),
         ])
+        self.loc_root = _combo((("mnt", "/mnt (e.g. /mnt/SpazcatDrive)"),
+                                ("home", "My home folder (e.g. ~/SpazcatDrive)")),
+                               str(self.settings.value("locations/root", "mnt") or "mnt"))
+        self.loc_root.setToolTip("Where new SFTP, FTP, WebDAV and cloud drives are mounted. "
+                                 "Existing ones: right-click → Move to another folder…")
         tabs.add_page("Network drives", "network-server", [
             g("New drives", [("Default folder for new drives:", self.mount_root),
+                             ("Put new SFTP/FTP/WebDAV/cloud drives in:", self.loc_root),
                              (None, self.automount), (None, self.start_at_boot),
                              ("Default idle disconnect:", self.idle)]),
             g("When a drive fails", [("If a drive can't connect:", self.w_on_fail),
@@ -1059,6 +1065,7 @@ class PreferencesDialog(QDialog):
         s.setValue("explorer/size_style", self.x_size.currentData())
         s.setValue("explorer/terminal", self.x_terminal.text().strip())
         s.setValue("explorer/resume_wait", self.x_resume_wait.value())
+        s.setValue("locations/root", self.loc_root.currentData())
         from caracal import prefs_ui
         prefs_ui.save_features(s, self.feature_boxes)
         self.backup.save()

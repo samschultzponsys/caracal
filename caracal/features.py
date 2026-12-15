@@ -94,6 +94,8 @@ FEATURES = (
     # network drives
     Feature("features/nfs_tip", "Network drives", "Tip when a faster NFS connection is available"),
     Feature("features/mount_warnings", "Network drives", "Warn me when a network mount gets stuck"),
+    Feature("features/duplicate_check", "Network drives", "Tell me when a drive is mounted twice",
+            "E.g. an old rclone service and Caracal both mounting the same cloud drive."),
 )
 
 BY_KEY = {f.key: f for f in FEATURES}

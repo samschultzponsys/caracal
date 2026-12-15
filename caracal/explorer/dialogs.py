@@ -706,9 +706,13 @@ class LocationDialog(QDialog):
             self.name.setText(self._cloud_name() if cloud_kind else self.host.text().strip())
         if cloud_kind and not self.editing and not getattr(self, "_mp_touched", False):
             import re
-            # space-free folder in your home, e.g. ~/SpazcatDrive
+            # space-free folder, e.g. /mnt/SpazcatDrive (or ~/SpazcatDrive: Preferences →
+            # Network drives → Put new locations in)
+            from PySide6.QtCore import QSettings
             leaf = re.sub(r"[^A-Za-z0-9]+", "", self.name.text().title()) or "CloudDrive"
-            base = mp = os.path.join(os.path.expanduser("~"), leaf)
+            where = QSettings("caracal", "caracal").value("locations/root", "mnt")
+            parent_dir = os.path.expanduser("~") if where == "home" else "/mnt"
+            base = mp = os.path.join(parent_dir, leaf)
             n = 2
             while os.path.ismount(mp) or (os.path.isdir(mp) and os.listdir(mp)):
                 mp = "%s%d" % (base, n)
@@ -717,12 +721,15 @@ class LocationDialog(QDialog):
             return
         if not self.editing and not getattr(self, "_mp_touched", False):
             import re
+            from PySide6.QtCore import QSettings
             leaf = (self.name.text().strip() or self.host.text().strip() or "location")
             leaf = re.sub(r"[^A-Za-z0-9._-]+", "-", leaf).strip("-.") or "location"
-            mp = "/mnt/" + leaf
+            where = QSettings("caracal", "caracal").value("locations/root", "mnt")
+            parent_dir = os.path.expanduser("~") if where == "home" else "/mnt"
+            mp = os.path.join(parent_dir, leaf)
             n = 2
             while os.path.ismount(mp) or (os.path.isdir(mp) and os.listdir(mp)):
-                mp = "/mnt/%s-%d" % (leaf, n)
+                mp = os.path.join(parent_dir, "%s-%d" % (leaf, n))
                 n += 1
             self.mp.setText(mp)
 
@@ -964,3 +971,80 @@ class ImportRcloneDialog(QDialog):
                 m = dict(m, vfs_full=True)
                 out.append((m, name.text().strip() or user_mounts.nice_name(m["mount_point"])))
         return out
+
+
+class FolderChoiceDialog(QDialog):
+    """Pick where a network location is mounted: /mnt/<Name> (recommended), another
+    suggested folder, or any folder. Used by "Move to another folder…" and by merging a
+    drive that is mounted twice."""
+
+    def __init__(self, title, text, choices, parent=None, extra_buttons=()):
+        """choices: [(path, label)] — the first is preselected."""
+        from PySide6.QtWidgets import QButtonGroup, QRadioButton
+        super().__init__(parent)
+        _adopt(self, parent)
+        self.setWindowTitle(title)
+        self.setMinimumWidth(520)
+        lay = QVBoxLayout(self)
+        lab = QLabel(text)
+        lab.setWordWrap(True)
+        lay.addWidget(lab)
+        self.group = QButtonGroup(self)
+        self.radios = []
+        for i, (path, label) in enumerate(choices):
+            rb = QRadioButton(label)
+            rb.setProperty("path", path)
+            rb.setChecked(i == 0)
+            self.group.addButton(rb)
+            self.radios.append(rb)
+            lay.addWidget(rb)
+        other = QRadioButton("Another folder:")
+        self.group.addButton(other)
+        self.radios.append(other)
+        row = QHBoxLayout()
+        row.addWidget(other)
+        self.custom = QLineEdit()
+        self.custom.setPlaceholderText("/mnt/MyDrive")
+        self.custom.textEdited.connect(lambda _t: other.setChecked(True))
+        row.addWidget(self.custom, 1)
+        browse = QPushButton("Browse…")
+        browse.clicked.connect(self._browse)
+        row.addWidget(browse)
+        lay.addLayout(row)
+        note = QLabel("The folder must be new or empty. Folders in /mnt are created for you "
+                      "(you'll be asked for your password once).")
+        note.setWordWrap(True)
+        note.setStyleSheet("color: %s" % theme.get().colors()["subtle"])
+        lay.addWidget(note)
+        self.result_kind = ""
+        buttons = QDialogButtonBox()
+        ok = buttons.addButton(QDialogButtonBox.Ok)
+        ok.setText("OK")
+        for label, kind in extra_buttons:
+            b = buttons.addButton(label, QDialogButtonBox.ResetRole)
+            b.clicked.connect(lambda _c=False, k=kind: self._finish(k))
+        buttons.addButton(QDialogButtonBox.Cancel)
+        buttons.accepted.connect(lambda: self._finish("ok"))
+        buttons.rejected.connect(self.reject)
+        self.ok_button = ok
+        lay.addWidget(buttons)
+
+    def _browse(self):
+        p = QFileDialog.getExistingDirectory(self, "Folder", "/mnt")
+        if p:
+            self.custom.setText(p)
+            self.radios[-1].setChecked(True)
+
+    def _finish(self, kind):
+        if kind == "ok" and not self.path():
+            QMessageBox.information(self, self.windowTitle(), "Enter a full folder path.")
+            return
+        self.result_kind = kind
+        self.accept()
+
+    def path(self):
+        b = self.group.checkedButton()
+        if b is self.radios[-1]:
+            p = self.custom.text().strip()
+            return ("/" + p.strip("/")) if p.startswith("/") else ""
+        return b.property("path") if b is not None else ""

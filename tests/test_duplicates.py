@@ -1,0 +1,157 @@
+# Copyright 2026 Spazcat Enterprises
+# SPDX-License-Identifier: Apache-2.0
+import json
+import os
+import tempfile
+import unittest
+import unittest.mock
+
+from caracal import duplicates, user_mounts
+from caracal.user_mounts import Location
+
+
+def cloud(name, url, mp, state="connected", loc_id=None):
+    return Location({"id": loc_id or ("id-" + mp.strip("/").replace("/", "-")), "type": "cloud",
+                     "name": name, "url": url, "server": url, "mount_point": mp}, state)
+
+
+class FakeSettings:
+    def __init__(self, d=None):
+        self.d = dict(d or {})
+
+    def value(self, k, default=None):
+        return self.d.get(k, default)
+
+    def setValue(self, k, v):
+        self.d[k] = v
+
+
+class FindTest(unittest.TestCase):
+    def test_host_of(self):
+        h = duplicates.host_of
+        self.assertEqual(h("https://drive.spazcat.com/remote.php/dav/files/sam/"), "drive.spazcat.com")
+        self.assertEqual(h("https://WWW.Example.com:8443/x"), "example.com")
+        self.assertEqual(h("sam@nas.local:/volume1"), "nas.local")
+        self.assertEqual(h("nas:/share"), "nas")
+        self.assertEqual(h(""), "")
+
+    def test_outside_rclone_service(self):
+        loc = cloud("Spazcat Drive", "https://drive.spazcat.com/remote.php/dav/files/sam/",
+                    "/home/sam/SpazcatDrive2")
+        unit = {"unit": "rclone-filerun.service", "mount_point": "/home/sam/SpazcatDrive",
+                "active": True, "section": {"type": "webdav", "url": "https://drive.spazcat.com/dav"}}
+        other = {"unit": "rclone-other.service", "mount_point": "/home/sam/Other",
+                 "active": True, "section": {"type": "webdav", "url": "https://elsewhere.org/"}}
+        found = duplicates.find([loc], units=[unit, other], syncs=[], mounts=[
+            {"path": "/home/sam/SpazcatDrive", "fstype": "fuse.rclone", "source": "filerun:"},
+            {"path": "/home/sam/SpazcatDrive2", "fstype": "fuse.rclone", "source": "loc:"}])
+        self.assertEqual(len(found), 1)
+        d = found[0]
+        self.assertEqual((d["other_kind"], d["unit"], d["mount_point"]),
+                         ("unit", "rclone-filerun.service", "/home/sam/SpazcatDrive"))
+        self.assertIs(d["loc"], loc)
+
+    def test_plain_mount_and_two_locations(self):
+        a = cloud("Spazcat Drive", "https://drive.spazcat.com/dav/", "/mnt/SpazcatDrive")
+        b = cloud("Spazcat Drive 2", "https://drive.spazcat.com/dav", "/home/sam/SD2",
+                  state="disconnected")
+        found = duplicates.find([a, b], units=[], syncs=[], mounts=[
+            {"path": "/home/sam/dav", "fstype": "davfs", "source": "https://drive.spazcat.com/dav"}])
+        kinds = sorted((d["other_kind"], d["mount_point"]) for d in found)
+        self.assertEqual(kinds, [("location", "/home/sam/SD2"), ("mount", "/home/sam/dav")])
+        loc_dup = next(d for d in found if d["other_kind"] == "location")
+        self.assertIs(loc_dup["loc"], a)          # the connected one is kept
+
+    def test_different_folders_on_one_server_are_not_duplicates(self):
+        a = cloud("Sam", "https://drive.spazcat.com/dav/files/sam/", "/mnt/Sam")
+        b = cloud("Team", "https://drive.spazcat.com/dav/files/team/", "/mnt/Team")
+        self.assertEqual(duplicates.find([a, b], units=[], mounts=[], syncs=[]), [])
+
+
+class SyncFolderTest(unittest.TestCase):
+    def test_nextcloud_desktop_folder(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        os.makedirs(os.path.join(tmp.name, "Nextcloud"))
+        with open(os.path.join(tmp.name, "Nextcloud", "nextcloud.cfg"), "w") as fh:
+            fh.write("[General]\nx=1\n[Accounts]\n0\\url=https://drive.spazcat.com\n"
+                     "0\\Folders\\1\\localPath=/home/sam/SpazcatDrive/\n"
+                     "0\\Folders\\1\\targetPath=/\n")
+        found = duplicates.sync_folders(tmp.name)
+        self.assertEqual(found, [{"app": "Nextcloud", "url": "https://drive.spazcat.com",
+                                  "host": "drive.spazcat.com", "path": "/home/sam/SpazcatDrive"}])
+        loc = cloud("Spazcat Drive", "https://drive.spazcat.com/remote.php/dav/files/sam/",
+                    "/home/sam/SpazcatDrive2")
+        dups = duplicates.find([loc], units=[], mounts=[], syncs=found)
+        self.assertEqual([(d["other_kind"], d["mount_point"]) for d in dups],
+                         [("sync", "/home/sam/SpazcatDrive")])
+
+
+class MoveTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_move_saves_new_folder_and_removes_empty_old(self):
+        old = os.path.join(self.tmp.name, "SpazcatDrive2")
+        new = os.path.join(self.tmp.name, "SpazcatDrive")
+        os.makedirs(old)
+        loc = cloud("Spazcat Drive", "https://drive.spazcat.com/dav/", old)
+        saved = {}
+        with unittest.mock.patch.object(user_mounts, "systemctl"), \
+                unittest.mock.patch.object(user_mounts, "save",
+                                           side_effect=lambda spec, pw, connect: saved.update(spec) or Location(spec)), \
+                unittest.mock.patch.object(duplicates.fsinfo, "is_mounted", return_value=False):
+            out = duplicates.move(loc, new)
+        self.assertEqual(saved["mount_point"], new)
+        self.assertEqual(out.mount_point, new)
+        self.assertFalse(os.path.exists(old))
+
+    def test_move_refuses_non_empty_folder(self):
+        busy = os.path.join(self.tmp.name, "busy")
+        os.makedirs(busy)
+        open(os.path.join(busy, "file"), "w").close()
+        loc = cloud("X", "https://x/", os.path.join(self.tmp.name, "x"))
+        with unittest.mock.patch.object(duplicates.fsinfo, "is_mounted", return_value=False), \
+                self.assertRaises(user_mounts.LocationError):
+            duplicates.move(loc, busy)
+        self.assertTrue(os.path.exists(os.path.join(busy, "file")))   # untouched
+
+    def test_stop_other_unit_keeps_files(self):
+        mp = os.path.join(self.tmp.name, "old")
+        os.makedirs(mp)
+        calls = []
+        dup = {"other_kind": "unit", "unit": "rclone-filerun.service", "mount_point": mp}
+        with unittest.mock.patch.object(user_mounts, "systemctl",
+                                        side_effect=lambda *a, **k: calls.append(a)), \
+                unittest.mock.patch.object(duplicates.fsinfo, "is_mounted", return_value=False):
+            duplicates.stop_other(dup)
+        self.assertEqual(calls, [("disable", "--now", "rclone-filerun.service")])
+        self.assertFalse(os.path.exists(mp))      # the empty folder is gone
+        os.makedirs(mp)
+        open(os.path.join(mp, "keep.txt"), "w").close()
+        with unittest.mock.patch.object(user_mounts, "systemctl"), \
+                unittest.mock.patch.object(duplicates.fsinfo, "is_mounted", return_value=False):
+            duplicates.stop_other(dup)
+        self.assertTrue(os.path.exists(os.path.join(mp, "keep.txt")))   # never deleted
+
+    def test_rewrite_paths(self):
+        s = FakeSettings({
+            "explorer/pinned": json.dumps(["/home/sam/SD2", "/home/sam/SD2/Work", "/other"]),
+            "index/folders": json.dumps(["/home/sam/SD2/Photos"]),
+            "explorer/saved_searches": json.dumps([{"id": "1", "query": "x", "folder": "/home/sam/SD2"}]),
+            "explorer/folder_prefs": json.dumps({"/home/sam/SD2/Work": {"view": "icons"}})})
+        duplicates.rewrite_paths(s, "/home/sam/SD2", "/mnt/SpazcatDrive")
+        self.assertEqual(json.loads(s.d["explorer/pinned"]),
+                         ["/mnt/SpazcatDrive", "/mnt/SpazcatDrive/Work", "/other"])
+        self.assertEqual(json.loads(s.d["index/folders"]), ["/mnt/SpazcatDrive/Photos"])
+        self.assertEqual(json.loads(s.d["explorer/saved_searches"])[0]["folder"], "/mnt/SpazcatDrive")
+        self.assertIn("/mnt/SpazcatDrive/Work", json.loads(s.d["explorer/folder_prefs"]))
+
+    def test_suggested_folder(self):
+        loc = cloud("Spazcat Drive", "https://x/", "/home/sam/SD2")
+        self.assertEqual(duplicates.suggested_folder(loc), "/mnt/SpazcatDrive")
+
+
+if __name__ == "__main__":
+    unittest.main()

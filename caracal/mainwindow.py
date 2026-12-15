@@ -144,6 +144,8 @@ class MainWindow(QMainWindow):
         # them now and then, warn in Explorer, and offer "Check network mounts".
         self.stuck_mounts = []
         self._stuck_notified = set()
+        self._dup_notified = set()
+        self.duplicates = []
         self.mount_timer = QTimer(self)
         self.mount_timer.timeout.connect(self._check_mounts)
         self.mount_timer.start(120 * 1000)
@@ -152,6 +154,7 @@ class MainWindow(QMainWindow):
         from caracal import user_mounts as _um
         run_async(self, _um.upgrade_units, lambda *_a: None, busy=False)
         QTimer.singleShot(20000, self._look_for_rclone_mounts)
+        QTimer.singleShot(25000, self.check_duplicates)
 
         if start_in_tray or search is not None:
             self._wait_for_tray(tries=15 if search is None else 1)
@@ -302,6 +305,164 @@ class MainWindow(QMainWindow):
                 != QMessageBox.Yes:
             return
         self.quit()
+
+    # -- the same drive mounted twice --------------------------------------------------------
+
+    def check_duplicates(self, notify=True):
+        """Look for a server that's mounted twice (an old rclone service, a second location…)
+        and show ⧉ in Explorer's status bar; notify once per folder."""
+        from caracal import duplicates, features
+        if not features.on("features/duplicate_check"):
+            self.duplicates = []
+            for w in list(self.explorers):
+                w.set_duplicate_warning([])
+            return
+        locs = list(self.locations)
+
+        def done(found, _err):
+            try:
+                dismissed = set(json.loads(self.settings.value("dup_dismissed", "[]") or "[]"))
+            except ValueError:
+                dismissed = set()
+            self.duplicates = [d for d in found or [] if d["mount_point"] not in dismissed]
+            for w in list(self.explorers):
+                w.set_duplicate_warning(self.duplicates)
+            new = {d["mount_point"] for d in self.duplicates} - self._dup_notified
+            if new and notify:
+                d = next(x for x in self.duplicates if x["mount_point"] in new)
+                self.notify("%s is mounted twice (%s and %s). Click ⧉ in Explorer's status bar "
+                            "to keep just one." % (d["loc"].name, d["loc"].mount_point,
+                                                   d["mount_point"]), timeout=12000)
+            self._dup_notified |= new
+        run_async(self, lambda: duplicates.find(locs), done, busy=False)
+
+    def merge_duplicate(self, dup, parent=None):
+        from caracal import duplicates
+        from caracal.explorer.dialogs import FolderChoiceDialog
+        loc = dup["loc"]
+        if dup["other_kind"] == "sync":
+            self._explain_sync_folder(dup, parent)
+            return
+        free = (loc.mount_point, dup["mount_point"])
+        choices = []
+        mnt = duplicates.suggested_folder(loc, "mnt")
+        if duplicates.folder_free(mnt, free):
+            choices.append((mnt, "%s  (recommended: outside your home folder)" % mnt))
+        choices.append((dup["mount_point"], "%s  (where %s was)" % (dup["mount_point"],
+                                                                    dup["other_label"])))
+        choices.append((loc.mount_point, "%s  (where Caracal has it now)" % loc.mount_point))
+        text = ("<b>%s</b> is mounted twice: by Caracal at <b>%s</b>, and by %s at <b>%s</b>. "
+                "Both show the same files.<br><br>Keep just Caracal's, in this folder:<br>"
+                "<small>%s is stopped and turned off (not deleted; it can be turned back on), "
+                "and the empty folder it leaves is removed. No files are deleted.</small>"
+                % (loc.name, loc.mount_point, dup["other_label"], dup["mount_point"],
+                   dup["other_label"][:1].upper() + dup["other_label"][1:]))
+        dlg = FolderChoiceDialog("Mounted twice", text, choices, parent or self,
+                                 extra_buttons=(("Leave both", "leave"),))
+        dlg.ok_button.setText("Keep one")
+        if not dlg.exec():
+            return
+        if dlg.result_kind == "leave":
+            try:
+                dismissed = set(json.loads(self.settings.value("dup_dismissed", "[]") or "[]"))
+            except ValueError:
+                dismissed = set()
+            self.settings.setValue("dup_dismissed", json.dumps(sorted(dismissed | {dup["mount_point"]})))
+            self.check_duplicates(notify=False)
+            return
+        target = dlg.path()
+
+        def work():
+            duplicates.stop_other(dup)
+            if target != loc.mount_point:
+                return duplicates.move(loc, target)
+            return loc
+
+        def done(_new, err):
+            if err:
+                QMessageBox.warning(parent or self, "Mounted twice", str(err))
+            else:
+                for old in (loc.mount_point, dup["mount_point"]):
+                    duplicates.rewrite_paths(self.settings, old, target)
+                self._after_location_moved(loc.mount_point, target)
+            self.refresh_async() if hasattr(self, "refresh_async") else self.refresh()
+            QTimer.singleShot(3000, lambda: self.check_duplicates(notify=False))
+        self._with_folder(target, lambda: run_async(self, work, done), parent)
+
+    def _explain_sync_folder(self, dup, parent=None):
+        """A Nextcloud/ownCloud desktop sync folder holds real local copies: Caracal never
+        deletes it. Explain how to stop it, then offer to move Caracal's drive into place."""
+        app = dup.get("app", "Nextcloud")
+        box = QMessageBox(parent or self)
+        box.setWindowTitle("Synced twice")
+        box.setIcon(QMessageBox.Information)
+        box.setText("<b>%s</b> is also synced by the %s desktop app into <b>%s</b>. That folder "
+                    "holds real copies of your files, so Caracal won't touch it."
+                    % (dup["loc"].name, app, dup["mount_point"]))
+        box.setInformativeText(
+            "To keep just Caracal's drive (files on demand, nothing stored twice):\n\n"
+            "1. In the %s app: Settings → your account → the folder's ⋯ menu → Remove folder "
+            "sync connection (or quit the app and remove it from Startup Applications).\n"
+            "2. Make sure everything in %s has finished uploading, then delete that folder.\n"
+            "3. Right-click %s in Explorer → Move to another folder…, if you want it there."
+            % (app, dup["mount_point"], dup["loc"].name))
+        hide = box.addButton("Stop showing this", QMessageBox.ResetRole)
+        box.addButton(QMessageBox.Ok)
+        box.exec()
+        if box.clickedButton() is hide:
+            try:
+                dismissed = set(json.loads(self.settings.value("dup_dismissed", "[]") or "[]"))
+            except ValueError:
+                dismissed = set()
+            self.settings.setValue("dup_dismissed", json.dumps(sorted(dismissed | {dup["mount_point"]})))
+            self.check_duplicates(notify=False)
+
+    def move_location(self, loc, parent=None):
+        """Right-click a location → Move to another folder…"""
+        from caracal import duplicates
+        from caracal.explorer.dialogs import FolderChoiceDialog
+        choices = []
+        for where in ("mnt", "home"):
+            p = duplicates.suggested_folder(loc, where)
+            if p != loc.mount_point and duplicates.folder_free(p):
+                choices.append((p, p + ("  (recommended)" if where == "mnt" else "")))
+        dlg = FolderChoiceDialog("Move “%s”" % loc.name,
+                                 "<b>%s</b> is mounted at <b>%s</b>. Mount it here instead:<br>"
+                                 "<small>Your pins, indexed folders and saved searches follow "
+                                 "it. Nothing on the drive changes.</small>"
+                                 % (loc.name, loc.mount_point), choices, parent or self)
+        dlg.ok_button.setText("Move")
+        if not dlg.exec():
+            return
+        target = dlg.path()
+        old = loc.mount_point
+
+        def done(_new, err):
+            if err:
+                QMessageBox.warning(parent or self, "Move", str(err))
+            else:
+                duplicates.rewrite_paths(self.settings, old, target)
+                self._after_location_moved(old, target)
+            self.refresh()
+        self._with_folder(target, lambda: run_async(self, lambda: duplicates.move(loc, target),
+                                                    done), parent)
+
+    def _with_folder(self, path, then, parent=None):
+        """/mnt is root's: have the helper make the folder (one password prompt) first."""
+        if path.startswith(("/mnt/", "/media/")) and not (os.path.isdir(path)
+                                                          and os.access(path, os.W_OK)):
+            if self.helper.busy:
+                QMessageBox.information(parent or self, APP_NAME,
+                                        "Caracal is busy; try again in a moment.")
+                return
+            self._after_helper = lambda _r: then()
+            self._run("user-folder", {"path": path}, "Creating %s" % path)
+        else:
+            then()
+
+    def _after_location_moved(self, old, new):
+        for w in list(self.explorers):
+            w.location_moved(old, new)
 
     def _look_for_rclone_mounts(self):
         """Mention (once per mount) rclone mounts set up outside Caracal that it can take over."""

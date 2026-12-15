@@ -436,6 +436,12 @@ class ExplorerWindow(QMainWindow):
         self.stuck_btn.clicked.connect(self.ctl.show_mount_check)
         self.stuck_btn.hide()
         sb.addPermanentWidget(self.stuck_btn)
+        self.dup_btn = QToolButton()
+        self.dup_btn.setAutoRaise(True)
+        self.dup_btn.setStyleSheet("color: #c77700; font-weight: bold;")
+        self.dup_btn.clicked.connect(self._merge_clicked)
+        self.dup_btn.hide()
+        sb.addPermanentWidget(self.dup_btn)
         self.index_btn = QToolButton()
         self.index_btn.setAutoRaise(True)
         self.index_btn.clicked.connect(self._index_clicked)
@@ -448,6 +454,7 @@ class ExplorerWindow(QMainWindow):
         if getattr(self.ctl, "index", None) is not None:
             self.ctl.index.changed.connect(self._index_timer.start)
         self.set_stuck_warning(getattr(self.ctl, "stuck_mounts", []))
+        self.set_duplicate_warning(getattr(self.ctl, "duplicates", []) if not self.embedded else [])
         self.refresh_version()
         self.sb_details = self._tbtn("details-view", "Details (Ctrl+Shift+6)",
                                      lambda: self.set_view("details"))
@@ -827,6 +834,31 @@ class ExplorerWindow(QMainWindow):
                                       "Flatpak apps) from opening:\n%s\n\nClick to check and "
                                       "fix." % "\n".join(m["path"] for m in stuck))
         self.stuck_btn.setVisible(bool(stuck))
+
+    def set_duplicate_warning(self, dups):
+        self._dups = list(dups) if isinstance(dups, (list, tuple)) else []
+        if self._dups:
+            names = sorted({d["loc"].name for d in self._dups})
+            self.dup_btn.setText("⧉ %s mounted twice" % (names[0] if len(names) == 1
+                                                         else "%d drives" % len(names)))
+            self.dup_btn.setToolTip("\n".join("%s: %s and %s" % (d["loc"].name, d["loc"].mount_point,
+                                                                 d["mount_point"]) for d in self._dups)
+                                    + "\n\nClick to keep just one.")
+        self.dup_btn.setVisible(bool(self._dups))
+
+    def _merge_clicked(self):
+        dups = getattr(self, "_dups", [])
+        if dups:
+            self.ctl.merge_duplicate(dups[0], self)
+
+    def location_moved(self, old, new):
+        """A location now mounts somewhere else: follow it if we were inside."""
+        loc = self.current_location()
+        if loc == old or loc.startswith(old + "/"):
+            self.go(new + loc[len(old):])
+        self.nav.pinned = [new + p[len(old):] if p == old or p.startswith(old + "/") else p
+                           for p in self.nav.pinned]
+        self._drives_changed()
 
     def update_window_icon(self):
         """Explorer windows show a folder like Windows does, unless an app icon was chosen
@@ -1736,6 +1768,11 @@ class ExplorerWindow(QMainWindow):
             if l_.spec.get("imported_from"):
                 m.addAction("Hand back to the original rclone setup…", lambda: self._hand_back(l_))
             m.addSeparator()
+            dup = next((d for d in getattr(self, "_dups", []) if d["loc"].id == l_.id), None)
+            if dup:
+                m.addAction("Mounted twice: keep just one…",
+                            lambda: self.ctl.merge_duplicate(dup, self))
+            m.addAction("Move to another folder…", lambda: self.ctl.move_location(l_, self))
             m.addAction(theme.get().icon("properties"), "Edit…", lambda: self.add_network_location(edit=l_))
             m.addAction(theme.get().icon("delete"), "Remove…", lambda: self._remove_user(l_))
 
