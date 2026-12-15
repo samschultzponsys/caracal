@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from PySide6.QtCore import (QAbstractItemModel, QDateTime, QFileInfo, QFileSystemWatcher,
                             QMimeData, QMimeDatabase, QModelIndex, QObject, QSize, Qt, QTimer,
                             QUrl, Signal)
-from PySide6.QtGui import QFont, QIcon, QImage, QImageReader, QPixmap
+from PySide6.QtGui import QColor, QFont, QIcon, QImage, QImageReader, QPixmap
 from PySide6.QtWidgets import QApplication
 import shiboken6
 
@@ -30,6 +30,10 @@ from caracal.explorer.columns import (COLUMNS, DATE, NAME, SIZE, TYPE, date_buck
 THUMB_EXTS = {"jpg", "jpeg", "png", "gif", "bmp", "webp", "tif", "tiff", "svg", "ico", "xpm",
               "heic", "avif"}
 GROUP_ROLE = Qt.UserRole + 10
+MARK_COLORS = {"only": "#30a46c", "newer": "#0090ff", "older": "#f76b15", "differ": "#e5484d"}
+MARK_TEXT = {"only": "Only on this side", "newer": "Newer on this side",
+             "older": "Older on this side (the other side is newer)",
+             "differ": "Same date, different size"}
 
 
 @dataclass
@@ -148,6 +152,7 @@ class DirModel(QAbstractItemModel):
         self.error = ""
         self.stale_error = ""
         self.filters = {}
+        self.marks = {}             # name -> compare mark ("only"/"newer"/"older"/"differ")
         self.beginResetModel()
         self.entries, self.groups, self.all_entries = [], [], []
         self._by_path = {}
@@ -163,6 +168,7 @@ class DirModel(QAbstractItemModel):
     def reload(self):
         if not self.root:
             return
+        self.marks = {}             # a compare's marks are stale once the folder changes
         self._gen += 1
         gen, root = self._gen, self.root
         self.stopped = ""
@@ -626,6 +632,13 @@ class DirModel(QAbstractItemModel):
                         return icon
                     self._request_thumb(e, ext in thumbs.VIDEO_EXTS, pdf=pdf)
             return theme.get().name_icon(e.name, e.is_dir)
+        if role == Qt.BackgroundRole and getattr(self, "marks", None) and e.name in self.marks:
+            c = QColor(MARK_COLORS[self.marks[e.name]])
+            c.setAlpha(60)
+            return c
+        if role == Qt.ToolTipRole and col == NAME and getattr(self, "marks", None) and \
+                e.name in self.marks:
+            return MARK_TEXT[self.marks[e.name]]
         if role == Qt.TextAlignmentRole and cols.right_aligned(col):
             return int(Qt.AlignRight | Qt.AlignVCenter)
         if role == Qt.ForegroundRole and col != NAME:

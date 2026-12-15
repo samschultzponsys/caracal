@@ -290,6 +290,20 @@ class SplitViewTest(unittest.TestCase):
         spin(50)
         w._nav_go(a)
         self.assertEqual(o.current_location(), a)       # the left pane follows the side in use
+        # swap, then compare (f.txt is on both sides; g.txt only on the left)
+        with open(os.path.join(a, "g.txt"), "w") as fh:
+            fh.write("y")
+        w.go(a)
+        o.go(b)
+        w.swap_sides()
+        self.assertEqual((w.current_location(), o.current_location()), (b, a))
+        w.swap_sides()
+        from unittest import mock
+        from PySide6.QtWidgets import QMessageBox
+        with mock.patch.object(QMessageBox, "exec", lambda self_: 0):
+            w.compare_sides()
+            self.assertTrue(wait(lambda: w.model.marks.get("g.txt") == "only"))
+        self.assertNotIn("f.txt", w.model.marks)
         w.set_split(False)
         self.assertIsNone(w.other)
         w.close()

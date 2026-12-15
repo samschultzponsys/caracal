@@ -184,6 +184,11 @@ class ExplorerWindow(QMainWindow):
         self.address.add_trailing(self.addr_drop)
         self.refresh_btn.setIconSize(QSize(14, 14))
         self.address.add_trailing(self.refresh_btn)
+        self.swap_btn = self._tbtn("refresh", "Swap the two sides")
+        self.swap_btn.setText("⇄")
+        self.swap_btn.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        self.swap_btn.clicked.connect(lambda: self.swap_sides())
+        self.swap_btn.hide()                     # shown on the right side of a split view
         ah.setSpacing(2)
         self.search = QLineEdit()
         self.search.setObjectName("SearchBox")
@@ -201,6 +206,7 @@ class ExplorerWindow(QMainWindow):
         self.search.textChanged.connect(self._search_text_changed)
         self.search.returnPressed.connect(self._search_enter)
         ah.addWidget(self.search)
+        ah.addWidget(self.swap_btn)
         v.addWidget(arow)
 
         # Command bar
@@ -505,6 +511,7 @@ class ExplorerWindow(QMainWindow):
             ("Ctrl+Shift+5", lambda: self.set_view("list")), ("Ctrl+Shift+6", lambda: self.set_view("details")),
         ]
         keys.append(("Ctrl+Shift+S", lambda: self.set_split(self.other is None)))
+        keys.append(("F6", self.focus_other_side))
         self._key_actions = []
         for seq, fn in keys:
             if self.embedded and seq == "Ctrl+Shift+S":
@@ -550,8 +557,13 @@ class ExplorerWindow(QMainWindow):
 
     def _update_tabrow(self):
         default = self.layout_style != "win10"
-        self.tabrow.setVisible(not self.embedded and (explorer_setting(self.settings, "tabs", default)
-                                                      or self.tabbar.count() > 1))
+        if self.embedded:
+            # the right side of a split view shows its tab strip once it has tabs
+            self.tabrow.setVisible(self.tabbar.count() > 1 and
+                                   explorer_setting(self.settings, "split_tabs", True))
+            return
+        self.tabrow.setVisible(explorer_setting(self.settings, "tabs", default)
+                               or self.tabbar.count() > 1)
 
     def _fill_recent_menu(self):
         m = self.recent_menu
@@ -1330,6 +1342,9 @@ class ExplorerWindow(QMainWindow):
             a = show.addAction(label, fn)
             a.setCheckable(True)
             a.setChecked(on)
+        if self.other_side() is not None:
+            show.addAction("Swap sides", self.swap_sides)
+            show.addAction("Compare the two sides", self.compare_sides)
 
     def _fill_sort_menu(self):
         m = self.sort_menu
@@ -2294,10 +2309,14 @@ class ExplorerWindow(QMainWindow):
     # file operations
     # ======================================================================
 
-    def run_op(self, kind, sources, dest=None):
+    def run_op(self, kind, sources, dest=None, on_conflict=None):
+        """on_conflict: answer every "already exists" question the same way (fileops.REPLACE,
+        SKIP or KEEP_BOTH) instead of asking."""
         if not sources:
             return
         op = FileOpRunner(self, kind, sources, dest)
+        if on_conflict:
+            op.op._apply_all = on_conflict
         self._ops = [o for o in getattr(self, "_ops", []) if not o.finished] + [op]
         op.start()
 
@@ -2401,6 +2420,7 @@ class ExplorerWindow(QMainWindow):
             other.nav.hide()
             other.preview.hide()
             other.version_label.hide()
+            other.swap_btn.show()
             self.other = other
             i = self.split.indexOf(self.content) + 1
             self.split.insertWidget(i, other)
@@ -2463,6 +2483,77 @@ class ExplorerWindow(QMainWindow):
         if self.embedded:
             return getattr(self, "owner", None)
         return self.other
+
+    def compare_sides(self):
+        """Mark what differs between the two sides: green = only on this side, blue = newer
+        here, orange = older here, red = same date but a different size. Then offer to copy
+        the missing and newer files across."""
+        from caracal.explorer import compare
+        main = self.owner if self.embedded else self
+        other = main.other
+        if other is None:
+            return
+        left, right = main.current_location(), other.current_location()
+        if not (left and right and left.startswith("/") and right.startswith("/")):
+            main.status.setText("Both sides need to show a folder to compare them.")
+            return
+        hidden = explorer_setting(self.settings, "show_hidden", False)
+
+        def done(res, err):
+            if err or res is None:
+                main.status.setText("Couldn't compare: %s" % err)
+                return
+            main.model.marks = compare.marks(res, "left")
+            other.model.marks = compare.marks(res, "right")
+            for w in (main, other):
+                w.model._emit_all_changed()
+            n = {k: len(v) for k, v in res.items()}
+            summary = ("%d only on the left, %d only on the right, %d newer on the left, "
+                       "%d newer on the right, %d differ in size, %d the same." % (
+                           n["only_left"], n["only_right"], n["newer_left"], n["newer_right"],
+                           n["differ"], n["same"]))
+            main.status.setText("Compared: " + summary)
+            to_right = res["only_left"] + res["newer_left"]
+            to_left = res["only_right"] + res["newer_right"]
+            if not (to_right or to_left):
+                QMessageBox.information(main, "Compare", "Both sides match.\n\n" + summary)
+                return
+            box = QMessageBox(QMessageBox.Question, "Compare", summary, parent=main)
+            box.setInformativeText("Copy the missing and newer files across? Newer files "
+                                   "replace the older copies.")
+            b_right = box.addButton("Left → right (%d)" % len(to_right), QMessageBox.AcceptRole) \
+                if to_right else None
+            b_left = box.addButton("Right → left (%d)" % len(to_left), QMessageBox.AcceptRole) \
+                if to_left else None
+            b_both = box.addButton("Both ways", QMessageBox.AcceptRole) \
+                if to_right and to_left else None
+            box.addButton("Just show me", QMessageBox.RejectRole)
+            box.exec()
+            hit = box.clickedButton()
+            if hit is not None and hit in (b_right, b_both):
+                main.run_op("copy", [os.path.join(left, n_) for n_ in to_right], right,
+                            on_conflict=fileops.REPLACE)
+            if hit is not None and hit in (b_left, b_both):
+                other.run_op("copy", [os.path.join(right, n_) for n_ in to_left], left,
+                             on_conflict=fileops.REPLACE)
+        run_async(main, lambda: compare.compare(left, right, hidden), done)
+
+    def focus_other_side(self):
+        """F6: jump to the other side of a split view."""
+        side = self.other_side()
+        if side is not None:
+            side.current_view().setFocus()
+
+    def swap_sides(self):
+        """Swap the folders shown on the two sides of a split view."""
+        main = self.owner if self.embedded else self
+        other = main.other
+        if other is None:
+            return
+        a, b = main.current_location(), other.current_location()
+        if a and b:
+            main.go(b)
+            other.go(a)
 
     def to_other_side(self, kind):
         """Copy or move the selection into the folder shown on the other side."""
