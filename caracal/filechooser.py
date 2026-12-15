@@ -519,6 +519,13 @@ class FileChooserDialog(QDialog):
         self.nav.pinned = pins.load(self.settings)
         self.nav.saved_searches = savedsearch.load(self.settings)
         try:
+            from caracal.explorer import tags
+            if self.settings.value("explorer/tags", True) not in (False, "false"):
+                table = tags.colors(self.settings)
+                self.nav.tags = [(n, table.get(n.lower())) for n in tags.in_use(self.settings)]
+        except Exception:
+            self.nav.tags = []
+        try:
             from caracal.model import load_drives, refresh_states
             drives = load_drives()
             refresh_states(drives)
@@ -582,9 +589,37 @@ class FileChooserDialog(QDialog):
             n += 1
         self.status.setText("%d recent file%s" % (n, "" if n == 1 else "s"))
 
+    def show_tagged(self, name):
+        """Items tagged name, as a list (like search results), filtered by the dialog's types."""
+        from caracal.explorer import tags, theme
+        self.search_gen += 1
+        self.results.clear()
+        self.content.setCurrentWidget(self.results)
+        globs = getattr(self, "_glob_cache", None)
+        want_dirs = self.req.directory or self.req.mode == SAVE_FILES
+        n = 0
+        for p in sorted(tags.tagged(self.settings, name), key=lambda p: os.path.basename(p).lower()):
+            is_dir = fsinfo.isdir(p)
+            if want_dirs and not is_dir or not is_dir and not name_matches(os.path.basename(p), globs):
+                continue
+            it = QTreeWidgetItem([os.path.basename(p), os.path.dirname(p)])
+            it.setIcon(0, theme.get().icon("folder") if is_dir else theme.file_info_icon(p))
+            it.setData(0, Qt.UserRole, p)
+            it.setToolTip(0, p)
+            self.results.addTopLevelItem(it)
+            n += 1
+        self.status.setText("%d item%s tagged “%s”" % (n, "" if n == 1 else "s", name))
+
     def _nav_clicked(self, loc):
         if loc == "caracal:recent":
             self.show_recent()
+            return
+        if loc.startswith("caracal:tag:"):
+            self.show_tagged(loc[len("caracal:tag:"):])
+            return
+        if loc == "caracal:tags":
+            idx = self.nav.currentIndex()
+            self.nav.setExpanded(idx, not self.nav.isExpanded(idx))
             return
         if loc.startswith("search:"):
             from caracal.explorer import savedsearch

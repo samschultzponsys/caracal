@@ -19,9 +19,27 @@ from caracal import fsinfo
 from caracal.explorer import theme, thumbs
 from caracal.model import format_size
 
-PSEUDO = {"caracal:home": ("Home", "home"), "caracal:thispc": ("This PC", "this-pc"),
-          "caracal:network": ("Network", "network"), "caracal:search": ("Search", "search"),
-          "caracal:recent": ("Recent files", "recent")}
+TAG_PREFIX = "caracal:tag:"
+
+
+class _Pseudo(dict):
+    """Built-in pages, plus one page per tag ("caracal:tag:<name>")."""
+
+    def __contains__(self, loc):
+        return dict.__contains__(self, loc) or (isinstance(loc, str) and loc.startswith(TAG_PREFIX))
+
+    def __getitem__(self, loc):
+        if isinstance(loc, str) and loc.startswith(TAG_PREFIX) and not dict.__contains__(self, loc):
+            return ("Tag: " + loc[len(TAG_PREFIX):], "tag")
+        return dict.__getitem__(self, loc)
+
+    def get(self, loc, default=None):
+        return self[loc] if loc in self else default
+
+
+PSEUDO = _Pseudo({"caracal:home": ("Home", "home"), "caracal:thispc": ("This PC", "this-pc"),
+                  "caracal:network": ("Network", "network"), "caracal:search": ("Search", "search"),
+                  "caracal:recent": ("Recent files", "recent"), "caracal:tags": ("Tags", "tag")})
 
 
 LABEL_OVERRIDES = {}   # pseudo location -> user's name (e.g. "This PC" for home)

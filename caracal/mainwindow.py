@@ -1564,12 +1564,16 @@ class MainWindow(QMainWindow):
                 "recover_dead": bool(setting(self.settings, "watch_recover_dead")),
                 "sweep_all": bool(setting(self.settings, "watch_sweep_all"))}
 
-    def preferences(self):
+    def preferences(self, page=None, search=""):
         parent = self.explorers[-1] if self.explorers and not self.isVisible() else self
         before = self._watch_conf()
         from caracal import indexstore
         storage_before = indexstore.chosen_mode()
         dlg = PreferencesDialog(self.settings, parent)
+        if page:
+            dlg.pages.show_page(page)
+        if search:
+            dlg.pages.search.setText(search)
         if dlg.exec() or getattr(dlg, "imported", False):
             choice = getattr(dlg, "storage_choice", storage_before)
             if choice != storage_before:

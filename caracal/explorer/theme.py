@@ -46,6 +46,7 @@ ICON_SLOTS = {
     "up": ("Up one level", ["go-up"]),
     "refresh": ("Refresh", ["view-refresh"]),
     "search": ("Search", ["system-search", "edit-find"]),
+    "tag": ("Tag", ["tag", "tag-symbolic", "bookmark-new", "emblem-favorite"]),
     "recent": ("Recent files", ["document-open-recent", "folder-recent", "appointment-recent"]),
     "new": ("New menu", ["list-add", "document-new"]),
     "new-folder": ("New folder", ["folder-new"]),

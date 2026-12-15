@@ -308,6 +308,63 @@ class TagsTest(unittest.TestCase):
         w.settings.setValue("explorer/tags", True)
         w.close()
 
+    def test_tags_nav_and_page(self):
+        from caracal.explorer import tags
+        from caracal.explorer.window import ExplorerWindow
+        root = tempfile.mkdtemp(dir=_TMP.name)
+        f = os.path.join(root, "plan.txt")
+        open(f, "w").close()
+        if not tags.supported(root):
+            self.skipTest("no user xattrs here")
+        _fake_drive(root)
+        w = ExplorerWindow(_Ctl(), root)
+        w.show()
+        w.set_tag([f], "green", True)
+        self.assertIsNotNone(_find(w.nav, "caracal:tags"))
+        self.assertIsNotNone(_find(w.nav, "caracal:tag:green"))
+        shown = []
+        orig = w.tiles.set_sections
+        w.tiles.set_sections = lambda secs, **kw: (shown.append(secs), orig(secs, **kw))
+        w.go("caracal:tag:green")
+        self.assertTrue(wait(lambda: shown and shown[-1][0][1]))
+        self.assertEqual([t.key for t in shown[-1][0][1]], [f])
+        self.assertEqual(w.tabbar.tabText(w.tabbar.currentIndex()), "Tag: green")
+        # untagged outside Caracal: the page forgets it
+        tags.set_tags(f, [])
+        w.go("caracal:tags")
+        w.go("caracal:tag:green")
+        self.assertTrue(wait(lambda: "Nothing tagged" in shown[-1][0][0]))
+        self.assertEqual(tags.in_use(w.settings), [])
+        w.close()
+
+
+class CommandSearchTest(unittest.TestCase):
+    def test_palette(self):
+        from caracal.explorer.palette import CommandPalette
+        from caracal.explorer.window import ExplorerWindow
+        root = tempfile.mkdtemp(dir=_TMP.name)
+        os.mkdir(os.path.join(root, "sub"))
+        _fake_drive(root)
+        w = ExplorerWindow(_Ctl(), root)
+        w.show()
+        cmds = w.commands()
+        titles = [c.title for c in cmds]
+        self.assertIn("New folder", titles)
+        self.assertIn("Space map…", titles)
+        p = CommandPalette(cmds, w)
+        p.show()
+        p.edit.setText("nfol")
+        self.assertEqual(p.list.item(0).data(Qt.UserRole).title, "New folder")
+        p.edit.setText("hidden")
+        self.assertIn("hidden", p.list.item(0).text())
+        called = []
+        from caracal.commands import Command
+        p.cmds = [Command("Do thing", lambda: called.append(1))]
+        p.edit.setText("do")
+        QApplication.sendEvent(p.edit, QKeyEvent(QEvent.KeyPress, Qt.Key_Return, Qt.NoModifier))
+        self.assertEqual(called, [1])
+        w.close()
+
 
 class SplitViewTest(unittest.TestCase):
     def test_split_view(self):

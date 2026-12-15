@@ -78,6 +78,8 @@ FEATURES = (
             "match is removed and reported. Safer on flaky networks, but copies take longer.",
             default=False),
     # tools
+    Feature("features/command_search", "Tools", "Command search (Ctrl+Shift+P)",
+            "Type a few letters to run any command, open a folder, drive, tag or setting."),
     Feature("features/duplicate_finder", "Tools", "Find duplicate files",
             "Right-click a folder → Find duplicate files…; works across several shares."),
     Feature("features/space_map", "Tools", "Space map",
@@ -89,6 +91,8 @@ FEATURES = (
     # tags
     Feature("explorer/tags", "Tags", "Tags (right-click → Tags, Tags column, tag: search)"),
     Feature("explorer/tag_tint", "Tags", "Tint items with their tag's colour"),
+    Feature("features/tags_nav", "Tags", "Tags section in the navigation pane",
+            "Lists every tag in use; click one to see what carries it. Also in the Open/Save dialog."),
     # windows and sessions
     Feature("features/tabs_middle_click", "Windows and sessions", "Middle-click opens a folder in a new tab"),
     Feature("features/session_restore", "Windows and sessions", "Reopen my Explorer windows",

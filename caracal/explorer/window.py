@@ -520,6 +520,8 @@ class ExplorerWindow(QMainWindow):
         ]
         keys.append(("Ctrl+Shift+S", lambda: self.set_split(self.other is None)))
         keys.append(("F6", self.focus_other_side))
+        if features.on("features/command_search"):
+            keys.append(("Ctrl+Shift+P", self.command_search))
         self._key_actions = []
         for seq, fn in keys:
             if self.embedded and seq == "Ctrl+Shift+S":
@@ -713,9 +715,17 @@ class ExplorerWindow(QMainWindow):
         self.version_label.setText(html + "&nbsp;&nbsp;|")
         self.version_label.setToolTip(tip)
 
+    def _tags_for_nav(self):
+        from caracal.explorer import tags
+        if not self.model.tags_on():
+            return []
+        table = tags.colors(self.settings)
+        return [(n, table.get(n.lower())) for n in tags.in_use(self.settings)]
+
     def _rebuild_nav(self):
         """Rebuild the navigation tree and re-highlight the folder we're in."""
         self.nav.hidden = self._load_nav_hidden()
+        self.nav.tags = self._tags_for_nav()
         self.nav.rebuild()
         self.address.refresh_names()
         loc = self.current_location() if hasattr(self, "tabs_state") else None
@@ -1522,6 +1532,39 @@ class ExplorerWindow(QMainWindow):
                                        ago(ts)))
                      for p, ts in recent_files(150, self.settings)]
             sections = [("Recent files", items)]
+        elif loc == "caracal:tags":
+            from caracal.explorer import tags
+            table = tags.colors(self.settings)
+            items = [Tile("caracal:tag:" + n, _dot_icon(table.get(n.lower())) if table.get(n.lower())
+                          else theme.get().icon("tag"), n.capitalize() if n.lower() in
+                          tags.DEFAULT_COLORS else n, "%d items" % len(tags.tagged(self.settings, n,
+                                                                                    check=False)))
+                     for n in tags.in_use(self.settings)]
+            sections = [("Tags", items)] if items else [("Nothing is tagged yet — right-click a "
+                                                         "file → Tags", [])]
+        elif loc.startswith("caracal:tag:"):
+            from caracal.explorer import tags
+            name = loc[len("caracal:tag:"):]
+            self.tiles.set_sections([("Tagged “%s” — checking…" % name, [])])
+            self.content.setCurrentWidget(self.tiles)
+
+            def done(res, _err, loc=loc, name=name):
+                paths, changed = res or ([], None)
+                if changed is not None:
+                    tags.save_items(self.settings, changed)
+                if self.current_location() != loc:
+                    return
+                items = [Tile(p, theme.get().icon("folder") if fsinfo.isdir_or_assume(p)
+                              else theme.file_info_icon(p), os.path.basename(p.rstrip("/")) or p,
+                              os.path.dirname(p).replace(os.path.expanduser("~"), "~"))
+                         for p in sorted(paths or [], key=lambda p: os.path.basename(p).lower())]
+                self.tiles.set_sections(
+                    [("Tagged “%s”" % name, items)] if items else
+                    [("Nothing tagged “%s” (only items tagged in Caracal are listed)" % name, [])],
+                    single_click=explorer_setting(self.settings, "single_click", False))
+            items = tags._items(self.settings)
+            run_async(self, lambda: tags.check_items(items, name), done)
+            return
         elif loc == "caracal:thispc":
             folders = [Tile(path, theme.get().icon("folder"), name, "") for name, path, _i in
                        places.user_dirs()]
@@ -1578,6 +1621,13 @@ class ExplorerWindow(QMainWindow):
                         lambda: PropertiesDialog([key], self).exec())
         elif key.startswith("net:"):
             self._net_actions(m, key)
+        cur = self.current_location()
+        if key.startswith("/") and cur.startswith("caracal:tag:"):
+            name = cur[len("caracal:tag:"):]
+            m.addSeparator()
+            m.addAction("Open file location", lambda: (self.go(os.path.dirname(key)),
+                                                       QTimer.singleShot(300, lambda: self.select_paths([key]))))
+            m.addAction("Remove tag “%s”" % name, lambda: self.set_tag([key], name, False))
         if key.startswith("/") and self.current_location() in ("caracal:recent", "caracal:home") \
                 and not fsinfo.isdir(key):
             from caracal.explorer import recent
@@ -1664,7 +1714,8 @@ class ExplorerWindow(QMainWindow):
             mp = self._net_mount_point(loc)
             if mp and fsinfo.is_mounted(mp):
                 self._index_menu(m, mp)
-        elif loc in ("caracal:home", "caracal:thispc", "caracal:network"):
+        elif loc in ("caracal:home", "caracal:thispc", "caracal:network", "caracal:tags") \
+                or loc.startswith("caracal:tag:"):
             m.addAction(t.icon("open"), "Open", lambda: self.go(loc))
             m.addAction("Open in new tab", lambda: self.new_tab(loc))
         # Hide this item
@@ -2927,9 +2978,14 @@ class ExplorerWindow(QMainWindow):
             except OSError as exc:
                 failed.append("%s: %s" % (os.path.basename(p), exc.strerror or exc))
                 continue
+            tags.record(self.settings, p, new)
             for w in (self, self.other_side()):
                 if w is not None:
                     w.model.set_entry_tags(p, new)
+        if [n for n, _c in self._tags_for_nav()] != [n for n, _c in self.nav.tags]:
+            self._rebuild_nav()
+        if self.current_location().startswith("caracal:tag"):
+            self._show_page(self.current_location())
         if failed:
             QMessageBox.warning(self, "Tags", "This drive can't store tags on some items (it "
                                 "doesn't support extended attributes):\n\n" + "\n".join(failed[:10]))
@@ -3141,6 +3197,117 @@ class ExplorerWindow(QMainWindow):
         if not self.in_trash():
             self._space_tools_menu(m, loc)
         m.addAction(t.icon("properties"), "Properties", self.properties)
+
+    def command_search(self):
+        from caracal.explorer.palette import CommandPalette
+        CommandPalette(self.commands(), self).show()
+
+    def commands(self):
+        """Everything the command search (Ctrl+Shift+P) offers."""
+        from caracal.commands import Command as C
+        from caracal.explorer import savedsearch, tags
+        loc = self.current_location()
+        real = bool(loc) and loc not in PSEUDO
+        sel = self.selected_paths() if real else []
+        ctl = self.ctl
+        out = [
+            C("Back", self.back, "Go", "Alt+Left"), C("Forward", self.forward, "Go", "Alt+Right"),
+            C("Up one level", self.up, "Go", "Alt+Up"), C("Refresh", self.refresh, "View", "F5"),
+            C("Edit the address", self.address.start_edit, "Go", "Ctrl+L", "path type location"),
+            C("Search this folder", self._focus_search, "Search", "Ctrl+F", "find"),
+            C("New tab", lambda: self.new_tab(None), "Window", "Ctrl+T"),
+            C("Close tab", self.close_current_tab, "Window", "Ctrl+W"),
+            C("New window", lambda: ctl.open_explorer(loc), "Window", "Ctrl+N"),
+            C("Show or hide the preview pane", self.toggle_preview, "View", "Alt+P", "details pane"),
+            C("Show or hide the navigation pane", self.toggle_nav, "View", "", "sidebar left"),
+            C("Show or hide hidden files", self.toggle_hidden, "View", "Ctrl+H", "dotfiles"),
+            C("Show or hide file name extensions", self.toggle_ext, "View"),
+            C("Choose columns…", self.choose_columns, "View", "", "details"),
+        ]
+        for key, (label, _s) in VIEW_MODES.items():
+            out.append(C("%s view" % label, lambda k=key: self.set_view(k), "View", "", "icons layout"))
+        if not self.embedded and features.on("features/split_view"):
+            out.append(C("Split view on or off", lambda: self.set_split(self.other is None), "View",
+                         "Ctrl+Shift+S", "two panes dual side by side"))
+        if self.other_side() is not None and features.on("features/compare"):
+            out.append(C("Compare the two sides", self.compare_sides, "Tools", "", "diff"))
+        if real:
+            out += [C("New folder", self.new_folder, "File", "Ctrl+Shift+N", "create directory"),
+                    C("Paste", self.paste, "File", "Ctrl+V"),
+                    C("Select all", self.select_all, "File", "Ctrl+A"),
+                    C("Open in terminal", lambda: self.open_terminal(loc), "Tools", "", "shell console"),
+                    C("Pin this folder to Quick access", lambda: self.pin(loc), "File", "", "favourite"),
+                    C("Properties of this folder", lambda: PropertiesDialog([loc], self).exec(),
+                      "File")]
+            if features.on("features/duplicate_finder"):
+                out.append(C("Find duplicate files…", lambda: self.find_duplicates(loc), "Tools",
+                             "", "same identical copies"))
+            if features.on("features/space_map"):
+                out.append(C("Space map…", lambda: self.space_map(loc), "Tools", "",
+                             "disk usage size treemap what takes room"))
+        if sel:
+            out += [C("Rename", self.rename, "File", "F2"), C("Delete", lambda: self.delete(), "File", "Del",
+                                                               "trash remove"),
+                    C("Copy", lambda: self.copy_selection(), "File", "Ctrl+C"),
+                    C("Cut", lambda: self.copy_selection(cut=True), "File", "Ctrl+X"),
+                    C("Copy as path", self.copy_path, "File", "Ctrl+Shift+C"),
+                    C("Properties", self.properties, "File", "Alt+Enter")]
+            if len(sel) > 1:
+                out.append(C("Rename all selected…", lambda: self.batch_rename(sel), "File", "",
+                             "batch bulk"))
+            if self.model.tags_on():
+                for n in tags.known(self.settings):
+                    out.append(C("Tag selection “%s”" % n, lambda n=n: self.set_tag(sel, n, True),
+                                 "Tags", "", "label colour"))
+        if self.undo_stack:
+            out.append(C("Undo", self.undo, "File", "Ctrl+Z"))
+        if self.in_trash():
+            out.append(C("Empty Trash", self.empty_trash, "File"))
+        # places
+        for p in self.nav.pinned:
+            out.append(C(os.path.basename(p.rstrip("/")) or p, lambda p=p: self.go(p), "Go to", "",
+                         p))
+        for name, path, _i in places.user_dirs():
+            out.append(C(name, lambda p=path: self.go(p), "Go to", "", path))
+        for d in getattr(ctl, "drives", []) or []:
+            out.append(C(d.name, lambda d=d: self.go("net:sys:" + d.id), "Go to", "",
+                         "network drive " + (d.remote or "")))
+        for l_ in self.nav.locations:
+            out.append(C(l_.name, lambda l_=l_: self.go("net:user:" + l_.id), "Go to", "",
+                         "network location " + (l_.remote or "")))
+        out += [C("This PC", lambda: self.go("caracal:thispc"), "Go to", "", "computer drives"),
+                C("Network", lambda: self.go("caracal:network"), "Go to"),
+                C("Recent files", lambda: self.go("caracal:recent"), "Go to"),
+                C("Trash", lambda: self.go("trash:"), "Go to", "", "recycle bin")]
+        for ss in savedsearch.load(self.settings):
+            out.append(C(ss.get("name") or ss["query"], lambda i=ss["id"]: self.go("search:" + i),
+                         "Saved search", "", ss["query"]))
+        if self.model.tags_on():
+            for n in tags.in_use(self.settings):
+                out.append(C(n, lambda n=n: self.go("caracal:tag:" + n), "Tag", "", "tagged"))
+        # app
+        if hasattr(ctl, "preferences"):
+            out.append(C("Preferences…", ctl.preferences, "Caracal", "", "settings options"))
+            for page in ("General", "Explorer", "Views and previews", "Copying", "Search",
+                         "Network drives", "System tray", "Appearance", "Features",
+                         "Backup and sync"):
+                out.append(C(page, lambda p=page: ctl.preferences(page=p), "Settings", "",
+                             "preferences options"))
+            from caracal import features as F
+            for f in F.FEATURES:
+                out.append(C(f.title, lambda f=f: ctl.preferences(page="Features", search=f.title),
+                             "Feature", "", "turn on off enable disable switch " + f.section))
+        for name, attr, words in (("Add network location…", "add_network_location", "map drive smb nfs sftp"),
+                                  ("Browse the network…", "browse_and_add", "find servers shares"),
+                                  ("Fast search index status", "show_index_status", "indexing"),
+                                  ("What's new", "show_changelog", "changelog version"),
+                                  ("Check for updates", "check_updates", "upgrade"),
+                                  ("About Caracal", "show_about", "")):
+            target = self if hasattr(self, attr) and attr == "add_network_location" else ctl
+            fn = getattr(target, attr, None)
+            if callable(fn):
+                out.append(C(name, fn, "Caracal", "", words))
+        return out
 
     def _space_tools_menu(self, m, path):
         if not path or path.startswith("caracal:") or not fsinfo.isdir(path):

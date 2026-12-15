@@ -21,6 +21,22 @@ LOADING = Qt.UserRole + 4       # placeholder row while subfolders load
 STATUS = Qt.UserRole + 5        # network drive dot: "up", "busy", "down"
 
 _WATCH = {"t": 0.0, "data": {}}
+_COLOR_NAMES = ("red", "orange", "yellow", "green", "blue", "purple", "gray")
+
+
+def dot_icon(color):
+    """A small filled circle in a tag's colour."""
+    from PySide6.QtGui import QColor, QIcon, QPixmap
+    pm = QPixmap(14, 14)
+    pm.fill(Qt.transparent)
+    if color:
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QColor(0, 0, 0, 90))
+        p.setBrush(QColor(color))
+        p.drawEllipse(2, 2, 10, 10)
+        p.end()
+    return QIcon(pm)
 
 
 def watchdog_state():
@@ -127,6 +143,7 @@ class NavPane(QTreeView):
         self.labels = dict(LABEL_DEFAULTS)
         self.setItemDelegate(PinDelegate(self))
         self.root_map = {}
+        self.tags = []          # [(name, "#colour" or None)] tags in use, for the Tags section
 
     # -- building ----------------------------------------------------------------
 
@@ -260,6 +277,7 @@ class NavPane(QTreeView):
         win10 = self.style == "win10"
         out = [(self.label("quick" if win10 else "home"), "caracal:home"),
                ("    Recent files", "caracal:recent"),
+               ("Tags", "caracal:tags"),
                (self.label("thispc"), "caracal:thispc")]
         for name, path, _icon in places.user_dirs():
             out.append(("    " + name, path))
@@ -310,6 +328,14 @@ class NavPane(QTreeView):
             top.appendRow(it)
         if "caracal:home" not in self.hidden:
             sections.append([top])
+        if self.tags and features.on("features/tags_nav") and "caracal:tags" not in self.hidden:
+            tg = self._item("Tags", "tag", "caracal:tags")
+            for name, color in self.tags:
+                it = self._item(name.capitalize() if name.lower() in _COLOR_NAMES else name, "tag",
+                                "caracal:tag:" + name, icon=dot_icon(color) if color else None)
+                it.setToolTip("Everything tagged “%s”" % name)
+                tg.appendRow(it)
+            sections.append([tg])
         if not win10:
             sections.append([it for it in self._folder_items() if it.data(LOC) not in self.hidden])
         pc = self._item(self.label("thispc"), "this-pc", "caracal:thispc")
@@ -345,7 +371,11 @@ class NavPane(QTreeView):
             first = False
             for it in group:
                 root.appendRow(it)
-        for item, want in ((top, True), (pc, True), (net, not win10)):
+        tg_item = next((root.child(r) for r in range(root.rowCount())
+                        if root.child(r).data(LOC) == "caracal:tags"), None)
+        for item, want in ((top, True), (pc, True), (net, not win10), (tg_item, True)):
+            if item is None:
+                continue
             idx = self.model_.indexFromItem(item)
             if idx.isValid() and want:
                 self.expand(idx)

@@ -113,3 +113,82 @@ def remember(settings, tag):
             tag.lower() not in DEFAULT_COLORS:
         used.append(tag)
         settings.setValue("explorer/tags_used", json.dumps(used[-50:]))
+
+
+# -- where tags are -------------------------------------------------------------------
+# Tags live on the files (extended attributes), so finding "everything tagged red" would mean
+# reading every file. Caracal remembers what it tagged instead; the Tags section in the
+# navigation pane lists those, checking each one still carries the tag.
+
+ITEMS_KEY = "explorer/tagged_items"
+MAX_ITEMS = 5000
+
+
+def _items(settings):
+    import json
+    try:
+        d = json.loads(settings.value(ITEMS_KEY, "") or "{}")
+    except ValueError:
+        d = {}
+    return d if isinstance(d, dict) else {}
+
+
+def record(settings, path, tags):
+    """Remember path's tags (call after set_tags). An empty list forgets it."""
+    import json
+    d = _items(settings)
+    d.pop(path, None)
+    if tags:
+        d[path] = list(tags)
+    if len(d) > MAX_ITEMS:
+        for k in list(d)[:len(d) - MAX_ITEMS]:
+            del d[k]
+    settings.setValue(ITEMS_KEY, json.dumps(d))
+
+
+def in_use(settings):
+    """Tag names with at least one remembered item, in menu order."""
+    used = {t.lower() for v in _items(settings).values() if isinstance(v, list) for t in v
+            if isinstance(t, str)}
+    return [t for t in known(settings) if t.lower() in used]
+
+
+def tagged(settings, name, check=True):
+    """Paths remembered with tag name. check=True re-reads each file's tags and forgets the
+    ones that no longer have it (or are gone)."""
+    paths, items = check_items(_items(settings), name, check)
+    if items is not None:
+        save_items(settings, items)
+    return paths
+
+
+def check_items(d, name, check=True):
+    """(paths with tag name, updated items or None when nothing changed). Qt-free, so it can
+    run in a worker; save the result with save_items() on the UI thread."""
+    out, changed = [], False
+    d = dict(d)
+    for p, tl in list(d.items()):
+        if not isinstance(tl, list) or name.lower() not in [t.lower() for t in tl
+                                                             if isinstance(t, str)]:
+            continue
+        if check:
+            if not os.path.lexists(p):
+                del d[p]
+                changed = True
+                continue
+            now = get(p)
+            if now != tl:
+                if now:
+                    d[p] = now
+                else:
+                    del d[p]
+                changed = True
+                if name.lower() not in [t.lower() for t in now]:
+                    continue
+        out.append(p)
+    return out, (d if changed else None)
+
+
+def save_items(settings, d):
+    import json
+    settings.setValue(ITEMS_KEY, json.dumps(d))
