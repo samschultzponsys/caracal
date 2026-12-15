@@ -56,6 +56,7 @@ COLUMNS = (
     Column("authors", "Authors", "text", 20, "Document", True),
     Column("pages", "Pages", "num", 7, "Document", True),
     Column("content_created", "Content created", "date", 17, "Document", True),
+    Column("tags", "Tags", "text", 16),      # appended: saved column indices stay valid
 )
 NAME, DATE, TYPE, SIZE = range(4)
 BY_KEY = {c.key: i for i, c in enumerate(COLUMNS)}
@@ -64,7 +65,7 @@ BY_KEY_ALIASES = {"date": DATE, "type": TYPE, "name": NAME, "size": SIZE}
 CATEGORIES = ("General", "Image", "Media", "Document")
 # offered straight in the header's right-click menu (the rest are under "More…")
 COMMON = ("name", "date", "type", "size", "created", "accessed", "dimensions", "length",
-          "title", "authors", "path")
+          "title", "authors", "path", "tags")
 UNSPECIFIED = "Unspecified"
 
 
@@ -141,6 +142,9 @@ def value(col, e):
         return group_name(e.gid)
     if key == "permissions":
         return stat_mod.filemode(e.mode)
+    if key == "tags":
+        t = getattr(e, "tags", None)
+        return ", ".join(t) if t else ("" if t is not None else None)
     if key == "link":
         if not e.is_link:
             return ""

@@ -261,6 +261,54 @@ class _Ctl:
         return lambda *a, **k: None
 
 
+class TagsTest(unittest.TestCase):
+    def test_tag_column_tint_and_menu(self):
+        from caracal.explorer import columns, tags
+        from caracal.explorer.window import ExplorerWindow
+        root = tempfile.mkdtemp(dir=_TMP.name)
+        f = os.path.join(root, "f.txt")
+        with open(f, "w") as fh:
+            fh.write("x")
+        if not tags.supported(root):
+            self.skipTest("no user xattrs here")
+        _fake_drive(root)
+        w = ExplorerWindow(_Ctl(), root)
+        w.resize(1000, 600)
+        w.show()
+        self.assertTrue(wait(lambda: w.model.index_for_path(f).isValid()))
+        w.set_tag([f], "red", True)
+        w.set_tag([f], "project x", True)
+        self.assertEqual(tags.get(f), ["red", "project x"])
+        e = w.model._by_path[f]
+        self.assertEqual(e.tags, ["red", "project x"])
+        tcol = columns.index_of("tags")
+        idx = w.model.index_for_path(f)
+        self.assertEqual(w.model.data(idx.siblingAtColumn(tcol)), "red, project x")
+        self.assertIsNotNone(w.model.data(idx.siblingAtColumn(tcol), Qt.DecorationRole))
+        bg = w.model.data(idx, Qt.BackgroundRole)
+        self.assertEqual(bg.name(), QColor(tags.DEFAULT_COLORS["red"]).name())
+        self.assertIn("Tags: red, project x", w.model.data(idx, Qt.ToolTipRole))
+        # the menu ticks what's set; unticking removes it
+        from PySide6.QtWidgets import QMenu
+        m = QMenu()
+        w._tags_menu(m, [f])
+        checked = [a.text() for a in m.actions() if a.isChecked()]
+        self.assertEqual(sorted(checked), ["Red", "project x"])
+        w.set_tag([f], "red", False)
+        self.assertEqual(tags.get(f), ["project x"])
+        self.assertIsNone(w.model.data(idx, Qt.BackgroundRole))   # no coloured tag left
+        # a fresh load reads tags in the background (tint on, local disk)
+        w.model.reload() if hasattr(w.model, "reload") else w.refresh()
+        self.assertTrue(wait(lambda: (w.model._by_path.get(f) or e).tags == ["project x"]))
+        w.clear_tags([f])
+        self.assertEqual(tags.get(f), [])
+        # turned off: no menu, no reads
+        w.settings.setValue("explorer/tags", False)
+        self.assertFalse(w.model.tags_wanted())
+        w.settings.setValue("explorer/tags", True)
+        w.close()
+
+
 class SplitViewTest(unittest.TestCase):
     def test_split_view(self):
         from caracal.explorer.window import ExplorerWindow

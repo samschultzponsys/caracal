@@ -15,7 +15,7 @@ import shiboken6
 
 from PySide6.QtCore import (QItemSelectionModel, QModelIndex, QMimeData, QMimeDatabase, QObject, QRect, QSize,
                             Qt, QTimer, QUrl, Signal)
-from PySide6.QtGui import QAction, QDesktopServices, QKeySequence, QStandardItem, QStandardItemModel
+from PySide6.QtGui import QAction, QColor, QDesktopServices, QKeySequence, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QFrame, QHBoxLayout, QHeaderView, QLabel,
     QLineEdit, QListView, QMainWindow, QMenu, QMessageBox, QProgressBar, QSplitter, QStackedWidget, QTabBar,
@@ -2797,11 +2797,92 @@ class ExplorerWindow(QMainWindow):
             m.addAction(t.icon("search"), "Search in this folder (instant)",
                         lambda: self.ctl.open_search("", one))
             self._index_menu(m, one)
+        if self.model.tags_on() and not self.in_trash():
+            self._tags_menu(m.addMenu("Tags"), paths)
         if one:
             m.addAction(t.icon("rename"), "Rename", self.rename)
         m.addAction(t.icon("delete"), "Delete", lambda: self.delete())
         m.addSeparator()
         m.addAction(t.icon("properties"), "Properties", self.properties)
+
+    # -- tags ---------------------------------------------------------------------------------
+
+    def _tags_menu(self, m, paths):
+        """Tick a tag to put it on every selected item, untick to take it off."""
+        from caracal.explorer import tags
+        current = {p: tags.get(p) for p in paths[:500]}
+        table = tags.colors(self.settings)
+        for name in tags.known(self.settings):
+            on = all(name.lower() in {x.lower() for x in v} for v in current.values())
+            a = m.addAction(_dot_icon(table.get(name.lower())), name.capitalize()
+                            if name.lower() in tags.DEFAULT_COLORS else name)
+            a.setCheckable(True)
+            a.setChecked(on)
+            a.triggered.connect(lambda checked, n=name: self.set_tag(paths, n, checked))
+        m.addSeparator()
+        m.addAction("New tag…", lambda: self.new_tag(paths))
+        if any(current.values()):
+            m.addAction("Remove all tags", lambda: self.clear_tags(paths))
+        m.addAction("Tag colours…", self.edit_tag_colors)
+
+    def _apply_tags(self, paths, change):
+        from caracal.explorer import tags
+        failed = []
+        for p in paths:
+            try:
+                new = tags.set_tags(p, change(tags.get(p)))
+            except OSError as exc:
+                failed.append("%s: %s" % (os.path.basename(p), exc.strerror or exc))
+                continue
+            for w in (self, self.other_side()):
+                if w is not None:
+                    w.model.set_entry_tags(p, new)
+        if failed:
+            QMessageBox.warning(self, "Tags", "This drive can't store tags on some items (it "
+                                "doesn't support extended attributes):\n\n" + "\n".join(failed[:10]))
+
+    def set_tag(self, paths, name, on=True):
+        from caracal.explorer import tags
+        tags.remember(self.settings, name)
+        if on:
+            self._apply_tags(paths, lambda cur: cur + [name])
+        else:
+            self._apply_tags(paths, lambda cur: [x for x in cur if x.lower() != name.lower()])
+
+    def clear_tags(self, paths):
+        self._apply_tags(paths, lambda cur: [])
+
+    def new_tag(self, paths):
+        from PySide6.QtWidgets import QInputDialog
+        name, ok = QInputDialog.getText(self, "New tag", "Tag name:")
+        name = name.strip().replace(",", " ")
+        if ok and name:
+            self.set_tag(paths, name, True)
+
+    def edit_tag_colors(self):
+        from PySide6.QtWidgets import QColorDialog, QInputDialog
+        from caracal.explorer import tags
+        names = tags.known(self.settings)
+        name, ok = QInputDialog.getItem(self, "Tag colours", "Tag:", names, 0, True)
+        name = name.strip().lower()
+        if not ok or not name:
+            return
+        table = tags.colors(self.settings)
+        start = QColor(table.get(name, "#888888"))
+        c = QColorDialog.getColor(start, self, "Colour for “%s”" % name)
+        if not c.isValid():
+            return
+        import json
+        try:
+            custom = json.loads(self.settings.value("explorer/tag_colors", "") or "{}")
+        except ValueError:
+            custom = {}
+        custom[name] = c.name()
+        tags.save_colors(self.settings, custom)
+        tags.remember(self.settings, name)
+        for w in (self, self.other_side()):
+            if w is not None:
+                w.model.reload_tag_colors()
 
     def _sevenzip_menu(self, m, paths):
         where = self.settings.value("explorer/sevenzip_menu", "submenu") or "submenu"
@@ -3329,6 +3410,20 @@ def _app_icon(name):
     if name and os.path.isabs(name):
         return QIcon(name)
     return QIcon.fromTheme(name or "application-x-executable")
+
+
+def _dot_icon(color):
+    from PySide6.QtGui import QIcon, QPainter, QPixmap
+    pm = QPixmap(14, 14)
+    pm.fill(Qt.transparent)
+    if color:
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QColor(0, 0, 0, 90))
+        p.setBrush(QColor(color))
+        p.drawEllipse(2, 2, 10, 10)
+        p.end()
+    return QIcon(pm)
 
 
 def _vsep():

@@ -55,6 +55,7 @@ class Entry:
     meta: dict = None       # extra details (picture/media/document), loaded in the background
     dir_size: int = None    # folders: total size, worked out in the background (foldersize)
     dir_size_partial: bool = False
+    tags: list = None       # user.xdg.tags, read in the background (None = not read yet)
 
 
 def win_size(n):
@@ -73,6 +74,7 @@ class _Relay(QObject):
     meta = Signal(int, list)
     partial = Signal(int, str, list, int)
     dirsize = Signal(int, str, object, bool)
+    tags = Signal(int, list)
 
     def __init__(self, owner):
         super().__init__()
@@ -82,6 +84,7 @@ class _Relay(QObject):
         self.meta.connect(lambda *a: self._call("_meta_ready", a))
         self.partial.connect(lambda *a: self._call("_partial", a))
         self.dirsize.connect(lambda *a: self._call("_dirsize_ready", a))
+        self.tags.connect(lambda *a: self._call("_tags_ready", a))
 
     def _call(self, name, args):
         owner = self._owner()
@@ -131,6 +134,8 @@ class DirModel(QAbstractItemModel):
         self._pool = ThreadPoolExecutor(max_workers=2)
         self._video_pool = ThreadPoolExecutor(max_workers=2)   # slow ones: don't hold up pictures
         self._size_pool = ThreadPoolExecutor(max_workers=2)    # folder sizes
+        self._tag_pool = ThreadPoolExecutor(max_workers=1)     # file tags (xattrs)
+        self._tag_icons = {}
         self.video_modes = ("thumb", "thumb")   # (local, network): off / thumb / play
         self._relay = _Relay(self)
         _RELAYS.append(self._relay)   # outlives the model: worker threads may still emit
@@ -289,6 +294,7 @@ class DirModel(QAbstractItemModel):
         self._rebuild()
         self._request_meta()
         self._request_dir_sizes()
+        self.request_tags()
         self.progress.emit()
         self.directoryLoaded.emit(root)
 
@@ -343,6 +349,7 @@ class DirModel(QAbstractItemModel):
         else:
             self.filters.pop(col, None)
         self._request_meta()
+        self.request_tags()
         self._rebuild()
 
     def clear_filters(self):
@@ -369,6 +376,114 @@ class DirModel(QAbstractItemModel):
         self.visible_cols = set(visible)
         self._request_meta()
         self._request_dir_sizes()
+        self.request_tags()
+
+    # -- tags (user.xdg.tags) ---------------------------------------------------------------
+
+    def tags_on(self):
+        return self.settings_bool("tags", True)
+
+    def tags_wanted(self):
+        """Read tags when the Tags column is shown, sorted, grouped or filtered by, or (on
+        local disks only, where it's cheap) for the colour tint (explorer/tag_tint)."""
+        if not self.tags_on() or not self.root or self.root.startswith("caracal:"):
+            return False
+        tcol = cols.index_of("tags")
+        if tcol in ({self.sort_col, self.group_col()} | set(self.visible_cols) | set(self.filters)):
+            return True
+        return self.settings_bool("tag_tint", True) and not fsinfo.is_remote(self.root)
+
+    def request_tags(self):
+        if not self.tags_wanted():
+            return
+        pend = self.__dict__.setdefault("_tags_pending", set())
+        if getattr(self, "_tags_gen", None) != self._gen:
+            pend.clear()
+            self._tags_gen = self._gen
+        todo = [e.path for e in self.all_entries if e.tags is None and e.path not in pend]
+        pend.update(todo)
+        gen = self._gen
+        for i in range(0, len(todo), 200):
+            self._tag_pool.submit(self._load_tags, gen, todo[i:i + 200])
+
+    def _load_tags(self, gen, paths):
+        from caracal.explorer import tags
+        out = []
+        for p in paths:
+            if gen != self._gen:
+                return
+            out.append((p, tags.get(p)))
+        self._relay.tags.emit(gen, out)
+
+    def _tags_ready(self, gen, results):
+        if gen != self._gen:
+            return
+        for path, t in results:
+            e = self._by_path.get(path)
+            if e is not None:
+                e.tags = t
+        tcol = cols.index_of("tags")
+        if tcol in (self.sort_col, self.group_col()) or tcol in self.filters:
+            self._meta_timer.start(400)
+        else:
+            self._emit_all_changed()
+
+    def set_entry_tags(self, path, new):
+        """After the window changed a file's tags: show them straight away."""
+        e = self._by_path.get(path)
+        if e is None:
+            return
+        e.tags = list(new)
+        idx = self.index_for_path(path)
+        if idx.isValid():
+            self.dataChanged.emit(idx.siblingAtColumn(0),
+                                  idx.siblingAtColumn(self.columnCount() - 1))
+
+    def tag_color(self, e):
+        """Colour (QColor) of the first coloured tag on e, or None."""
+        if not e.tags or not self.settings_bool("tag_tint", True):
+            return None
+        from caracal.explorer import tags
+        table = getattr(self, "_tag_table", None)
+        if table is None:
+            table = self._tag_table = tags.colors(self.settings)
+        for t in e.tags:
+            c = table.get(t.lower())
+            if c:
+                return QColor(c)
+        return None
+
+    def tag_icon(self, e):
+        """A row of coloured dots for the Tags column."""
+        from caracal.explorer import tags
+        if not e.tags:
+            return None
+        table = getattr(self, "_tag_table", None)
+        if table is None:
+            table = self._tag_table = tags.colors(self.settings)
+        colours = tuple(table[t.lower()] for t in e.tags if t.lower() in table)[:5]
+        if not colours:
+            return None
+        icon = self._tag_icons.get(colours)
+        if icon is None:
+            from PySide6.QtGui import QPainter
+            d = 10
+            pm = QPixmap(d * len(colours) - 3 * (len(colours) - 1) + 2, d + 2)
+            pm.fill(Qt.transparent)
+            p = QPainter(pm)
+            p.setRenderHint(QPainter.Antialiasing)
+            for i, c in enumerate(colours):
+                p.setPen(QColor(0, 0, 0, 90))
+                p.setBrush(QColor(c))
+                p.drawEllipse(1 + i * (d - 3), 1, d - 1, d - 1)
+            p.end()
+            icon = self._tag_icons[colours] = QIcon(pm)
+        return icon
+
+    def reload_tag_colors(self):
+        self._tag_table = None
+        self._tag_icons = {}
+        self._emit_all_changed()
 
     # -- folder sizes (Size column) -------------------------------------------------------
 
@@ -487,6 +602,7 @@ class DirModel(QAbstractItemModel):
     def set_group_by(self, mode):
         self.group_by = mode
         self._rebuild()
+        self.request_tags()
 
     def set_show_hidden(self, on):
         self.show_hidden = on
@@ -495,6 +611,7 @@ class DirModel(QAbstractItemModel):
     def sort(self, column, order=Qt.AscendingOrder):
         self.sort_col, self.sort_order = column, order
         self._rebuild()
+        self.request_tags()
 
     def type_name(self, e):
         if e.is_dir:
@@ -636,6 +753,13 @@ class DirModel(QAbstractItemModel):
             c = QColor(MARK_COLORS[self.marks[e.name]])
             c.setAlpha(60)
             return c
+        if role == Qt.BackgroundRole and e.tags:
+            c = self.tag_color(e)
+            if c is not None:
+                c.setAlpha(45)
+                return c
+        if role == Qt.DecorationRole and e.tags and COLUMNS[col].key == "tags":
+            return self.tag_icon(e)
         if role == Qt.ToolTipRole and col == NAME and getattr(self, "marks", None) and \
                 e.name in self.marks:
             return MARK_TEXT[self.marks[e.name]]
@@ -650,9 +774,10 @@ class DirModel(QAbstractItemModel):
             if orig:
                 return "%s\nOriginal location: %s\nDate deleted: %s" % (e.name, os.path.dirname(orig), when)
         if role == Qt.ToolTipRole and col == NAME:
-            return "%s\nType: %s\nDate modified: %s%s" % (
+            return "%s\nType: %s\nDate modified: %s%s%s" % (
                 e.name, e.type_name, self.format_date(e.mtime),
-                "" if e.is_dir else "\nSize: " + self.format_size(e.size))
+                "" if e.is_dir else "\nSize: " + self.format_size(e.size),
+                ("\nTags: " + ", ".join(e.tags)) if e.tags else "")
         return None
 
     def settings_bool(self, key, default=False):
