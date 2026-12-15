@@ -58,13 +58,13 @@ class OperationPanel(QWidget):
         row = QHBoxLayout()
         row.addStretch(1)
         self.pause_btn = QPushButton("Pause")
-        self.pause_btn.setVisible(op.kind in ("copy", "move"))
         self.pause_btn.clicked.connect(self.toggle_pause)
         self.cancel_btn = QPushButton("Cancel")
         self.cancel_btn.clicked.connect(self.cancel)
         row.addWidget(self.pause_btn)
         row.addWidget(self.cancel_btn)
         lay.addLayout(row)
+        self.pause_btn.setVisible(op.kind in ("copy", "move"))   # once it has a parent
         op.progress.connect(self._progress)
         op.conflict.connect(self._conflict)
 
@@ -155,6 +155,7 @@ class TransferWindow(QWidget):
         super().__init__(None, Qt.Window)
         from PySide6.QtWidgets import QScrollArea
         self.setWindowTitle("Transfers")
+        self.setAttribute(Qt.WA_ShowWithoutActivating)   # don't take focus from Explorer
         self.setMinimumSize(480, 200)
         lay = QVBoxLayout(self)
         top = QHBoxLayout()
