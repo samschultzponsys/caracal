@@ -2,6 +2,55 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-15 — v3.7: second ideas list + "a setting for everything" + Preferences redesign
+
+Sam: "yep lets do all that" (second ideas list), then "ensure these functions all carry
+settings to enable or disable them", "settings toggle for all features really, not just the
+new ones", and "make the settings page searchable and laid out really well".
+- caracal/features.py: FEATURES (key, section, title, help, default True) + on(key) /
+  set_on / use(settings) (tests). NEW switches live under "features/<name>" so they never
+  collide with stored data (explorer/split_view and explorer/saved_searches are DATA keys —
+  that clash broke tests once). Older options that already had keys keep them
+  (explorer/pdf_thumbs, fit_name, nav_follow, nav_collapse, busy_cursor, show_load_times,
+  split_tabs, tags, tag_tint, recent_track, resume_copies, transfer_queue, rich_conflicts).
+  Every key is read somewhere (checked by a script: grep the key outside features.py).
+  Adding a feature = add a Feature row + call features.on() where it happens.
+- Preferences: caracal/prefs_ui.py. SettingsPages = search QLineEdit + sidebar QListWidget +
+  QStackedWidget of QScrollArea pages. add_page(title, icon, parts) indexes every
+  QFormLayout row (label/field/spanning widgets + children: button/label text, combo items,
+  placeholders, tooltips); filter() uses QFormLayout.setRowVisible (Qt 6.4+), hides empty
+  group boxes and categories, shows counts, jumps to the first page with hits. group() helper
+  builds titled QGroupBox forms. PreferencesDialog._build_pages assembles the pages from the
+  widgets the old code still creates (x_times/x_busy/x_fit_name/x_pdf are created but unused:
+  those are on the Features page now). _save returns bool; save_without_closing for export.
+- settings_io.py (Qt-free): groups prefs/pins/views/searches/tags; machine-only keys never
+  exported (_LOCAL). export/read/apply(replace=); sync file settings/sync_file +
+  settings/sync_groups + settings/sync_mtime: sync_in at startup (app.py, before MainWindow),
+  sync_out at quit and on Preferences OK, both through bounded() (thread + 4 s) so a dead
+  share can't hang start/quit.
+- Resume copies: fileops._copy_file loops; on NETWORK_ERRNOS keeps .caracal-part, rewinds
+  done_bytes to the partial file's size, _wait_for polls _reachable (fsinfo.call, 4 s) every
+  RETRY_EVERY until explorer/resume_wait minutes; state "waiting" in progress dicts.
+  pause()/paused/_hold() via a threading.Event; cancel sets it so a paused op can end.
+- Transfers window: dialogs.TransferWindow (singleton, WA_ShowWithoutActivating, close just
+  hides) of OperationPanel rows; OperationDialog wraps one panel. Gotcha fixed: calling
+  setVisible(True) on a button before it has a parent pops it up as a top-level window and
+  steals focus (broke the split-view focus test).
+- Conflicts: ConflictDialog(rich=) side by side (_conflict_preview: thumbnail cache, small
+  image read, else icon), fileops.NEWER resolved in _ask (replace if src newer by >2 s).
+- Tags: Entry.tags read in DirModel._tag_pool (tags_wanted: Tags column shown/sorted/grouped/
+  filtered, or tint on a local disk), set_entry_tags after edits, tag_color/tag_icon,
+  window._tags_menu / set_tag / new_tag / edit_tag_colors. Tags column appended LAST to
+  COLUMNS so saved column indices stay valid.
+- Also this round (earlier commits): PDF thumbnails (thumbs.pdf_page via pdftoppm; poppler-
+  utils now a hard dependency), session restore (mainwindow.save_session/restore_session),
+  search filters + saved searches (indexdb.parse_query/matches, savedsearch.py), recent
+  files (recent.py), split view tabs/F6/swap/compare (compare.py).
+- Tests: test_resume_copy, test_prefs_ui, test_settings_io, TagsTest in test_gui_nav, plus
+  the earlier test_pdf_thumbs/test_search_filters/test_recent/test_compare.
+- Not done / ideas: tags in the Open/Save dialog's views; a "Tags" section in the nav pane;
+  highlighting the matched words in Preferences search.
+
 ## 2026-12-15 — v3.6: the "ideas list" release
 
 Sam asked for a list of improvements, then "add all this stuff" (and keep the README current).

@@ -85,7 +85,7 @@ install if something was removed.
 | NFS exports | `nfs-utils` | `nfs-common` | required |
 | `.local` server names (mDNS) | `nss-mdns` | `libnss-mdns` | recommended |
 | Desktop search (KRunner, GNOME) | `python3-gobject` | `python3-gi` | recommended |
-| PDF text for content search | `poppler-utils` | `poppler-utils` | recommended |
+| PDF text, details and thumbnails | `poppler-utils` | `poppler-utils` | required (installed with the package) |
 | "Search here" in Files / Caja | `nautilus-python` | `python3-nautilus` | suggested |
 | SFTP / SCP locations | `fuse-sshfs` | `sshfs` | recommended |
 | Cloud drives, FTP / FTPS / WebDAV locations, files on demand | `rclone`, `fuse3` | `rclone`, `fuse3` | recommended |
@@ -129,9 +129,11 @@ in the tray menu and under Network in Explorer.
 - **Address bar names your drives:** inside a network drive or disk the trail starts with
   its name ("This PC › Spazcat Drive › @Home › …"), not the folder it's mounted on.
 - **Split view (Ctrl+Shift+S, or View → Split view):** a second folder side by side, each
-  with its own address bar. The navigation pane and keyboard act on the side you used last;
-  drag files across, or right-click → Copy/Move to other side. It stays on until you turn
-  it off.
+  with its own address bar (and its own tabs). The navigation pane and keyboard act on the
+  side you used last; **F6** switches sides, **⇄** swaps them. Drag files across, or
+  right-click → Copy/Move to other side. **Compare the two sides** (View → Show, or the
+  ribbon) colours what's only on one side, newer or different, and offers to copy the
+  missing and newer files across. It stays on until you turn it off.
 - **Quick look (Space):** a large preview of the selected file (picture, text, or the video
   playing with sound). Arrow keys step through the folder, Enter opens the file, Space or
   Esc closes it. Works in the Open/Save dialog too.
@@ -139,6 +141,26 @@ in the tray menu and under Network in Explorer.
   find and replace (plain or regular expression), numbered names ("Trip ###" → Trip 001,
   Trip 002…, plus {name}, {date}, {folder}), or change case. A live preview shows every new
   name and marks clashes in red before anything changes; Ctrl+Z undoes the whole rename.
+- **Coloured tags:** right-click → **Tags** to tick tags (red, orange, yellow, green, blue,
+  purple, gray, or your own names; *Tag colours…* changes them). Tagged items get a tint of
+  their colour, the **Tags** column shows coloured dots, and `tag:red` finds them. Stored in
+  the standard `user.xdg.tags` attribute, so KDE Dolphin and GNOME see them too; drives that
+  can't hold extended attributes (FAT, many SMB shares) say so.
+- **Recent files** in Quick access and on the Home page (Explorer and the Open/Save dialog):
+  files you opened here plus those other apps record. Right-click → Open file location,
+  Remove from Recent files, Clear recent files.
+- **PDF thumbnails:** the first page of a PDF as its icon and in the preview pane
+  (pdftoppm, from poppler-utils).
+- **Copies that survive network drops:** if a share goes away in the middle of a copy,
+  Caracal keeps the part already copied, shows "waiting for the drive", and carries on from
+  the same spot once it answers (Preferences → Copying sets how long it waits, 10 minutes by
+  default). **Pause/Resume** any copy or move; all of them run in one **Transfers** window
+  (Pause all, Cancel all), or one window each if you prefer.
+- **Replace or Skip, side by side:** both files with a preview, size, date, and which is
+  newer, larger or identical; Replace, Skip, Keep both, **Replace only if newer**, or **Skip
+  all conflicts**.
+- **Your windows come back:** reopening Caracal (or logging in, if you choose) brings back
+  the Explorer windows you had, with their tabs, split view and size (Preferences → General).
 - **Folder sizes** in the Size column, worked out in the background (a folder too big to
   finish in a few seconds shows the size so far with a +). Preferences → Explorer → "Folder
   sizes in Details": on this computer (default), everywhere (slow on network drives), or off.
@@ -377,12 +399,18 @@ poppler-utils). The first crawl reads the whole share once; after that:
 | Filter | Example |
 |---|---|
 | extension | `ext:pdf`, `ext:jpg,png`, `*.iso` |
-| kind | `type:folder`, `type:file`, `type:doc`, `type:pic`, `type:audio`, `type:video`, `type:zip`, `type:sheet`, `type:slides`, `type:code` |
+| kind | `type:folder`, `type:file`, `type:doc`, `type:pic`, `type:audio`, `type:video`, `type:zip`, `type:sheet`, `type:slides`, `type:code`; also `type:pictures`, `type:music`, `type:pdf` or any extension (`type:iso`) |
 | size | `size:>100mb`, `size:<1kb`, `size:4gb` (about 4 GB) |
-| date | `modified:today`, `yesterday`, `week`, `month`, `year`, `modified:>2026-01-01`, `modified:2026-03` |
+| date | `modified:today`, `yesterday`, `week`, `month`, `year`, `thisweek`, `lastweek`, `thismonth`, `lastmonth`, `thisyear`, `lastyear`, the last N hours/days/weeks/months/years (`date:7d`, `date:2w`, `date:24h`), `modified:>2026-01-01`, `modified:2026-03` |
 | folder | `folder:projects`, or any word with a slash like `clients/acme` |
 | drive | `drive:nas` |
 | inside files | `content:invoice`, `content:"exact phrase"` (or tick **Search inside files**) |
+| tags | `tag:red`, `tag:work` (all listed tags must be on the file) |
+
+The same filters work in Explorer's search box, also in folders that aren't indexed
+(Explorer then walks the folder; `content:` needs an index). Click the **pin** in the
+search box to save a search; saved searches appear in Quick access. Preferences →
+Features → Search filters turns the filters off (everything typed is then a name).
 | wildcards | `report?.docx`, `IMG_*2026*` |
 
 The index is at `~/.local/share/caracal/index.sqlite` (only readable by you) and
@@ -463,16 +491,33 @@ says so in the changelog window.
 
 ## Preferences
 
-**File → Preferences**:
+**File → Preferences** has a category list on the left and a **search box** at the top:
+type a word (thumbnails, tray, copy, tags…) and every page filters to the matching options,
+with a count next to each category.
 
-- Theme: follow system, light, or dark
-- Default parent folder for new drives (default `/mnt`)
-- Status refresh interval
-- Defaults for new drives: connect on first access, reconnect at startup, idle disconnect
-- Ask before removing a drive
-- Check for updates automatically (once a day)
-- System tray: show tray icon, close to tray, failure/disconnect notifications,
-  start in the tray at login, tray icon style (color, white or dark)
+- **General:** use Caracal as your file explorer and default file manager, the tray icon in
+  explorer mode, reopening Explorer windows, update checks, Open/Save dialogs in other apps,
+  the drive manager window's theme and refresh.
+- **Explorer:** layout (Windows 10 ribbon or Windows 11 command bar), tabs, where new
+  windows open, single or double click, extensions and hidden files, per-folder views, date
+  and size formats, 7-Zip menu, terminal, names in the navigation pane.
+- **Views and previews:** video thumbnails and hover-to-play (local and network), folder
+  sizes in Details.
+- **Copying:** how long a copy waits for a network drive that dropped.
+- **Search:** search as you type; the index's refresh times, content size limit, storage
+  (encrypted, memory only, plain) and what to skip.
+- **Network drives:** defaults for new drives (folder, connect on first access, reconnect at
+  startup, idle disconnect) and what happens when a drive fails (lock the empty folder,
+  retry, unmount shares that stop responding).
+- **System tray:** tray icon and style, close to tray, notifications, start at login.
+- **Appearance:** Explorer's light/dark theme, app icon, icon theme, font, row height,
+  accent colour, theme import.
+- **Features:** an on/off switch for every feature, grouped by area, each with a short
+  explanation; *Turn everything on/off* buttons. Everything is on by default.
+- **Backup and sync:** export or import your settings (preferences, pinned folders, folder
+  views, saved searches, tag colours; pick which) and an optional **sync file** on a network
+  drive that keeps several computers' settings the same. Window positions, open windows,
+  recent files and the search index always stay on each computer.
 
 Only one copy runs at a time. Launching Caracal again brings up the existing
 window.

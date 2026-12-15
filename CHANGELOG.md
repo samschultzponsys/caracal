@@ -2,6 +2,21 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [3.7] - 2026-12-15
+
+- **Preferences, redesigned and searchable.** Categories down the left (General, Explorer, Views and previews, Copying, Search, Network drives, System tray, Appearance, Features, Backup and sync), each a scrolling page of clearly titled sections. Type in the search box at the top and every page filters to the matching options; the list shows how many matches each category has.
+- **A switch for every feature.** The new **Features** page lists everything Caracal does, old and new, in sections (navigation pane, search, files, views, copying, split view, tags, windows, mouse and keyboard, Open/Save dialog, network drives), each with an on/off switch and a short explanation. Turn anything off to get the plain behaviour back (for example Space just types, F2 on several files renames one).
+- **Backup and sync your settings.** Export your preferences, pinned folders, folder views, saved searches and tag colours to a file and import them on another computer. Or point Caracal at a **sync file** on a network drive: every computer using it shares those settings (read when Caracal starts, written when you click OK and when it quits). Window positions, open windows, recent files and the index stay per computer.
+- **Copies survive network drops.** If a network drive goes away in the middle of a copy, Caracal keeps what's already copied, shows "waiting for the drive", and carries on from where it stopped once the drive answers (up to 10 minutes by default; Preferences → Copying).
+- **Pause and resume** copies and moves, and see them all in one **Transfers** window (with Pause all / Cancel all). Prefer a window per copy? Features → One Transfers window.
+- **A better "Replace or Skip" dialog:** both files side by side with a preview, size and date, and which is newer, larger or identical. New choices: **Replace only if newer** and **Skip all conflicts**.
+- **Coloured tags.** Right-click → **Tags** to tick tags on any files or folders (seven colours built in, add your own names, choose colours). Tagged items get a tint of their colour, a **Tags** column shows them as coloured dots, and `tag:red` finds them in search. Tags are stored the standard way (the `user.xdg.tags` attribute) so other file managers see them too; drives that can't hold them say so.
+- **Recent files** in Quick access (Explorer and the Open/Save dialog), with Open file location, Remove from Recent files and Clear recent files.
+- **Search filters:** `size:>10MB`, `date:lastweek` / `thismonth` / `7d`, `type:pictures` / `video` / `pdf`, `tag:work`, `content:` (indexed drives), and more. They work in folders that aren't indexed too. Click the **pin** in the search box to save a search; saved searches appear in Quick access.
+- **PDF thumbnails:** the first page of a PDF as its icon and in the preview pane.
+- **Reopen your windows:** Caracal brings back the Explorer windows you had open (tabs, split view, size) when you open it again, or after login (Preferences → General → Reopen Explorer windows).
+- **Split view, round two:** tabs on the right side, **F6** switches sides, **⇄** swaps them, and **Compare the two sides** colours what differs and offers to copy the missing or newer files across.
+
 ## [3.6] - 2026-12-15
 
 - **Split view:** two folders side by side in one window (**Ctrl+Shift+S**, View → Split view, or the ribbon's View tab). Each side has its own address bar; the navigation pane and keyboard act on the side you used last. Drag files across, or right-click → **Copy to other side** / **Move to other side**. It stays on until you turn it off.
