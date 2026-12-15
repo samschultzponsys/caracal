@@ -40,6 +40,9 @@ Sam asked for a list of improvements, then "add all this stuff" (and keep the RE
   explorer/split_view remembers it; Ctrl+Shift+S, View → Show menu, ribbon View tab.
 - Not verified on a real desktop: split view focus/shortcut handoff with a real mouse, quick
   look video sound, real drag out of the dialog into another app.
+- Released v3.6. First release run failed: CI has no PySide6 and test_batchrename imported
+  fileops (Qt). The test now falls back to batchrename.apply for the undo check. GUI test
+  modules must skip without PySide6.
 
 ## 2026-12-15 — v3.5: preview pane in the Open/Save dialog
 
