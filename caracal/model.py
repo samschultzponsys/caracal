@@ -384,13 +384,32 @@ def suggest_mount_point(root, addr, taken=()):
 # Disk space
 # --------------------------------------------------------------------------
 
-def disk_usage(path):
-    """(used_bytes, total_bytes) for a mounted path. May block on a hung server,
-    so call it from a worker thread only, and only for connected drives
-    (calling it on an automount point would trigger the mount)."""
-    st = os.statvfs(path)
+PLACEHOLDER_TOTAL = 1 << 50     # rclone (and some FUSE mounts) report a fake 1 PiB disk
+
+
+def space(st):
+    """(total, free) bytes from a statvfs result, or None when the numbers are a
+    placeholder rather than a real quota: rclone mounts of cloud storage that can't report
+    its quota say exactly 1 PiB, and some FUSE/WebDAV mounts report a huge disk that is
+    entirely free. Showing "1.1 PB free" for those is just wrong."""
+    if st is None:
+        return None
     total = st.f_blocks * st.f_frsize
     free = st.f_bavail * st.f_frsize
+    if total <= 0 or total == PLACEHOLDER_TOTAL or \
+            (total >= (1 << 40) and free >= total) or free > total:
+        return None
+    return total, free
+
+
+def disk_usage(path):
+    """(used_bytes, total_bytes) for a mounted path, (0, 0) when unknown. May block on a
+    hung server, so call it from a worker thread only, and only for connected drives
+    (calling it on an automount point would trigger the mount)."""
+    sp = space(os.statvfs(path))
+    if sp is None:
+        return 0, 0
+    total, free = sp
     return total - free, total
 
 

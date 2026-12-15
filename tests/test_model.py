@@ -94,3 +94,16 @@ class ExtraModelTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SpaceTest(unittest.TestCase):
+    def test_placeholder_free_space_is_hidden(self):
+        from collections import namedtuple
+        from caracal.model import space
+        St = namedtuple("St", "f_blocks f_frsize f_bavail")
+        self.assertIsNone(space(St(1 << 40, 1024, (1 << 40) - 5)))     # rclone's 1 PiB
+        self.assertIsNone(space(St(1 << 31, 4096, 1 << 31)))           # 8 TB, all free
+        self.assertIsNone(space(St(0, 4096, 0)))
+        self.assertIsNone(space(None))
+        self.assertEqual(space(St(1000, 4096, 250)), (4096000, 1024000))
+        self.assertEqual(space(St(1 << 28, 4096, 1 << 27)), (1 << 40, 1 << 39))

@@ -2165,7 +2165,9 @@ class ExplorerWindow(QMainWindow):
             self._free[loc] = (-1, cached[1] if cached else "")      # in flight
 
             def got(st, _err, loc=loc):
-                text = ("%s free" % format_size(st.f_bavail * st.f_frsize)) if st else ""
+                from caracal.model import space
+                sp = space(st)
+                text = ("%s free" % format_size(sp[1])) if sp else ""
                 self._free[loc] = (time.monotonic(), text)
                 if text and self.current_location() == loc:
                     self._update_status()

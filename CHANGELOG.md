@@ -2,6 +2,10 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [Unreleased]
+
+- **No more made-up free space.** Cloud drives mounted with rclone (and some other network mounts) report a fake 1 PiB disk when the service doesn't share its quota, which showed as "1.1 PB free" in the status bar and on This PC. Caracal now recognises those placeholder numbers and leaves free space out instead.
+
 ## [3.7] - 2026-12-15
 
 - **Preferences, redesigned and searchable.** Categories down the left (General, Explorer, Views and previews, Copying, Search, Network drives, System tray, Appearance, Features, Backup and sync), each a scrolling page of clearly titled sections. Type in the search box at the top and every page filters to the matching options; the list shows how many matches each category has.

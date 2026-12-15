@@ -2,6 +2,13 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-15 — after 3.7: bogus free space
+
+- Status bar showed "1.1 PB free" on a share: rclone's placeholder (exactly 1 PiB, used when
+  the backend has no quota). model.space(st) returns None for placeholders (total == 1 PiB,
+  or ≥1 TiB and entirely free, or free > total, or 0); used by the status bar
+  (_free_space), places.mounted_volumes and model.disk_usage (returns (0, 0) → no text).
+
 ## 2026-12-15 — v3.7: second ideas list + "a setting for everything" + Preferences redesign
 
 Sam: "yep lets do all that" (second ideas list), then "ensure these functions all carry

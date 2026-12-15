@@ -102,8 +102,8 @@ def mounted_volumes():
     out = []
     for mp, source in vols.items():
         try:
-            st = os.statvfs(mp)
-            size, free = st.f_blocks * st.f_frsize, st.f_bavail * st.f_frsize
+            from caracal.model import space
+            size, free = space(os.statvfs(mp)) or (0, 0)
         except OSError:
             size = free = 0
         if mp == "/":
