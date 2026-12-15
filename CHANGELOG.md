@@ -2,11 +2,55 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
-## [Unreleased]
+## [4.0] - 2026-12-16
 
-- **Space closes quick look again.** It closed only when the preview window had the keyboard; on some desktops the focus stays in Explorer, so Space reopened the same file instead. Space now toggles it from either place, and buttons or text inside the preview no longer swallow the key.
+Every new feature has a switch in **Preferences → Features**, and a **What's new** page (shown once after updating, and in Help) lists what's on, what's off, and what needs setting up.
+
+### Safer updates
+- **Safe start.** If Caracal doesn't finish starting, the next start offers **safe mode**, with every optional feature off for that run only. Errors are saved to `~/.local/state/caracal/crashes`, and a report window offers **Copy details** and **Report on GitHub**.
+- **Go back a version.** Updating keeps the version you had. If a new version fails to start twice, Caracal offers to go back to it; you can also use **Help → Go back to…** at any time.
+- **Every release is test-started before it's published.** The build installs the new package and opens Caracal, Explorer and Preferences, so a version that can't start never reaches you.
+- **Help → Copy support info** copies versions, drive types and recent errors for a bug report. It leaves out passwords, server names and addresses.
+
+### Cloud drives
+- **Sync status on files:** whether a file is on the server only, on this device, partly downloaded, or waiting to upload.
+- **Uploads…** (right-click a cloud drive) lists files that haven't uploaded yet.
+- **Free up space** on a single folder or file, not just the whole drive.
+- **Pause uploads on metered connections** (phone hotspot, mobile data); downloads keep working. A notice tells you, and **Uploads… → Resume uploads now** sends them anyway.
+- **Room check before keeping a folder offline:** Caracal checks there's space before copying a folder to this computer.
+- **Private (encrypted) folders:** right-click a cloud drive → **Add a private folder…**. Files are encrypted on this computer before they upload, and your password alone gets them back.
+- **Nextcloud and FileRun:**
+  - **Share link…** with an optional password, expiry date and edit permission.
+  - **Previous versions…**: restore a version or save a copy of it.
+  - **Recycle bin on the server**: restore or permanently delete files.
+  - **Server thumbnails**, so files that aren't on this device no longer download in full just to show a preview.
+  - **Search the whole server**, including folders you haven't opened.
+
+### Explorer
+- **File history:** a list of every copy, move, delete and rename from all windows, kept after a restart. You can undo any change, not just the last one.
+- **Drag tabs** to another window, or out of the window to open them on their own.
+- **Scheduled backups** (File → Backups…, or right-click a folder → **Back up this folder…**):
+  - Runs hourly, daily or weekly, making dated copies (unchanged files take no extra space) or a mirror.
+  - A backup missed while the computer was off runs at the next chance.
+  - Waits for a drive that isn't connected.
+- **Give access to…:** share a folder over the network, for yourself (read or change) or read-only for anyone. Installs Samba when first used.
+- **Picture actions:** right-click pictures → **Picture** to rotate, make a smaller copy, or save as JPEG, PNG or WebP. Photos keep their date taken, camera and location details.
+- **High-contrast theme** (Preferences → Appearance, or Explorer's theme menu). Screen readers now announce the main parts of the window and every icon button.
+
+### Network drives
+- **Wake-on-LAN:** fill in "Wake this server" on a drive, and Caracal wakes the NAS and waits for it before connecting. Also in the right-click menu.
+- **Connect only on chosen networks:** your own drives connect and disconnect as you move between networks; system drives ask before connecting elsewhere.
+- **Low-space warnings** for this computer, connected drives and cloud quotas, at most once a day per place. Set the level on the General page.
+
+### Fixes
+- **Space closes quick look again.** On some desktops the keyboard focus stayed in Explorer, so Space reopened the same file instead of closing it. Space now works from either window, and buttons or text inside the preview no longer catch the key.
 - **Quick look shows more kinds of files:** anything your system has a thumbnailer for (office documents, fonts, ebooks…), as well as pictures, text, code, Markdown, PDFs, video and audio.
-- **Moving a cloud drive waits for its uploads.** "Keep one" / "Move to another folder…" gave up with "timed out after 60 seconds" when the drive was still uploading; it now waits until the drive has really stopped (up to about 3 minutes) and, if it still hasn't, says so without changing anything.
+- **Moving a cloud drive waits for its uploads.** "Keep one" and "Move to another folder…" gave up after 60 seconds while the drive was still uploading. They now wait until it has really stopped (up to about 3 minutes); if it still hasn't, nothing is changed and Caracal says so.
+
+### What's on and off
+- **On by default:** everything above, except what's in the next two items.
+- **Off by default:** "Check every copied file arrived intact" (Copying and moving), unchanged since 3.7.
+- **Does nothing until you set it up:** scheduled backups, Wake-on-LAN, network-only drives, private folders, Give access to, and the high-contrast theme.
 
 ## [3.9] - 2026-12-15
 

@@ -31,6 +31,10 @@ read-only.
   bad password), and a per-drive log viewer for troubleshooting.
 - Copy an existing `/etc/fstab` network mount into a Caracal drive (the fstab
   line itself is left for you to remove).
+- **Wake-on-LAN (4.0, off until you enter a MAC):** a drive or location can wake its server
+  before connecting (right-click → Wake the server, too).
+- **Only on these networks (4.0, off until set):** list Wi-Fi names or connections; the
+  drive connects only there and disconnects when you leave.
 - Desktop notifications when a drive fails, drops, or comes back, even without a tray.
 - Command line: `caracal --list`, `--connect`, `--disconnect`, `--connect-all`,
   `--disconnect-all`.
@@ -271,6 +275,20 @@ in the tray menu and under Network in Explorer.
   Preferences → Explorer → "Make it the default file manager" turns it off and restores the
   previous one; that choice sticks.
 - **Open/Save dialogs in other apps:** see [Open/Save dialogs](#opensave-dialogs-in-other-apps).
+- **File history (4.0):** File → File history lists every copy, move, rename and delete
+  (last 300, kept between runs) and undoes any of them, not just the last.
+- **Drag tabs** between windows, or out of a window to open it in a new one.
+- **Backups (4.0, off until you add a job):** File → Backups… (or right-click a folder →
+  Back up this folder…) copies a folder to another drive hourly, daily or weekly. Snapshots
+  keep the last N copies (unchanged files are hard links, so they take no extra space);
+  mirror keeps one exact copy. A job waits until its target drive is connected.
+- **Picture actions:** right-click pictures → Rotate left/right, Resize…, Convert to
+  JPEG/PNG/WebP (JPEG keeps its EXIF data).
+- **Give access to… (off until set up):** shares a folder over SMB from this computer.
+  The helper installs Samba if needed, writes `/etc/samba/caracal-shares.conf` (one
+  `include` line in smb.conf), sets a Samba password, opens the firewall and sets SELinux.
+- **High contrast theme:** View → Theme → High contrast (also Preferences → Appearance);
+  every control has an accessible name for screen readers.
 - **Light/dark just for Explorer:** View → Theme.
 - **No tray icon in explorer mode** (optional); Caracal keeps working in the background, and
   File → Exit Caracal stops it.
@@ -405,6 +423,25 @@ settings are copied into Caracal, the mount is recreated at the same folder with
 cache settings, and your old service is disabled (not deleted). Right-click → **Hand back
 to the original rclone setup** undoes it.
 
+**Cloud extras (4.0)** — all on by default, each with its own switch in Preferences → Cloud drives:
+
+- **Sync status on every file**: a cloud badge (only online), a green tick (on this device),
+  a half tick (partly downloaded) or blue arrows (waiting to upload), plus a Status line in
+  the tooltip. Right-click the location → **Uploads…** lists what's still waiting.
+- **Free up space** on a file or folder drops the local copy but keeps it online (refused
+  while it has changes waiting to upload).
+- **Share link…** makes a public link (optional password, expiry date, allow editing).
+  **Previous versions…** lists and restores older versions; **Recycle bin on the server…**
+  restores or deletes trashed files. These need Nextcloud or FileRun.
+- Thumbnails of files that aren't downloaded come from the server, and Explorer's search
+  box asks the server's search instead of walking the whole drive.
+- **Keep offline** checks there's room first.
+- **Pause uploads on metered networks** (phone hotspot): uploads wait, a notification says
+  so, and Uploads… has a **Resume uploads now** button.
+- **Private folder** (off until you make one): right-click a cloud drive → New private
+  folder… creates an rclone-encrypted folder on the server (names and contents are
+  encrypted, password only you know) mounted as its own location.
+
 ### SFTP / SCP, FTP, FTPS and WebDAV
 
 **Add network location** in Explorer also mounts SSH servers (SFTP, which also covers
@@ -518,6 +555,24 @@ can read and write files normally.
 
 Uninstalling the package leaves your drives mounted and working. Remove them in
 the app first if you want them gone.
+
+## Safety: safe start, going back, crash reports
+
+- If Caracal fails to start twice in a row it offers **safe mode** (every optional feature
+  off for that run, drives still work) or **going back** to the last version that started.
+  `caracal --safe-mode` (or `CARACAL_SAFE_MODE=1`) starts in safe mode on purpose;
+  **Help → Restart normally** leaves it.
+- Before every update Caracal keeps the current package in `~/.cache/caracal/rollback/`;
+  **Help → Go back to…** reinstalls it (the helper runs `dnf downgrade` / `apt-get install
+  --allow-downgrades`, checked against `SHA256SUMS`).
+- Errors are logged to `~/.local/state/caracal/crashes/` (newest 20 kept) and the first one
+  in a run is shown with **Copy** and **Report on GitHub** buttons. **Help → Copy support
+  info** copies versions, distro, drives and recent errors with passwords, user names and
+  addresses removed.
+- **Low disk space** warnings (default under 10 %, Preferences → General) for your home
+  folder and offline/cache folders, once a day per place.
+- **What's new** opens once after an update with three lists — on now, off, and needs
+  setting up — each linking straight to its setting. It's also in the Help menu.
 
 ## Updates
 

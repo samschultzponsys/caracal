@@ -1,3 +1,16 @@
+caracal (4.0) unstable; urgency=medium
+
+  * Safe start, crash reports and going back a version; releases are
+    test-started before publishing.
+  * Cloud drives: sync status, uploads list, free up per folder, metered
+    pause, private (encrypted) folders; Nextcloud/FileRun share links,
+    previous versions, server recycle bin, thumbnails and search.
+  * File history with undo, tabs between windows, scheduled backups,
+    Give access to (SMB sharing), picture actions, high-contrast theme.
+  * Wake-on-LAN, network-aware drives, low-space warnings, What's new page.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Wed, 16 Dec 2026 06:00:00 +0000
+
 caracal (3.9) unstable; urgency=high
 
   * Fix: 3.8 didn't start when you had network drives.

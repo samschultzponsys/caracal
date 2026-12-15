@@ -2,6 +2,44 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-16 — v4.0: the big one (23 items)
+
+Defaults agreed with Sam: everything new is ON except things that need setting up first
+(backups, Wake-on-LAN, network-aware drives, private folder, SMB sharing, high contrast);
+metered pause is on but notifies; verify_copies stays the only default-off feature.
+What's new (whatsnew.py SINCE/SETUP) lists On now / Off / Needs setting up with
+feature:/action: links; shown once after an update (fresh installs record the version
+silently; existing settings count as seen=3.9).
+
+New modules (Qt-free core + separate UI, every one behind a features/* switch):
+- crashlog.py / crash_ui.py / rollback.py — starts.json (begin_start/start_ok after 20 s/
+  clear_pending on quit); 2 failed starts → offer safe mode (features.on() returns False
+  except SAFETY keys) or rollback to last_good. update_client keeps the current package in
+  ~/.cache/caracal/rollback before updating. Helper install-update takes downgrade:true
+  (dnf downgrade verified in fedora:42, 3.9→3.8).
+- packaging/smoke-test.py — offscreen MainWindow + Explorer + Preferences run, any
+  exception fails; build-rpm/deb run it against the installed package (SKIP_SMOKE=1 skips).
+  This exists because 3.8 shipped a startup crash.
+- cloudfiles.py (VFS cache status per file, uploads list, free up, metered via NM D-Bus,
+  core/bwlimit pause), cloudapi.py (Nextcloud OCS shares, versions, trashbin, SEARCH,
+  previews; password via rclone reveal), explorer/cloudui.py.
+- private.py — rclone crypt: [base] = copy of the drive's remote, [loc] crypt over
+  base:<folder>, password only. Verified with real rclone 1.60.
+- explorer/history.py (+historyui) — history.json, KEEP=300; undo_stack is history.Stack.
+- explorer/tabdrag.py — MIME application/x-caracal-tab, adopt_tab.
+- backup.py / backup_ui.py — jobs in QSettings backup/jobs; next_run steps by noon (DST);
+  snapshots with hard links, .caracal-part working dir; mainwindow checks every 5 min.
+- netaware.py / netfields.py — WoL magic packet (UDP 9 and 7), nmcli active networks;
+  helper validate_spec + user_mounts.validate accept wol_mac/networks; _check_networks 30 s.
+- explorer/sharing.py + helper smb-share/smb-unshare (caracal-shares.conf + include line,
+  smbpasswd, firewall-cmd/ufw, SELinux booleans). Not tested against a real Samba yet.
+- explorer/pictures.py (QImage, no Pillow; EXIF APP1 copied, Orientation→1),
+  lowspace.py, support.py, whatsnew.py, theme "contrast".
+
+Open / not verified on real hardware: SMB sharing end to end, Wake-on-LAN, metered
+detection on a real hotspot, Nextcloud APIs against Sam's FileRun (cloudapi.supported() treats FileRun as
+Nextcloud-compatible; errors fall back, e.g. search walks the folder).
+
 ## 2026-12-15 — after 3.9: move timed out
 
 - Sam's merge: stop_other detached ~/SpazcatDrive fine, then duplicates.move's
