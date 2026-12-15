@@ -14,6 +14,7 @@ TOOLS = {
     "pkexec": ("making changes", "polkit", "pkexec"),
     "systemctl": ("everything", "systemd", "systemd"),
     "ffmpegthumbnailer": ("video thumbnails", "ffmpegthumbnailer", "ffmpegthumbnailer"),
+    "pdftoppm": ("PDF thumbnails", "poppler-utils", "poppler-utils"),
 }
 
 

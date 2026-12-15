@@ -725,6 +725,10 @@ class PreferencesDialog(QDialog):
         self.x_fit_name.setToolTip("On: no empty strip to the right of the columns; Name takes "
                                    "the space the other columns leave. Off: columns keep the "
                                    "widths you drag them to.")
+        self.x_pdf = QCheckBox("Show the first page of PDFs as their thumbnail and preview")
+        self.x_pdf.setChecked(sv("pdf_thumbs", True))
+        self.x_pdf.setToolTip("Uses pdftoppm (poppler-utils). Pages are kept in the shared "
+                              "thumbnail cache (~/.cache/thumbnails).")
         self.x_busy = QCheckBox("Show a busy cursor while something is loading")
         self.x_busy.setChecked(sv("busy_cursor", True))
         self.x_busy.setToolTip("The pointer gets a small spinner while a folder loads or "
@@ -769,7 +773,7 @@ class PreferencesDialog(QDialog):
         f.addRow("Open new windows to:", self.x_start)
         f.addRow("Click items as follows:", self.x_click)
         for w in (self.x_ext, self.x_hidden, self.x_confirm, self.x_counts, self.x_live_search,
-                  self.x_times, self.x_view_folder, self.x_busy, self.x_fit_name):
+                  self.x_times, self.x_view_folder, self.x_busy, self.x_fit_name, self.x_pdf):
             f.addRow(w)
         f.addRow("Videos on this computer:", self.x_video_local)
         f.addRow("Videos on network drives:", self.x_video_remote)
@@ -1009,6 +1013,7 @@ class PreferencesDialog(QDialog):
         s.setValue("explorer/view_per_folder", self.x_view_folder.isChecked())
         s.setValue("explorer/busy_cursor", self.x_busy.isChecked())
         s.setValue("explorer/fit_name", self.x_fit_name.isChecked())
+        s.setValue("explorer/pdf_thumbs", self.x_pdf.isChecked())
         s.setValue("explorer/video_local", self.x_video_local.currentData())
         s.setValue("explorer/video_remote", self.x_video_remote.currentData())
         s.setValue("explorer/folder_sizes", self.x_folder_sizes.currentData())

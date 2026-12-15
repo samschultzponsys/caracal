@@ -494,6 +494,12 @@ class PreviewPane(QFrame):
             self.image.setPixmap(theme.get().icon("folder").pixmap(96, 96))
 
 
+def _pdf_previews():
+    from PySide6.QtCore import QSettings
+    v = QSettings("caracal", "caracal").value("explorer/pdf_thumbs", True)
+    return v if isinstance(v, bool) else str(v).lower() in ("true", "1")
+
+
 def _preview_info(paths, edge, video_modes):
     """Worker thread: read what the preview pane shows. QImage only (no QPixmap here)."""
     first = paths[0]
@@ -527,6 +533,11 @@ def _preview_info(paths, edge, video_modes):
         from caracal.explorer import metadata
         res["video"] = metadata.media_info(first)
         return res
+    if thumbs.is_pdf(name) and _pdf_previews():
+        img = thumbs.pdf_page(first, edge, st.st_mtime)
+        if img is not None:
+            res["image"] = img
+            return res
     if st.st_size < 64 * 1024 * 1024 and QImageReader.imageFormat(first):
         reader = QImageReader(first)
         reader.setAutoTransform(True)

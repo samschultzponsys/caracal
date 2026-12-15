@@ -619,11 +619,12 @@ class DirModel(QAbstractItemModel):
         if role == Qt.DecorationRole and col == NAME:
             if self.thumb_size and not e.is_dir:
                 ext = e.name.rsplit(".", 1)[-1].lower()
-                if ext in THUMB_EXTS or ext in thumbs.VIDEO_EXTS:
+                pdf = ext == "pdf" and self._pdf_thumbs()
+                if ext in THUMB_EXTS or ext in thumbs.VIDEO_EXTS or pdf:
                     icon = self._thumbs.get(e.path)
                     if icon is not None:
                         return icon
-                    self._request_thumb(e, ext in thumbs.VIDEO_EXTS)
+                    self._request_thumb(e, ext in thumbs.VIDEO_EXTS, pdf=pdf)
             return theme.get().name_icon(e.name, e.is_dir)
         if role == Qt.TextAlignmentRole and cols.right_aligned(col):
             return int(Qt.AlignRight | Qt.AlignVCenter)
@@ -694,8 +695,18 @@ class DirModel(QAbstractItemModel):
 
     # -- thumbnails ----------------------------------------------------------------------
 
-    def _request_thumb(self, e, video=False):
-        if video:
+    def _pdf_thumbs(self):
+        """PDF first-page thumbnails: explorer/pdf_thumbs (default on) and pdftoppm there."""
+        if not hasattr(self, "_pdf_on"):
+            v = self.settings.value("explorer/pdf_thumbs", True)
+            on = v if isinstance(v, bool) else str(v).lower() in ("true", "1")
+            self._pdf_on = bool(on and thumbs.pdf_tool())
+        return self._pdf_on
+
+    def _request_thumb(self, e, video=False, pdf=False):
+        if pdf:
+            pass
+        elif video:
             if self.video_mode_for(e.path) == "off":
                 return
         elif e.size > 64 * 1024 * 1024:
@@ -706,7 +717,9 @@ class DirModel(QAbstractItemModel):
             if e.path in self._pending:
                 return
             self._pending.add(e.path)
-        if video:
+        if pdf:
+            self._video_pool.submit(self._load_pdf_thumb, e.path, self.thumb_size, e.mtime)
+        elif video:
             self._video_pool.submit(self._load_video_thumb, e.path, self.thumb_size, e.mtime)
         else:
             self._pool.submit(self._load_thumb, e.path, self.thumb_size)
@@ -718,6 +731,13 @@ class DirModel(QAbstractItemModel):
             if img is not None:
                 img = thumbs.add_play_badge(img)
         except Exception:      # a bad file must not kill the worker
+            img = None
+        self._relay.thumb.emit(path, img if img is not None else QImage())
+
+    def _load_pdf_thumb(self, path, edge, mtime):
+        try:
+            img = thumbs.pdf_page(path, edge, mtime)
+        except Exception:
             img = None
         self._relay.thumb.emit(path, img if img is not None else QImage())
 
@@ -741,6 +761,7 @@ class DirModel(QAbstractItemModel):
 
     def clear_thumbs(self):
         self._thumbs.clear()
+        self.__dict__.pop("_pdf_on", None)
         self.video_modes = thumbs.video_modes(self.settings)
 
     def video_mode_for(self, path):

@@ -23,9 +23,10 @@ Requires(posttrans): procps-ng
 # Kernel mount helpers for SMB and NFS
 Requires:       cifs-utils
 Requires:       nfs-utils
-# Desktop search service (KRunner / GNOME Shell) and PDF text for content search
+# Desktop search service (KRunner / GNOME Shell)
 Recommends:     python3-gobject
-Recommends:     poppler-utils
+# PDF thumbnails/previews (pdftoppm), PDF details and text for content search
+Requires:       poppler-utils
 # Caracal's Open/Save dialogs for other apps (file chooser portal backend)
 Recommends:     xdg-desktop-portal
 Suggests:       nautilus-python

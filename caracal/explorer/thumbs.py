@@ -1,6 +1,6 @@
 # Copyright 2026 Spazcat Enterprises
 # SPDX-License-Identifier: Apache-2.0
-"""Video thumbnails: a frame from about 10% into the video, made by ffmpegthumbnailer
+"""Video and PDF thumbnails. Videos: a frame from about 10% into the video, made by ffmpegthumbnailer
 (fast, preferred) or ffmpeg, and kept in the freedesktop thumbnail cache
 (~/.cache/thumbnails), which Nautilus, Dolphin and others share, so a video another file
 manager already showed comes up instantly. Safe to call from worker threads (QImage only,
@@ -135,6 +135,49 @@ def video_frame(path, edge, mtime=None):
         img = _make(path, size)
         if img is None:
             return None
+        _save_cache(img, cpath, path, mtime, size)
+    if img.width() > edge or img.height() > edge:
+        img = img.scaled(QSize(edge, edge), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+    return img
+
+
+# -- PDFs: the first page, by pdftoppm (poppler-utils) ------------------------------------
+
+def is_pdf(name):
+    return name.lower().endswith(".pdf")
+
+
+def pdf_tool():
+    return shutil.which("pdftoppm")
+
+
+def pdf_page(path, edge, mtime=None):
+    """The first page of a PDF as a QImage at most `edge` pixels on its long side, or None.
+    Cached in the shared freedesktop thumbnail cache like videos."""
+    exe = pdf_tool()
+    if not exe:
+        return None
+    if mtime is None:
+        try:
+            mtime = os.stat(path).st_mtime
+        except OSError:
+            return None
+    cpath, size = cache_path(path, edge)
+    img = _from_cache(cpath, mtime)
+    if img is None:
+        with tempfile.TemporaryDirectory(prefix="caracal-pdf-") as tmp:
+            out = os.path.join(tmp, "page")
+            img = _run([exe, "-f", "1", "-l", "1", "-scale-to", str(size), "-png", "-singlefile",
+                        path, out], out_file=out + ".png")
+        if img is None or img.isNull():
+            return None
+        if img.hasAlphaChannel():           # transparent pages: white paper, like viewers
+            bg = QImage(img.size(), QImage.Format_RGB32)
+            bg.fill(QColor("white"))
+            p = QPainter(bg)
+            p.drawImage(0, 0, img)
+            p.end()
+            img = bg
         _save_cache(img, cpath, path, mtime, size)
     if img.width() > edge or img.height() > edge:
         img = img.scaled(QSize(edge, edge), Qt.KeepAspectRatio, Qt.SmoothTransformation)
