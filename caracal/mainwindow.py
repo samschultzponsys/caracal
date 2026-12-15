@@ -114,6 +114,14 @@ class MainWindow(QMainWindow):
         self._updating = False         # the helper is installing an update right now
         self._restart_pending = False
         self.tray = None
+        # state the first refresh() and the timers use: set before anything can call them
+        self.stuck_mounts = []
+        self._stuck_notified = set()
+        self._dup_notified = set()
+        self.duplicates = []
+        self._health_last = {}
+        self._offline_running = False
+        self._offline_last = 0.0
         self.index = IndexManager(self.settings, self)
         self.search_window = None
         self.updates = UpdateClient(self)
@@ -142,10 +150,6 @@ class MainWindow(QMainWindow):
 
         # Stuck network mounts (any, not only ours) stop Flatpak apps from opening: look for
         # them now and then, warn in Explorer, and offer "Check network mounts".
-        self.stuck_mounts = []
-        self._stuck_notified = set()
-        self._dup_notified = set()
-        self.duplicates = []
         self.mount_timer = QTimer(self)
         self.mount_timer.timeout.connect(self._check_mounts)
         self.mount_timer.start(120 * 1000)
@@ -156,15 +160,12 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(20000, self._look_for_rclone_mounts)
         QTimer.singleShot(25000, self.check_duplicates)
         QTimer.singleShot(40000, self._cleanup_archive_views)
-        self._health_last = {}
         self._health_timer = QTimer(self)
         self._health_timer.timeout.connect(self._probe_health)
         self._health_timer.start(60000)
-        self._offline_running = False
         self._offline_timer = QTimer(self)
         self._offline_timer.timeout.connect(lambda: self.sync_offline())
         self._offline_timer.start(60000)          # checks each pair's interval itself
-        self._offline_last = 0.0
 
         if start_in_tray or search is not None:
             self._wait_for_tray(tries=15 if search is None else 1)
@@ -969,7 +970,10 @@ class MainWindow(QMainWindow):
         drives, fstab, locations = state if isinstance(state, tuple) else self._gather_state()
         self.drives = drives
         self.locations = locations
-        self._record_health()
+        try:
+            self._record_health()
+        except Exception:         # the health history must never stop Caracal from working
+            pass
         self.index.update_drives(self.drives)
         err = bookmarks.sync(self.drives + locations, self.settings)
         if err:

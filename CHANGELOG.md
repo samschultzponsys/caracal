@@ -2,6 +2,10 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [3.9] - 2026-12-15
+
+- **Fix: Caracal 3.8 wouldn't open** if you had any network drives (it stopped while recording the new drive health history). If 3.8 left you without Caracal, install 3.9 from the release page (or `sudo dnf upgrade caracal` / `sudo apt install ./caracal_3.9_all.deb`).
+
 ## [3.8] - 2026-12-15
 
 - **One location per drive.** When the same share or cloud drive is mounted twice (for example an old rclone service mounting "SpazcatDrive" next to Caracal's "SpazcatDrive2"), the status bar says so and **Keep just one…** stops the extra mount for good and moves the one you keep to a folder you choose. If the other copy is a Nextcloud/ownCloud **sync folder**, Caracal explains how to remove it in that app instead (it never deletes synced files).

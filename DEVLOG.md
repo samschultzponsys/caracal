@@ -2,6 +2,14 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-15 — v3.9: 3.8 crashed at start
+
+- MainWindow.__init__ called refresh() (→ _record_health) before self._health_last was set:
+  AttributeError at startup for anyone with drives. Tests never built MainWindow. Fixed by
+  initialising all state before the first refresh, wrapping _record_health in try/except,
+  and tests/test_mainwindow_start.py (builds MainWindow with a drive and a location).
+- Note: `pkill -f caracal` also kills Caracal's rclone mounts (their args contain the path).
+
 ## 2026-12-15 — v3.8: third ideas list + one SpazcatDrive + /mnt
 
 Sam's report: two SpazcatDrive entries in home (Caracal's working mount at ~/SpazcatDrive2,
