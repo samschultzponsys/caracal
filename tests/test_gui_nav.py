@@ -580,5 +580,65 @@ class SessionTest(unittest.TestCase):
             win.close()
 
 
+class HistoryAndTabsTest(unittest.TestCase):
+    def test_file_history_undo_from_list(self):
+        from caracal.explorer import history
+        from caracal.explorer.historyui import HistoryDialog
+        from caracal.explorer.window import ExplorerWindow
+        os.environ["XDG_STATE_HOME"] = os.path.join(_TMP.name, "state")
+        self.addCleanup(os.environ.pop, "XDG_STATE_HOME", None)
+        history.clear()
+        root = tempfile.mkdtemp(dir=_TMP.name)
+        _fake_drive(root)
+        ctl = _Ctl()
+        w = ExplorerWindow(ctl, root)
+        ctl.explorers.append(w)
+        w.show()
+        a = os.path.join(root, "a")
+        os.mkdir(a)
+        w.undo_stack.append({"kind": "mkdir", "path": a})
+        b = os.path.join(root, "b.txt")
+        open(b, "w").close()
+        w.undo_stack.append({"kind": "create", "path": b})
+        entries = history.load()
+        self.assertEqual([e["what"] for e in entries], ["New folder “a”", "New file “b.txt”"])
+        d = HistoryDialog(w)
+        self.assertEqual(d.tree.topLevelItemCount(), 2)
+        d.tree.setCurrentItem(d.tree.topLevelItem(1))     # the older one: the folder
+        d._undo()
+        self.assertFalse(os.path.exists(a))
+        self.assertTrue(os.path.exists(b))
+        self.assertTrue(history.load()[0]["undone"])
+        self.assertEqual(len(w.undo_stack), 1)            # gone from the window's Ctrl+Z too
+        w.undo()                                          # Ctrl+Z still undoes the newer one
+        self.assertFalse(os.path.exists(b))
+        self.assertTrue(all(e["undone"] for e in history.load()))
+        d.reject()
+        w.close()
+
+    def test_tab_moves_to_another_window(self):
+        from caracal.explorer.window import ExplorerWindow
+        root = tempfile.mkdtemp(dir=_TMP.name)
+        sub = os.path.join(root, "sub")
+        os.mkdir(sub)
+        _fake_drive(root)
+        ctl = _Ctl()
+        w1, w2 = ExplorerWindow(ctl, root), ExplorerWindow(ctl, root)
+        ctl.explorers += [w1, w2]
+        w1.go(sub)
+        w1.new_tab(root)
+        self.assertEqual(w1.tabbar.count(), 2)
+        state = dict(w1.tabs_state[0])
+        w2.adopt_tab(state, 0)
+        w1.close_tab(0)
+        self.assertEqual(w1.tabbar.count(), 1)
+        self.assertEqual(w2.tabbar.count(), 2)
+        self.assertEqual(w2.current_location(), sub)
+        w2.back()                                         # history came along
+        self.assertEqual(w2.current_location(), root)
+        w1.close()
+        w2.close()
+
+
 if __name__ == "__main__":
     unittest.main()

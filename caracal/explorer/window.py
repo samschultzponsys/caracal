@@ -77,7 +77,8 @@ class ExplorerWindow(QMainWindow):
         self.setObjectName("ExplorerRoot")
         self.update_window_icon()
         self.tabs_state = []
-        self.undo_stack = []
+        from caracal.explorer import history
+        self.undo_stack = history.Stack(lambda: features.on("features/file_history"))
         self.search_gen = 0
         self.searching = False
         self._walk_running = False    # a disk/share search (not the index) is running
@@ -132,7 +133,8 @@ class ExplorerWindow(QMainWindow):
         tabrow.setObjectName("TabRow")
         th = QHBoxLayout(tabrow)
         th.setContentsMargins(6, 4, 6, 0)
-        self.tabbar = QTabBar()
+        from caracal.explorer.tabdrag import DragTabBar
+        self.tabbar = DragTabBar(self)
         self.tabbar.setObjectName("Tabs")
         self.tabbar.setTabsClosable(True)
         self.tabbar.setMovable(True)
@@ -920,6 +922,20 @@ class ExplorerWindow(QMainWindow):
         if hasattr(self, "tabrow"):
             self._update_tabrow()
 
+    def adopt_tab(self, state, at):
+        """A tab dragged in from another window (keeps its back/forward history)."""
+        loc = state.get("loc") or "caracal:home"
+        old, idx = list(state.get("history") or []), int(state.get("index", -1))
+        before = old[:idx] if 0 <= idx < len(old) else []
+        self.tabs_state.insert(at, {"history": before, "index": len(before) - 1, "loc": None})
+        i = self.tabbar.insertTab(at, location_label(loc))
+        self.tabbar.setCurrentIndex(i)
+        self.go(loc)
+        if hasattr(self, "tabrow"):
+            self._update_tabrow()
+        self.raise_()
+        self.activateWindow()
+
     def close_tab(self, i):
         if self.tabbar.count() <= 1:
             self.close()
@@ -1459,6 +1475,8 @@ class ExplorerWindow(QMainWindow):
         m.clear()
         a = m.addAction("Undo", self.undo)
         a.setEnabled(bool(self.undo_stack))
+        if features.on("features/file_history"):
+            m.addAction("File history…", self.file_history)
         m.addSeparator()
         m.addAction("Select all", self.select_all)
         m.addAction("Select none", lambda: self.current_view().clearSelection())
@@ -1965,21 +1983,50 @@ class ExplorerWindow(QMainWindow):
         """Sync status marks for the files of a files-on-demand folder."""
         root = self.model.root
         l_ = self._on_demand_location(root) if root else None
-        if l_ is None or not features.on("features/sync_status") or l_.state != "connected":
+        self.model.sync_marks = features.on("features/sync_status")
+        if l_ is None or l_.state != "connected" or not (
+                self.model.sync_marks or self._server_thumbs(l_) is not None):
+            self.model.server_thumb = None
             if getattr(self.model, "sync", None):
                 self.model.set_sync({})
             return
-        if getattr(self, "_sync_busy", False):
+        self.model.server_thumb = self._server_thumbs(l_)
+        if getattr(self, "_syncstat_busy", False):
             return
-        self._sync_busy = True
+        self._syncstat_busy = True
         names = [e.name for e in self.model.all_entries if not e.is_dir]
         from caracal import cloudfiles
 
         def done(res, _err):
-            self._sync_busy = False
+            self._syncstat_busy = False
             if shiboken6.isValid(self) and self.model.root == root:
                 self.model.set_sync(res or {})
         run_async(self, lambda: cloudfiles.statuses(l_, root, names), done, busy=False)
+
+    def _server_thumbs(self, l_):
+        """fetch(path, edge) -> image bytes from a Nextcloud/FileRun server, or None."""
+        from caracal import cloudapi
+        if not cloudapi.supported(l_) or not features.on("features/server_thumbs"):
+            return None
+        cache = self.__dict__.setdefault("_cloud_accounts", {})
+        lock = self.__dict__.setdefault("_cloud_lock", threading.Lock())
+
+        def fetch(path, edge):
+            with lock:
+                acc = cache.get(l_.id)
+                if acc is None:
+                    try:
+                        acc = cache[l_.id] = cloudapi.Account(l_)
+                    except cloudapi.ApiError:
+                        cache[l_.id] = False
+                        return None
+            if acc is False:
+                return None
+            try:
+                return acc.thumbnail(path, edge)
+            except cloudapi.ApiError:
+                return None
+        return fetch
 
     def _cloud_menu(self, m, l_, one):
         from caracal import cloudapi
@@ -2968,11 +3015,18 @@ class ExplorerWindow(QMainWindow):
                     m.addAction(theme.file_info_icon(p), os.path.splitext(f)[0],
                                 lambda p=p: self.new_file(template=p))
 
+    def file_history(self):
+        from caracal.explorer.historyui import HistoryDialog
+        HistoryDialog(self).exec()
+
     def undo(self):
         if not self.undo_stack or not features.on("features/undo"):
             return
         rec = self.undo_stack.pop()
         errors = fileops.undo(rec)
+        if not errors and isinstance(rec, dict) and rec.get("_hid"):
+            from caracal.explorer import history
+            history.mark_undone(rec["_hid"])
         if errors:
             QMessageBox.warning(self, "Undo", "Some changes couldn't be undone:\n\n" + "\n".join(errors[:10]))
         else:
@@ -3095,6 +3149,9 @@ class ExplorerWindow(QMainWindow):
             m.addAction(t.icon("copy"), "Copy to other side", lambda: self.to_other_side("copy"))
             m.addAction(t.icon("cut"), "Move to other side", lambda: self.to_other_side("move"))
         m.addAction("Copy as path", self.copy_path)
+        if one and fsinfo.isdir(one) and features.on("features/backups") and \
+                hasattr(self.ctl, "show_backups"):
+            m.addAction("Back up this folder…", lambda: self.ctl.show_backups(self, one))
         if one and fsinfo.isdir(one) and features.on("features/offline_copies"):
             self._offline_menu(m, one)
         if one and fsinfo.isdir(one):
@@ -3373,6 +3430,8 @@ class ExplorerWindow(QMainWindow):
         a.setEnabled(bool(md and (md.hasUrls() or md.hasImage())))
         a = m.addAction("Undo", self.undo)
         a.setEnabled(bool(self.undo_stack))
+        if features.on("features/file_history"):
+            m.addAction("File history…", self.file_history)
         m.addSeparator()
         new = m.addMenu(t.icon("new"), "New")
         self.new_menu.aboutToShow.emit()
@@ -3459,6 +3518,12 @@ class ExplorerWindow(QMainWindow):
                                  "Tags", "", "label colour"))
         if self.undo_stack:
             out.append(C("Undo", self.undo, "File", k("undo")))
+        if features.on("features/backups") and hasattr(self.ctl, "show_backups"):
+            out.append(C("Backups…", lambda: self.ctl.show_backups(self), "Tools", "",
+                         "backup schedule copy snapshot"))
+        if features.on("features/file_history"):
+            out.append(C("File history…", self.file_history, "File", "",
+                         "undo changes log recent operations"))
         if self.in_trash():
             out.append(C("Empty Trash", self.empty_trash, "File"))
         # places
@@ -3645,7 +3710,37 @@ class ExplorerWindow(QMainWindow):
             self.status.setText("Searching %s… (content: needs an indexed folder; matching "
                                 "names only)" % location_label(scope))
         root = scope or os.path.expanduser("~")
+        od = self._on_demand_location(root) if root else None
+        from caracal import cloudapi
+        if od is not None and q.words and cloudapi.supported(od) and \
+                features.on("features/server_search"):
+            self.status.setText("Searching %s on the server…" % od.name)
+            threading.Thread(target=self._server_search, args=(gen, od, root, q),
+                             daemon=True).start()
+            return
         threading.Thread(target=self._walk_search, args=(gen, root, q), daemon=True).start()
+
+    def _server_search(self, gen, loc, root, q):
+        """Ask a Nextcloud/FileRun server instead of listing every folder of the drive
+        (which would download each folder's listing). Falls back to walking on error."""
+        from caracal import cloudapi
+        try:
+            hits = cloudapi.Account(loc).search(max(q.words, key=len), limit=2000)
+        except cloudapi.ApiError:
+            return self._walk_search(gen, root, q)
+        prefix = root.rstrip("/") + "/"
+        rows = []
+        for path, size, mtime, is_dir in hits:
+            low = os.path.basename(path).lower()
+            if not path.startswith(prefix) or not all(w in low for w in q.words):
+                continue
+            if indexdb.matches(q, path, is_dir, size, mtime):
+                rows.append((path, is_dir, mtime, size))
+        if gen != self.search_gen:
+            return
+        if rows:
+            self.search_relay.batch.emit(gen, rows)
+        self.search_relay.finished.emit(gen, False)
 
     def _indexed_scope(self, scope):
         """Index roots to search if scope is inside an indexed drive or folder (or global)."""

@@ -229,7 +229,7 @@ class DirModel(QAbstractItemModel):
 
     def _badged(self, icon, e):
         st = getattr(self, "sync", {}).get(e.name) if not e.is_dir else None
-        if not st:
+        if not st or not getattr(self, "sync_marks", True):
             return icon
         cache = self.__dict__.setdefault("_badge_cache", {})
         key = (icon.cacheKey(), st)
@@ -870,7 +870,8 @@ class DirModel(QAbstractItemModel):
             if orig:
                 return "%s\nOriginal location: %s\nDate deleted: %s" % (e.name, os.path.dirname(orig), when)
         if role == Qt.ToolTipRole and col == NAME:
-            st = getattr(self, "sync", {}).get(e.name) if not e.is_dir else None
+            st = getattr(self, "sync", {}).get(e.name) if not e.is_dir and \
+                getattr(self, "sync_marks", True) else None
             return "%s\nType: %s\nDate modified: %s%s%s%s" % (
                 e.name, e.type_name, self.format_date(e.mtime),
                 "" if e.is_dir else "\nSize: " + self.format_size(e.size),
@@ -949,6 +950,18 @@ class DirModel(QAbstractItemModel):
             return
         if fsinfo.is_unresponsive(e.path):
             return
+        server = getattr(self, "server_thumb", None)
+        if server is not None:
+            st = getattr(self, "sync", {}).get(e.name)
+            if st is None:
+                return          # wait for the sync status: don't download just for a thumbnail
+            if st == "online":
+                with self._lock:
+                    if e.path in self._pending:
+                        return
+                    self._pending.add(e.path)
+                self._pool.submit(self._load_server_thumb, server, e.path, self.thumb_size, video)
+                return
         with self._lock:
             if e.path in self._pending:
                 return
@@ -961,6 +974,23 @@ class DirModel(QAbstractItemModel):
             self._video_pool.submit(self._load_video_thumb, e.path, self.thumb_size, e.mtime)
         else:
             self._pool.submit(self._load_thumb, e.path, self.thumb_size)
+
+    def _load_server_thumb(self, fetch, path, edge, video):
+        """The cloud server's preview of a file that's only on the server."""
+        img = None
+        try:
+            data = fetch(path, max(64, edge))
+            if data:
+                img = QImage.fromData(data)
+                if img.isNull():
+                    img = None
+                elif max(img.width(), img.height()) > edge:
+                    img = img.scaled(edge, edge, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                if img is not None and video:
+                    img = thumbs.add_play_badge(img)
+        except Exception:
+            img = None
+        self._relay.thumb.emit(path, img if img is not None else QImage())
 
     def _load_video_thumb(self, path, edge, mtime):
         img = None

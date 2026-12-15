@@ -78,6 +78,12 @@ FEATURES = (
     Feature("explorer/rich_conflicts", "Copying and moving", "Side-by-side “Replace or Skip” dialog",
             "Previews, sizes and dates of both files, plus Replace if newer and Skip all."),
     Feature("features/undo", "Copying and moving", "Undo with Ctrl+Z"),
+    Feature("features/backups", "Copying and moving", "Scheduled backups (File → Backups…)",
+            "Nothing is backed up until you add a backup. Right-click a folder → Back up this "
+            "folder… is the quickest way."),
+    Feature("features/file_history", "Copying and moving", "File history (undo any recent change)",
+            "Keeps a list of copies, moves, deletes and renames from every Explorer window, also "
+            "after a restart, in ~/.local/state/caracal/history.json."),
     Feature("features/speed_limit", "Copying and moving", "Speed limit for copies",
             "Uses the limit set on the Copying page, so big copies leave room for everything else."),
     Feature("features/schedule_copies", "Copying and moving", "Start a copy later (Later… button)"),
@@ -105,6 +111,7 @@ FEATURES = (
     Feature("features/tags_nav", "Tags", "Tags section in the navigation pane",
             "Lists every tag in use; click one to see what carries it. Also in the Open/Save dialog."),
     # windows and sessions
+    Feature("features/tab_drag", "Windows and sessions", "Drag tabs to another window or out on their own"),
     Feature("features/tabs_middle_click", "Windows and sessions", "Middle-click opens a folder in a new tab"),
     Feature("features/session_restore", "Windows and sessions", "Reopen my Explorer windows",
             "When to reopen them is chosen on the Explorer page."),
@@ -141,6 +148,12 @@ FEATURES = (
     Feature("features/server_versions", "Cloud drives", "Previous versions and the server's recycle bin",
             "Nextcloud and FileRun: restore an earlier version of a file or something deleted on "
             "another device."),
+    Feature("features/server_thumbs", "Cloud drives", "Thumbnails from the server",
+            "Nextcloud and FileRun: pictures that aren't on this device show the server's preview "
+            "instead of downloading the whole file."),
+    Feature("features/server_search", "Cloud drives", "Search the whole server",
+            "Nextcloud and FileRun: searching in a cloud drive also asks the server, so files in "
+            "folders you haven't opened are found too."),
     Feature("features/offline_size_check", "Cloud drives", "Check there's room before keeping a folder offline"),
     Feature("features/metered_pause", "Cloud drives", "Pause uploads on metered connections",
             "On a phone hotspot or mobile data, cloud drives hold back uploads (downloads keep "

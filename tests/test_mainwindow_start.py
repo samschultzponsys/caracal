@@ -39,6 +39,31 @@ class StartTest(unittest.TestCase):
             self.assertEqual([d.id for d in w.drives], ["d1"])
             self.assertEqual(w._health_last.get("d1"), "connected")
             w.refresh()
+            # a backup runs from the main window and records its result
+            from caracal import backup
+            src = os.path.join(tmp, "Docs")
+            os.makedirs(src)
+            open(os.path.join(src, "a.txt"), "w").close()
+            job = backup.new_job(src, os.path.join(tmp, "Backups"))
+            backup.save(w.settings, [job])
+            got = []
+            w.run_backup(job["id"], done_cb=lambda st, err: got.append((st, err)))
+            for _ in range(200):
+                app.processEvents()
+                if got:
+                    break
+                import time
+                time.sleep(0.02)
+            self.assertIsNone(got[0][1])
+            saved = backup.load(w.settings)[0]
+            self.assertTrue(saved["last_run"])
+            self.assertIn("1 file", saved["last_result"])
+            from caracal.backup_ui import BackupsDialog
+            d = BackupsDialog(w)
+            self.assertEqual(d.tree.topLevelItemCount(), 1)
+            d.reject()
+            for t in (w._metered_timer, w._backup_timer):
+                t.stop()
             for t in (w.timer, w.update_timer, w.mount_timer, w._health_timer, w._offline_timer):
                 t.stop()
             w._quitting = True

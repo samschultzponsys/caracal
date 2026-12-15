@@ -4,6 +4,7 @@
 
 import json
 import os
+import time
 import shutil
 import subprocess
 import sys
@@ -166,6 +167,11 @@ class MainWindow(QMainWindow):
         self._metered_timer.timeout.connect(self._check_metered)
         self._metered_timer.start(60000)
         QTimer.singleShot(8000, self, self._check_metered)
+        self.backups_running = set()
+        self._backup_timer = QTimer(self)
+        self._backup_timer.timeout.connect(self._check_backups)
+        self._backup_timer.start(5 * 60000)
+        QTimer.singleShot(90000, self, self._check_backups)
         self._health_timer = QTimer(self)
         self._health_timer.timeout.connect(self._probe_health)
         self._health_timer.start(60000)
@@ -366,6 +372,71 @@ class MainWindow(QMainWindow):
     def resume_uploads(self):
         self._metered_ok = True
         self._set_uploads_paused(False)
+
+    # -- scheduled backups -------------------------------------------------------------
+
+    def show_backups(self, parent=None, source=None):
+        from caracal.backup_ui import BackupsDialog
+        BackupsDialog(self, parent or self.dialog_parent(), source).exec()
+
+    def _check_backups(self):
+        from caracal import backup, features
+        if not features.on("features/backups"):
+            return
+        for job in backup.load(self.settings):
+            if job["id"] not in self.backups_running and backup.due(job):
+                self.run_backup(job["id"], scheduled=True)
+
+    def run_backup(self, job_id, scheduled=False, done_cb=None):
+        from caracal import backup
+        job = next((j for j in backup.load(self.settings) if j["id"] == job_id), None)
+        if job is None or job_id in self.backups_running:
+            return
+        if scheduled and not (self._path_ready(job["source"]) and os.path.isdir(job["source"])
+                              and self._path_ready(job["dest"])):
+            # a drive isn't connected: try again at the next check, say so once a day
+            today = time.strftime("%Y-%m-%d")
+            if job.get("warned") != today:
+                self._update_job(job_id, warned=today,
+                                 last_result="Waiting: %s isn't available" % (
+                                     job["source"] if not os.path.isdir(job["source"]) else job["dest"]))
+                self.notify("Backup “%s” is waiting for its drive to be connected." % job["name"],
+                            warning=True)
+            return
+        self.backups_running.add(job_id)
+
+        def done(stats, err):
+            self.backups_running.discard(job_id)
+            if err:
+                self._update_job(job_id, last_result="Failed: %s" % err,
+                                 **({"last_run": time.time()} if not scheduled else {}))
+                self.notify("Backup “%s” failed: %s" % (job["name"], err), warning=True)
+            else:
+                self._update_job(job_id, last_run=time.time(), last_result=backup.summary(stats))
+                if not scheduled or stats["errors"]:
+                    self.notify("Backup “%s” done: %s." % (job["name"], backup.summary(stats)),
+                                warning=bool(stats["errors"]))
+            if done_cb:
+                done_cb(stats, err)
+        run_async(self, lambda: backup.run(job), done, busy=False)
+
+    def _path_ready(self, path):
+        """False when path is on a network drive that isn't connected right now (its empty
+        mount folder would otherwise look like a real, empty folder)."""
+        from caracal import fsinfo
+        for d in list(self.drives) + list(self.locations):
+            mp = (d.mount_point or "").rstrip("/")
+            if mp and (path == mp or path.startswith(mp + "/")):
+                return fsinfo.is_mounted(mp)
+        return os.path.isdir(path) or os.path.isdir(os.path.dirname(path.rstrip("/")) or "/")
+
+    def _update_job(self, job_id, **changes):
+        from caracal import backup
+        jobs = backup.load(self.settings)
+        for j in jobs:
+            if j["id"] == job_id:
+                j.update(changes)
+        backup.save(self.settings, jobs)
 
     def _cleanup_archive_views(self):
         """Remove read-only archive views (Open as folder) nobody has opened for a week."""
@@ -859,6 +930,7 @@ class MainWindow(QMainWindow):
         m.addAction(self.act_import)
         m.addAction(self.act_export)
         m.addSeparator()
+        self.act_backups = m.addAction("&Backups…", lambda: self.show_backups())
         m.addAction(self.act_prefs)
         m.addSeparator()
         m.addAction(self.act_quit)
