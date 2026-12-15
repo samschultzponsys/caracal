@@ -214,7 +214,8 @@ your next login). Preferences → Explorer → **Use Caracal for Open/Save dialo
 "Browse…", "Open" and "Save as" dialogs of other apps Caracal's: Explorer's navigation pane
 (Quick access, your network drives and locations; a drive that isn't connected connects when
 you click it; right-click a folder to pin or unpin it, drag pins to reorder), address bar, type
-filters, search (instant on indexed drives), New folder and Hidden items (Ctrl+H). Enter on a
+filters, search (instant on indexed drives), New folder, Hidden items (Ctrl+H) and the preview
+pane (Alt+P). Enter on a
 folder opens it; the Open/Select button (or Enter in the name box) picks. Each app reopens in the folder it last used. The dialog shares
 Explorer's view settings (layout, each folder's sort and grouping, columns, extensions, hidden
 items), so a change in either shows up in the other.

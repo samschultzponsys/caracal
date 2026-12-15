@@ -2,6 +2,10 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [3.5] - 2026-12-15
+
+- **Preview pane in the Open/Save dialog**, the same one Explorer has: a picture, text, or a video frame plus the file's details, on the right. It's on by default; the **Preview pane** button in the dialog's toolbar (or **Alt+P**) hides it, and the dialog remembers.
+
 ## [3.4] - 2026-12-15
 
 - **The navigation pane follows you into network folders.** Opening a folder deep inside a network drive (in Explorer or the Open/Save dialog) left only the drive highlighted on the left, because the pane gave up while the drive's subfolders were still loading. It now waits for each level and expands all the way down to the open folder.

@@ -2,6 +2,16 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-15 — v3.5: preview pane in the Open/Save dialog
+
+Sam (screenshot of the dialog, after 3.4 was released): why no preview pane? It had never been
+added. FileChooserDialog now adds widgets.PreviewPane as the splitter's third widget
+(video_modes from the DirModel), "Preview pane" checkable button in the command bar + Alt+P,
+setting filechooser/preview (default on, own setting, not Explorer's explorer/preview).
+filechooser/split saved with 2 sizes gets 280 appended. _selection_changed → _update_preview
+(show_paths, first 50). Not wired: hover-to-play over the preview image (Explorer only).
+Checked offscreen: PNG selected → picture + details; toggle hides/shows.
+
 ## 2026-12-15 — v3.4: nav pane expands to the open folder on shares
 
 Sam (screenshot, Open File dialog in SpazcatDrive2/@Home/Work Share/Sites/Demo): left pane

@@ -261,6 +261,15 @@ class FileChooserDialog(QDialog):
         self.hidden_box.setChecked(self._xbool("show_hidden", False))
         self.hidden_box.toggled.connect(self._toggle_hidden)
         bh.addWidget(self.hidden_box)
+        self.preview_btn = QToolButton()
+        self.preview_btn.setIcon(theme.get().icon("preview-pane"))
+        self.preview_btn.setText("Preview pane")
+        self.preview_btn.setToolTip("Show or hide the preview pane (Alt+P)")
+        self.preview_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.preview_btn.setAutoRaise(True)
+        self.preview_btn.setCheckable(True)
+        self.preview_btn.toggled.connect(self._toggle_preview)
+        bh.addWidget(self.preview_btn)
         v.addWidget(bar)
 
         self.split = QSplitter(Qt.Horizontal)
@@ -350,14 +359,28 @@ class FileChooserDialog(QDialog):
         self.content.addWidget(self.icons)
         self.content.addWidget(self.results)
         self.split.addWidget(self.content)
+        from caracal.explorer.widgets import PreviewPane
+        self.preview = PreviewPane()
+        self.preview.video_modes = self.model.video_modes
+        self.split.addWidget(self.preview)
         self.split.setStretchFactor(1, 1)
-        self.split.setSizes([220, 700])
+        self.split.setStretchFactor(2, 0)
+        self.split.setSizes([220, 700, 280])
         sizes = self.settings.value("filechooser/split")
         if sizes:
             try:
-                self.split.setSizes([int(x) for x in sizes])
+                sizes = [int(x) for x in sizes]
+                if len(sizes) == 2:             # saved before the dialog had a preview pane
+                    sizes.append(280)
+                if any(sizes):
+                    self.split.setSizes(sizes[:3])
             except (TypeError, ValueError):
                 pass
+        on = self._xbool_fc("preview", True)
+        self.preview.setVisible(on)
+        self.preview_btn.blockSignals(True)
+        self.preview_btn.setChecked(on)
+        self.preview_btn.blockSignals(False)
         from caracal.explorer import pressfx
         for w, row in ((self.nav, True), (self.view, True), (self.results, True), (self.icons, False)):
             pressfx.install(w, full_row=row)
@@ -432,7 +455,8 @@ class FileChooserDialog(QDialog):
         for seq, fn in (("Alt+Left", self.back), ("Alt+Right", self.forward),
                         ("Alt+Up", self.up), ("Backspace", self._backspace),
                         ("Ctrl+H", self.hidden_box.toggle), ("Ctrl+L", self.address.start_edit),
-                        ("Ctrl+F", self.search.setFocus), ("F5", self.refresh)):
+                        ("Ctrl+F", self.search.setFocus), ("F5", self.refresh),
+                        ("Alt+P", self.preview_btn.toggle)):
             QShortcut(QKeySequence(seq), self, fn)
 
     def _apply_theme(self):
@@ -804,6 +828,23 @@ class FileChooserDialog(QDialog):
                 return True
         return super().eventFilter(obj, e)
 
+    def _xbool_fc(self, key, default):
+        v = self.settings.value("filechooser/" + key, default)
+        return v in (True, "true", "1", 1) if not isinstance(v, bool) else v
+
+    def _toggle_preview(self, on):
+        self.preview.setVisible(on)
+        self.settings.setValue("filechooser/preview", bool(on))
+        if on:
+            sizes = self.split.sizes()
+            if len(sizes) == 3 and sizes[2] < 120:
+                self.split.setSizes([sizes[0], max(200, sizes[1] - 280), 280])
+        self._update_preview()
+
+    def _update_preview(self):
+        if self.preview.isVisible():
+            self.preview.show_paths(self._selected_paths()[:50])
+
     def view_mode_is_icons(self):
         return self.content.currentWidget() is self.icons
 
@@ -860,6 +901,7 @@ class FileChooserDialog(QDialog):
 
     def _selection_changed(self, *_a):
         paths = self._selected_paths()
+        self._update_preview()
         if self.req.mode == OPEN:
             files = [p for p in paths if self.req.directory or not fsinfo.isdir(p)]
             if files:
