@@ -2315,10 +2315,38 @@ class ExplorerWindow(QMainWindow):
         self.run_op("trash", paths)
 
     def rename(self):
+        paths = self.selected_paths()
+        if len(paths) > 1:
+            self.batch_rename(paths)
+            return
         view = self.current_view()
         idx = view.currentIndex()
-        if self.selected_paths() and idx.isValid():
+        if paths and idx.isValid():
             view.edit(idx.siblingAtColumn(0))
+
+    def batch_rename(self, paths):
+        """Several items selected: find/replace, numbered or case change, with a preview."""
+        from caracal.explorer.batchrename import BatchRenameDialog, apply
+        dlg = BatchRenameDialog(paths, self, self.settings)
+        if not dlg.exec():
+            return
+        rows = dlg.rows
+        self.status.setText("Renaming…")
+
+        def done(res, err):
+            if err or res is None:
+                QMessageBox.warning(self, "Rename", "Couldn't rename: %s" % err)
+                return
+            pairs, errors = res
+            if pairs:
+                self.undo_stack.append({"kind": "rename_many", "pairs": pairs})
+            self.status.setText("Renamed %d item%s." % (len(pairs), "" if len(pairs) == 1 else "s"))
+            if errors:
+                QMessageBox.warning(self, "Rename", "Some items couldn't be renamed:\n\n" +
+                                    "\n".join(errors[:15]))
+            self.model.reload()
+            QTimer.singleShot(300, lambda: self.select_paths([n for _o, n in pairs]))
+        run_async(self, lambda: apply(rows), done, busy=True)
 
     def new_folder(self):
         loc = self.current_location()

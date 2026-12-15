@@ -554,6 +554,10 @@ def undo(record):
             os.rename(record["new"], record["old"])
         except OSError as exc:
             errors.append(exc.strerror or str(exc))
+    elif kind == "rename_many":
+        from caracal.explorer.batchrename import apply
+        _done, errs = apply([(new, os.path.basename(old), "") for old, new in record["pairs"]])
+        errors.extend(errs)
     elif kind == "mkdir":
         try:
             os.rmdir(record["path"])
