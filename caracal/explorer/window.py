@@ -2324,6 +2324,24 @@ class ExplorerWindow(QMainWindow):
         if paths and idx.isValid():
             view.edit(idx.siblingAtColumn(0))
 
+    def quick_look(self):
+        """Space: a big preview of the selected file. True when it opened."""
+        paths = self.selected_paths()
+        if len(paths) != 1:
+            return False
+        from caracal.explorer.quicklook import QuickLook
+        ql = getattr(self, "_quick", None)
+        if ql is None:
+            ql = self._quick = QuickLook(self, self._quick_step, self.model.video_modes)
+        ql.video_modes = self.model.video_modes
+        ql.show_path(paths[0])
+        return True
+
+    def _quick_step(self, n):
+        """Move the selection n items on (in the order shown) and return the new file."""
+        from caracal.explorer.quicklook import step_view
+        return step_view(self.current_view(), n, lambda: self.selected_paths())
+
     def batch_rename(self, paths):
         """Several items selected: find/replace, numbered or case change, with a preview."""
         from caracal.explorer.batchrename import BatchRenameDialog, apply
@@ -2848,6 +2866,14 @@ class _TypeAhead:
         self._win = win
         self._buf = ""
         self._last = 0.0
+
+    def keyPressEvent(self, e):
+        # Space = quick look, unless it's part of a name being typed ("my file")
+        if e.key() == Qt.Key_Space and not e.modifiers() and \
+                time.monotonic() - self._last > QApplication.keyboardInputInterval() / 1000.0:
+            if self._win.quick_look():
+                return
+        super().keyPressEvent(e)
 
     def keyboardSearch(self, text):
         if not text or not text.isprintable():

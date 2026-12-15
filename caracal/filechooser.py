@@ -823,6 +823,16 @@ class FileChooserDialog(QDialog):
         # Enter on a folder opens it, like Explorer and Windows' dialogs; it only picks the
         # folder from the name box or the button. Enter on files still accepts.
         from PySide6.QtCore import QEvent
+        if e.type() == QEvent.KeyPress and e.key() == Qt.Key_Space and not e.modifiers() and \
+                obj in (self.view, self.icons):
+            paths = self._selected_paths()
+            if len(paths) == 1:
+                from caracal.explorer.quicklook import QuickLook, step_view
+                if getattr(self, "_quick", None) is None:
+                    self._quick = QuickLook(self, lambda n: step_view(
+                        self.current_view(), n, self._selected_paths), self.model.video_modes)
+                self._quick.show_path(paths[0])
+                return True
         if e.type() == QEvent.KeyPress and e.key() in (Qt.Key_Return, Qt.Key_Enter) and \
                 not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier) and \
                 obj in (self.view, self.icons, self.results):
