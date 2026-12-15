@@ -11,7 +11,7 @@ import time
 
 from PySide6.QtCore import QFileInfo, QMimeDatabase, Qt, QTimer
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGridLayout,
+    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QFrame, QGridLayout,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QProgressBar,
     QPushButton, QSpinBox, QTabWidget, QVBoxLayout, QWidget,
 )
@@ -25,20 +25,26 @@ from caracal.widgets import add_reveal_action
 VERBS = {"copy": "Copying", "move": "Moving", "trash": "Moving to Trash", "delete": "Deleting"}
 
 
-class OperationDialog(QDialog):
-    """Small non-modal progress window, like Explorer's copy dialog."""
+def _flag(key, default=True):
+    from PySide6.QtCore import QSettings
+    v = QSettings("caracal", "caracal").value(key, default)
+    return v if isinstance(v, bool) else str(v).lower() in ("true", "1")
+
+
+class OperationPanel(QWidget):
+    """Progress, pause and cancel for one FileOperation. Used alone in OperationDialog and
+    stacked in the Transfers window."""
 
     def __init__(self, op, dest_label="", parent=None):
         super().__init__(parent)
-        _adopt(self, parent)
         self.op = op
-        self.setWindowTitle(VERBS.get(op.kind, "Working"))
-        self.setMinimumWidth(440)
         lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
         n = len(op.sources)
         what = "%d item%s" % (n, "" if n == 1 else "s")
-        self.head = QLabel("%s %s%s" % (VERBS.get(op.kind, ""), what,
-                                        (" to " + dest_label) if dest_label else ""))
+        self.title = "%s %s%s" % (VERBS.get(op.kind, ""), what,
+                                  (" to " + dest_label) if dest_label else "")
+        self.head = QLabel(self.title)
         f = self.head.font()
         f.setPointSizeF(f.pointSizeF() * 1.15)
         self.head.setFont(f)
@@ -49,14 +55,38 @@ class OperationDialog(QDialog):
         lay.addWidget(self.head)
         lay.addWidget(self.bar)
         lay.addWidget(self.detail)
-        buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
-        buttons.rejected.connect(self._cancel)
-        lay.addWidget(buttons)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        self.pause_btn = QPushButton("Pause")
+        self.pause_btn.setVisible(op.kind in ("copy", "move"))
+        self.pause_btn.clicked.connect(self.toggle_pause)
+        self.cancel_btn = QPushButton("Cancel")
+        self.cancel_btn.clicked.connect(self.cancel)
+        row.addWidget(self.pause_btn)
+        row.addWidget(self.cancel_btn)
+        lay.addLayout(row)
         op.progress.connect(self._progress)
         op.conflict.connect(self._conflict)
-        op.done.connect(lambda _r: self.accept())
+
+    def toggle_pause(self):
+        self.op.pause(not self.op.paused)
+        self.pause_btn.setText("Resume" if self.op.paused else "Pause")
+        if self.op.paused:
+            self.detail.setText("Paused")
 
     def _progress(self, p):
+        state = p.get("state", "")
+        if state == "waiting":
+            self.head.setText(self.title + " — waiting for the drive")
+            self.detail.setText("The connection dropped (%s). Caracal keeps what's already "
+                                "copied and carries on when the drive answers again."
+                                % (p.get("reason") or "network error"))
+            return
+        if state == "paused":
+            self.head.setText(self.title + " — paused")
+            self.detail.setText("Paused · %s of %s" % (format_size(p["bytes"]),
+                                                      format_size(p["total_bytes"])))
+            return
         if p["total_bytes"]:
             self.bar.setRange(0, 1000)
             self.bar.setValue(int(1000 * p["bytes"] / p["total_bytes"]))
@@ -64,7 +94,7 @@ class OperationDialog(QDialog):
             self.detail.setText("%s · %s of %s · %s/s · about %s left" % (
                 p["current"], format_size(p["bytes"]), format_size(p["total_bytes"]),
                 format_size(int(p["rate"])), _duration(left)))
-            self.head.setText(self.head.text().split(" — ")[0] + " — %d%% complete"
+            self.head.setText(self.title + " — %d%% complete"
                               % (100 * p["bytes"] // max(1, p["total_bytes"])))
         elif p["total_files"]:
             self.bar.setRange(0, p["total_files"])
@@ -74,17 +104,121 @@ class OperationDialog(QDialog):
             self.detail.setText(p["current"] or "Preparing…")
 
     def _conflict(self, info):
-        dlg = ConflictDialog(info, self)
+        dlg = ConflictDialog(info, self.window())
         choice, all_ = dlg.ask()
         self.op.answer(choice, all_)
 
-    def _cancel(self):
+    def cancel(self):
         self.op.cancel()
         self.detail.setText("Cancelling…")
+
+
+class OperationDialog(QDialog):
+    """Small non-modal progress window, like Explorer's copy dialog."""
+
+    def __init__(self, op, dest_label="", parent=None):
+        super().__init__(parent)
+        _adopt(self, parent)
+        self.op = op
+        self.setWindowTitle(VERBS.get(op.kind, "Working"))
+        self.setMinimumWidth(440)
+        lay = QVBoxLayout(self)
+        self.panel = OperationPanel(op, dest_label, self)
+        lay.addWidget(self.panel)
+        # old names, used by tests and callers
+        self.head, self.bar, self.detail = self.panel.head, self.panel.bar, self.panel.detail
+        op.done.connect(lambda _r: self.accept())
+
+    def _cancel(self):
+        self.panel.cancel()
 
     def closeEvent(self, e):
         self.op.cancel()
         super().closeEvent(e)
+
+
+class TransferWindow(QWidget):
+    """One window listing every running copy, move and delete (explorer/transfer_queue)."""
+
+    _instance = None
+
+    @classmethod
+    def get(cls, parent=None):
+        import shiboken6
+        if cls._instance is None or not shiboken6.isValid(cls._instance):
+            cls._instance = cls()
+            if parent is not None:
+                cls._instance.setPalette(parent.palette())
+        return cls._instance
+
+    def __init__(self):
+        super().__init__(None, Qt.Window)
+        from PySide6.QtWidgets import QScrollArea
+        self.setWindowTitle("Transfers")
+        self.setMinimumSize(480, 200)
+        lay = QVBoxLayout(self)
+        top = QHBoxLayout()
+        self.summary = QLabel("")
+        top.addWidget(self.summary, 1)
+        self.pause_all = QPushButton("Pause all")
+        self.pause_all.clicked.connect(self._pause_all)
+        cancel_all = QPushButton("Cancel all")
+        cancel_all.clicked.connect(self._cancel_all)
+        top.addWidget(self.pause_all)
+        top.addWidget(cancel_all)
+        lay.addLayout(top)
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        holder = QWidget()
+        self.rows = QVBoxLayout(holder)
+        self.rows.addStretch(1)
+        area.setWidget(holder)
+        lay.addWidget(area, 1)
+        self.panels = []
+
+    def add(self, op, dest_label=""):
+        panel = OperationPanel(op, dest_label)
+        line = QFrame()
+        line.setFrameShape(QFrame.HLine)
+        line.setStyleSheet("color: palette(mid);")
+        panel.line = line
+        self.rows.insertWidget(self.rows.count() - 1, panel)
+        self.rows.insertWidget(self.rows.count() - 1, line)
+        self.panels.append(panel)
+        op.done.connect(lambda _r, p=panel: self._finished(p))
+        self._update()
+        return panel
+
+    def _finished(self, panel):
+        if panel in self.panels:
+            self.panels.remove(panel)
+            panel.line.deleteLater()
+            panel.deleteLater()
+        self._update()
+        if not self.panels:
+            self.hide()
+
+    def _update(self):
+        n = len(self.panels)
+        self.summary.setText("%d operation%s running" % (n, "" if n == 1 else "s"))
+        paused = bool(self.panels) and all(p.op.paused for p in self.panels)
+        self.pause_all.setText("Resume all" if paused else "Pause all")
+
+    def _pause_all(self):
+        pause = not (self.panels and all(p.op.paused for p in self.panels))
+        for p in self.panels:
+            if p.op.kind in ("copy", "move") and p.op.paused != pause:
+                p.toggle_pause()
+        self._update()
+
+    def _cancel_all(self):
+        for p in list(self.panels):
+            p.cancel()
+
+    def closeEvent(self, e):
+        # closing the window doesn't stop anything; it comes back with the next transfer
+        e.ignore()
+        self.hide()
 
 
 def _adopt(dialog, parent):
@@ -102,36 +236,116 @@ def _duration(secs):
     return "%d h %d min" % (secs // 3600, (secs % 3600) // 60)
 
 
+def _conflict_preview(path, edge=96):
+    """A thumbnail for the conflict dialog: the freedesktop cache, else a small image read,
+    else the file's icon."""
+    from PySide6.QtGui import QImageReader, QPixmap
+    from caracal.explorer import thumbs
+    try:
+        st = os.stat(path)
+    except OSError:
+        st = None
+    if st is not None and not stat.S_ISDIR(st.st_mode):
+        try:
+            img = thumbs._from_cache(thumbs.cache_path(path, edge), int(st.st_mtime))
+        except Exception:
+            img = None
+        if img is None and st.st_size < 20 * 1024 * 1024:
+            r = QImageReader(path)
+            if r.canRead():
+                sz = r.size()
+                if sz.isValid() and sz.width() > 0:
+                    r.setScaledSize(sz.scaled(edge, edge, Qt.KeepAspectRatio))
+                im = r.read()
+                if not im.isNull():
+                    img = im
+        if img is not None and not img.isNull():
+            return QPixmap.fromImage(img).scaled(edge, edge, Qt.KeepAspectRatio,
+                                                 Qt.SmoothTransformation)
+    fi = QFileInfo(path)
+    icon = theme.get().icon("folder") if fi.isDir() else theme.get().file_icon(fi)
+    return icon.pixmap(edge // 2, edge // 2)
+
+
 class ConflictDialog(QDialog):
-    def __init__(self, info, parent=None):
+    """Replace / skip / keep both. With explorer/rich_conflicts on (default) the two files
+    are shown side by side with a preview, size and date, and which one is newer."""
+
+    def __init__(self, info, parent=None, rich=None):
         super().__init__(parent)
         _adopt(self, parent)
         self.setWindowTitle("Replace or Skip Files")
         self.choice = fileops.SKIP
+        self.rich = _flag("explorer/rich_conflicts") if rich is None else rich
         lay = QVBoxLayout(self)
         name = info.get("name", "")
         lab = QLabel("The destination already has a file named “%s”" % name)
         lab.setWordWrap(True)
         lay.addWidget(lab)
-        if "src_size" in info:
+        subtle = theme.get().colors()["subtle"]
+        has_meta = "src_size" in info
+        if self.rich and info.get("src") and info.get("dst"):
+            sides = QHBoxLayout()
+            for title, key in (("New (from %s)" % os.path.basename(os.path.dirname(info["src"]))
+                                or "/", "src"),
+                               ("Existing (in %s)" % os.path.basename(os.path.dirname(info["dst"]))
+                                or "/", "dst")):
+                col = QVBoxLayout()
+                t = QLabel("<b>%s</b>" % title)
+                col.addWidget(t)
+                pic = QLabel()
+                pic.setFixedSize(110, 110)
+                pic.setAlignment(Qt.AlignCenter)
+                pic.setPixmap(_conflict_preview(info[key]))
+                col.addWidget(pic)
+                if has_meta:
+                    size, mtime = info[key + "_size"], info[key + "_mtime"]
+                    other = "dst" if key == "src" else "src"
+                    notes = []
+                    if mtime > info[other + "_mtime"] + 2:
+                        notes.append("newer")
+                    if size > info[other + "_size"]:
+                        notes.append("larger")
+                    if size == info[other + "_size"] and abs(mtime - info[other + "_mtime"]) <= 2:
+                        notes.append("looks identical")
+                    meta = QLabel("%s\n%s%s" % (
+                        format_size(size), time.strftime("%Y-%m-%d %H:%M", time.localtime(mtime)),
+                        ("\n" + ", ".join(notes)) if notes else ""))
+                    meta.setStyleSheet("color: %s" % subtle)
+                    col.addWidget(meta)
+                col.addStretch(1)
+                sides.addLayout(col, 1)
+            lay.addLayout(sides)
+        elif has_meta:
             cmp_ = QLabel("New: %s, %s\nExisting: %s, %s" % (
                 format_size(info["src_size"]), time.strftime("%Y-%m-%d %H:%M", time.localtime(info["src_mtime"])),
                 format_size(info["dst_size"]), time.strftime("%Y-%m-%d %H:%M", time.localtime(info["dst_mtime"]))))
-            cmp_.setStyleSheet("color: %s" % theme.get().colors()["subtle"])
+            cmp_.setStyleSheet("color: %s" % subtle)
             lay.addWidget(cmp_)
-        for text, value in (("✓  Replace the file in the destination", fileops.REPLACE),
-                            ("↷  Skip this file", fileops.SKIP),
-                            ("⧉  Keep both (the new one gets a number)", fileops.KEEP_BOTH)):
+        choices = [("✓  Replace the file in the destination", fileops.REPLACE),
+                   ("↷  Skip this file", fileops.SKIP),
+                   ("⧉  Keep both (the new one gets a number)", fileops.KEEP_BOTH)]
+        if self.rich:
+            choices.append(("⟳  Replace only if the new one is newer", fileops.NEWER))
+        for text, value in choices:
             b = QPushButton(text)
             b.setStyleSheet("text-align: left; padding: 8px;")
             b.clicked.connect(lambda _c=False, v=value: self._pick(v))
             lay.addWidget(b)
         self.all = QCheckBox("Do this for all conflicts")
         lay.addWidget(self.all)
+        bottom = QHBoxLayout()
+        if self.rich:
+            skip_all = QPushButton("Skip all conflicts")
+            skip_all.setFlat(True)
+            skip_all.clicked.connect(lambda: (self.all.setChecked(True), self._pick(fileops.SKIP)))
+            bottom.addWidget(skip_all)
+        bottom.addStretch(1)
         cancel = QPushButton("Cancel the whole operation")
         cancel.setFlat(True)
         cancel.clicked.connect(lambda: self._pick(fileops.CANCEL))
-        lay.addWidget(cancel)
+        bottom.addWidget(cancel)
+        lay.addLayout(bottom)
 
     def _pick(self, v):
         self.choice = v

@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 from caracal import fsinfo, indexdb, user_mounts
 from caracal.background import run_async
 from caracal.explorer import fileops, hoverplay, openwith, places, theme, thumbs
-from caracal.explorer.dialogs import (LocationDialog, OpenWithDialog, OperationDialog,
+from caracal.explorer.dialogs import (_flag, LocationDialog, OpenWithDialog, OperationDialog,
                                         PropertiesDialog)
 from caracal.explorer.columns import CATEGORIES, COLUMNS, COMMON, NAME, index_of
 from caracal.explorer.headers import ChooseColumnsDialog, FilterHeader, FilterPopup
@@ -3252,17 +3252,35 @@ class FileOpRunner:
     def __init__(self, win, kind, sources, dest):
         self.win = win
         self.op = fileops.FileOperation(kind, sources, dest, win)
-        self.dialog = OperationDialog(self.op, location_label(dest) if dest else "", win)
+        label = location_label(dest) if dest else ""
+        self.queue = _flag("explorer/transfer_queue")
+        if self.queue:
+            from caracal.explorer.dialogs import TransferWindow
+            self.dialog = TransferWindow.get(win)
+            self.panel = self.dialog.add(self.op, label)
+        else:
+            self.dialog = OperationDialog(self.op, label, win)
         self.op.done.connect(self._done)
         self.finished = False
 
     def start(self):
         self.op.start()
-        QTimer.singleShot(500, lambda: (not self.finished) and self.dialog.show())
+        QTimer.singleShot(500, self._show)
+
+    def _show(self):
+        if self.finished:
+            return
+        if self.queue:
+            if not self.dialog.isVisible():
+                self.dialog.show()
+            self.dialog.raise_()
+        else:
+            self.dialog.show()
 
     def _done(self, result):
         self.finished = True
-        self.dialog.close()
+        if not self.queue:
+            self.dialog.close()
         win = self.win
         if result.get("undo"):
             win.undo_stack.append(result["undo"])

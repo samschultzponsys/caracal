@@ -18,6 +18,18 @@ from PySide6.QtCore import QFile, QObject, Signal
 CHUNK = 1024 * 1024
 
 REPLACE, SKIP, KEEP_BOTH, CANCEL = "replace", "skip", "keep_both", "cancel"
+NEWER = "newer"          # replace only when the incoming file is newer, else skip
+# errors that mean "the share went away", not "this file is bad": worth waiting out
+NETWORK_ERRNOS = {errno.EIO, errno.ETIMEDOUT, errno.ENOTCONN, errno.EHOSTDOWN,
+                  errno.EHOSTUNREACH, errno.ENETUNREACH, errno.ENETDOWN, errno.ESTALE,
+                  errno.ECONNRESET, errno.ECONNABORTED, errno.ECONNREFUSED, 112}
+RETRY_EVERY = 5.0
+
+
+def _reachable(path):
+    """Does path answer within a few seconds (in a thread, so a hung mount can't block)?"""
+    from caracal import fsinfo
+    return bool(fsinfo.call(os.stat, path, default=None, timeout=4.0, mark_dead=False))
 
 
 class Cancelled(Exception):
@@ -275,6 +287,18 @@ class FileOperation(QObject):
         self.trashed = []        # (original, trash_path) for undo
         self.total_files = self.total_bytes = 0
         self.done_files = self.done_bytes = 0
+        self._running = threading.Event()
+        self._running.set()
+        self.state = ""          # "" | "paused" | "waiting" (for a dropped share)
+        self.wait_reason = ""
+        from PySide6.QtCore import QSettings
+        st = QSettings("caracal", "caracal")
+        v = st.value("explorer/resume_copies", True)
+        self.resume = v if isinstance(v, bool) else str(v).lower() in ("true", "1")
+        try:
+            self.resume_wait = max(1, int(st.value("explorer/resume_wait", 10)))
+        except (TypeError, ValueError):
+            self.resume_wait = 10
         self.current = ""
         self.started = 0.0
         self._last = 0.0
@@ -288,6 +312,7 @@ class FileOperation(QObject):
         self.thread.start()
 
     def cancel(self):
+        self._running.set()
         self._cancel.set()
         self._choice = CANCEL
         self._answer.set()
@@ -312,9 +337,22 @@ class FileOperation(QObject):
             self.progress.emit({"kind": self.kind, "current": self.current,
                                 "files": self.done_files, "total_files": self.total_files,
                                 "bytes": self.done_bytes, "total_bytes": self.total_bytes,
-                                "rate": self.done_bytes / elapsed})
+                                "rate": self.done_bytes / elapsed, "state": self.state,
+                                "reason": self.wait_reason})
 
     def _ask(self, src, dst):
+        choice = self._ask_user(src, dst)
+        if choice == NEWER:
+            try:
+                newer = os.stat(src).st_mtime > os.stat(dst).st_mtime + 2
+            except OSError:
+                newer = True
+            if newer and os.path.isdir(src) != os.path.isdir(dst):
+                return KEEP_BOTH
+            return REPLACE if newer else SKIP
+        return choice
+
+    def _ask_user(self, src, dst):
         if self._apply_all:
             return self._apply_all
         self._answer.clear()
@@ -467,17 +505,41 @@ class FileOperation(QObject):
         self._report()
 
     def _copy_file(self, src, dst):
+        """Copy through dst.caracal-part. If the share drops mid-file (network errors), wait
+        for it to come back and carry on from where it stopped (explorer/resume_copies,
+        explorer/resume_wait minutes); the pause button holds it the same way."""
         tmp = dst + ".caracal-part"
+        done = 0                                   # bytes of this file already in tmp
         try:
-            with open(src, "rb") as fin, open(tmp, "wb") as fout:
-                while True:
-                    self._check()
-                    buf = fin.read(CHUNK)
-                    if not buf:
-                        break
-                    fout.write(buf)
-                    self.done_bytes += len(buf)
-                    self._report()
+            while True:
+                try:
+                    with open(src, "rb") as fin, open(tmp, "r+b" if done else "wb") as fout:
+                        if done:
+                            fin.seek(done)
+                            fout.seek(done)
+                            fout.truncate()
+                        while True:
+                            self._check()
+                            self._hold()
+                            buf = fin.read(CHUNK)
+                            if not buf:
+                                break
+                            fout.write(buf)
+                            done += len(buf)
+                            self.done_bytes += len(buf)
+                            self._report()
+                    break
+                except OSError as exc:
+                    if not (self.resume and exc.errno in NETWORK_ERRNOS):
+                        raise
+                    # how much really reached the destination, then wait for both ends
+                    try:
+                        kept = os.path.getsize(tmp)
+                    except OSError:
+                        kept = 0
+                    self.done_bytes -= done - min(done, kept)
+                    done = min(done, kept)
+                    self._wait_for(src, os.path.dirname(dst), exc)
             shutil.copystat(src, tmp)
             os.replace(tmp, dst)
         except Cancelled:
@@ -492,6 +554,49 @@ class FileOperation(QObject):
             except OSError:
                 pass
             self.errors.append("%s: %s" % (os.path.basename(src), exc.strerror or exc))
+
+    # -- pause / resume ------------------------------------------------------------------
+
+    def pause(self, on=True):
+        if on:
+            self._running.clear()
+        else:
+            self._running.set()
+
+    @property
+    def paused(self):
+        return not self._running.is_set()
+
+    def _hold(self):
+        """Block while the user has paused this operation."""
+        if self._running.is_set():
+            return
+        self.state = "paused"
+        self._report(force=True)
+        while not self._running.wait(0.3):
+            self._check()
+        self.state = ""
+        self._report(force=True)
+
+    def _wait_for(self, src, dest_dir, exc):
+        """The connection dropped: retry every few seconds until both ends answer again, or
+        give up after explorer/resume_wait minutes (the error is reported as usual)."""
+        deadline = time.monotonic() + self.resume_wait * 60
+        self.state = "waiting"
+        self.wait_reason = exc.strerror or str(exc)
+        while True:
+            self._report(force=True)
+            if time.monotonic() > deadline:
+                self.state = ""
+                raise exc
+            if self._cancel.wait(RETRY_EVERY):
+                raise Cancelled()
+            self._hold()
+            if _reachable(src) and _reachable(dest_dir):
+                self.state = ""
+                self.wait_reason = ""
+                self._report(force=True)
+                return
 
     def _remove_source(self, src):
         if self.errors:
