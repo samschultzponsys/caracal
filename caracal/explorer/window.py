@@ -192,6 +192,13 @@ class ExplorerWindow(QMainWindow):
         self.search.setMinimumWidth(220)
         self.search.setMaximumWidth(320)
         self.search.addAction(theme.get().icon("search"), QLineEdit.TrailingPosition)
+        from caracal.explorer import savedsearch
+        self.search.setToolTip(savedsearch.HELP)
+        self.save_search_act = self.search.addAction(theme.get().icon("pin"),
+                                                     QLineEdit.TrailingPosition)
+        self.save_search_act.setToolTip("Save this search to Quick access")
+        self.save_search_act.triggered.connect(self.save_search)
+        self.save_search_act.setVisible(False)
         self.search.textChanged.connect(self._search_text_changed)
         self.search.returnPressed.connect(self._search_enter)
         ah.addWidget(self.search)
@@ -654,8 +661,10 @@ class ExplorerWindow(QMainWindow):
         (s.discard if expanded else s.add)(label)
 
     def _update_empty_message(self):
-        if not hasattr(self, "empty_labels"):
-            return
+        import shiboken6
+        if not hasattr(self, "empty_labels") or not shiboken6.isValid(self) or \
+                not all(shiboken6.isValid(lab) for lab in self.empty_labels):
+            return          # a model reset that arrived after the window closed
         msg = ""
         if not self.model.loading and not self.searching:
             if self.model.error:
@@ -909,6 +918,9 @@ class ExplorerWindow(QMainWindow):
     def go(self, loc):
         """Navigate the current tab (handles special locations)."""
         if not loc:
+            return
+        if loc.startswith("search:"):
+            self.open_saved_search(loc)
             return
         if loc == "net:add":
             self.add_network_location()
@@ -1539,9 +1551,13 @@ class ExplorerWindow(QMainWindow):
         self.nav.locations = locs
         self.nav.drives = list(self.ctl.drives)
         pinned = self._load_pins()
-        if sig != self._net_sig or pinned != self.nav.pinned:
+        from caracal.explorer import savedsearch
+        searches = savedsearch.load(self.settings)
+        if sig != self._net_sig or pinned != self.nav.pinned or \
+                searches != getattr(self.nav, "saved_searches", None):
             self._net_sig = sig
             self.nav.pinned = pinned
+            self.nav.saved_searches = searches
             self._rebuild_nav()
             loc = self.current_location()
             if loc in ("caracal:thispc", "caracal:network") and not self.searching:
@@ -1567,6 +1583,8 @@ class ExplorerWindow(QMainWindow):
             if fsinfo.realpath(loc) == fsinfo.realpath(TRASH):
                 m.addAction(t.icon("trash"), "Empty Trash", self.empty_trash)
             m.addAction(t.icon("properties"), "Properties", lambda: PropertiesDialog([loc], self).exec())
+        elif loc.startswith("search:"):
+            self._saved_search_menu(m, loc)
         elif loc.startswith("net:sys:") or loc.startswith("net:user:"):
             self._net_actions(m, loc)
             mp = self._net_mount_point(loc)
@@ -2809,11 +2827,65 @@ class ExplorerWindow(QMainWindow):
         self.search_timer.stop()
         self.run_search()
 
+    def save_search(self):
+        """Keep the current search (words, filters and folder) in Quick access."""
+        from PySide6.QtWidgets import QInputDialog
+        from caracal.explorer import savedsearch
+        text = self.search.text().strip()
+        if not text:
+            return
+        loc = self.current_location()
+        scope = loc if loc and loc not in PSEUDO else ""
+        name, ok = QInputDialog.getText(self, "Save search", "Name in Quick access:",
+                                        text=text if not scope else "%s in %s" % (
+                                            text, location_label(scope)))
+        if not ok:
+            return
+        savedsearch.add(self.settings, name.strip(), text, scope)
+        self.nav.saved_searches = savedsearch.load(self.settings)
+        self._rebuild_nav()
+        self.status.setText("Saved to Quick access.")
+
+    def open_saved_search(self, loc):
+        from caracal.explorer import savedsearch
+        ss = savedsearch.find(self.settings, loc)
+        if ss is None:
+            return
+        folder = ss.get("folder") or "caracal:thispc"
+        if self.current_location() != folder:
+            self.go(folder)
+        self.search.blockSignals(True)
+        self.search.setText(ss["query"])
+        self.search.blockSignals(False)
+        self.run_search()
+
+    def _saved_search_menu(self, m, loc):
+        from PySide6.QtWidgets import QInputDialog
+        from caracal.explorer import savedsearch
+        ss = savedsearch.find(self.settings, loc)
+        if ss is None:
+            return
+
+        def rename():
+            name, ok = QInputDialog.getText(self, "Rename saved search", "Name:",
+                                            text=ss.get("name") or ss["query"])
+            if ok:
+                savedsearch.rename(self.settings, ss["id"], name.strip())
+                self._drives_changed()
+
+        def remove():
+            savedsearch.remove(self.settings, ss["id"])
+            self._drives_changed()
+        m.addAction(theme.get().icon("search"), "Run search", lambda: self.go(loc))
+        m.addAction(theme.get().icon("rename"), "Rename…", rename)
+        m.addAction(theme.get().icon("delete"), "Remove from Quick access", remove)
+
     def run_search(self):
         text = self.search.text().strip()
         if not text:
             self._end_search()
             return
+        self.save_search_act.setVisible(True)
         loc = self.current_location()
         scope = loc if loc and loc not in PSEUDO else ""
         self.search_gen += 1
@@ -2828,6 +2900,10 @@ class ExplorerWindow(QMainWindow):
             q.folder = scope
             rows, total, ms = indexdb.search(conn, q, limit=2000, drives=indexed or None)
             conn.close()
+            if q.tags:
+                from caracal.explorer import tags as ftags
+                rows = [r for r in rows if ftags.has_all(r.path, q.tags)]
+                total = len(rows)
             self._search_batch(gen, [(r.path, r.is_dir, r.mtime, r.size) for r in rows])
             self._search_summary = "%s results in %s (⚡ from the index)%s" % (
                 format(total, ",") if total is not None else "20,000+",
@@ -2840,36 +2916,47 @@ class ExplorerWindow(QMainWindow):
         self.status.setText("Searching %s…" % location_label(scope))
         self._walk_running = True
         self._sync_busy()
-        words = [w.lower() for w in text.split()]
+        q = indexdb.parse_query(text)
+        if q.content:
+            self.status.setText("Searching %s… (content: needs an indexed folder; matching "
+                                "names only)" % location_label(scope))
         root = scope or os.path.expanduser("~")
-        threading.Thread(target=self._walk_search, args=(gen, root, words), daemon=True).start()
+        threading.Thread(target=self._walk_search, args=(gen, root, q), daemon=True).start()
 
     def _indexed_scope(self, scope):
         """Index roots to search if scope is inside an indexed drive or folder (or global)."""
-        try:
-            idx = self.ctl.index
-        except AttributeError:
+        idx = getattr(self.ctl, "index", None)
+        if idx is None:
             return None
         if not scope:
             enabled = [i for i in idx.drives if idx.is_enabled(i)]
             return enabled or None
         return idx.covering(scope) or None
 
-    def _walk_search(self, gen, root, words):
+    def _walk_search(self, gen, root, q):
+        """Search a disk or share that isn't indexed: names, wildcards and the same filters
+        as the index (ext:, kind:, size:, modified:, tag:, folder:)."""
         batch, count, last = [], 0, time.monotonic()
+        if q.tags:
+            from caracal.explorer import tags as ftags
         for dirpath, dirs, files in os.walk(root):
             if gen != self.search_gen:
                 return
             dirs[:] = [d for d in dirs if not d.startswith(".")]
             for name in dirs + files:
                 low = name.lower()
-                if all(w in low for w in words):
+                if all(w in low for w in q.words):
                     p = os.path.join(dirpath, name)
                     try:
                         st = os.lstat(p)
                     except OSError:
                         continue
-                    batch.append((p, stat.S_ISDIR(st.st_mode), st.st_mtime, st.st_size))
+                    is_dir = stat.S_ISDIR(st.st_mode)
+                    if not indexdb.matches(q, p, is_dir, st.st_size, st.st_mtime):
+                        continue
+                    if q.tags and not ftags.has_all(p, q.tags):
+                        continue
+                    batch.append((p, is_dir, st.st_mtime, st.st_size))
                     count += 1
             if batch and (time.monotonic() - last > 0.3 or len(batch) > 200):
                 self.search_relay.batch.emit(gen, batch)
@@ -2919,6 +3006,8 @@ class ExplorerWindow(QMainWindow):
             self._sync_busy()
 
     def _end_search(self, clear_box=False):
+        if hasattr(self, "save_search_act"):
+            self.save_search_act.setVisible(False)
         if not self.searching and not clear_box:
             return
         self.search_gen += 1

@@ -296,6 +296,11 @@ class NavPane(QTreeView):
                                 lazy=path, icon=self._pin_icon(path))
                 it.setData(True, PINNED)
                 top.appendRow(it)
+        for ss in getattr(self, "saved_searches", []):
+            it = self._item(ss.get("name") or ss["query"], "search", "search:" + ss["id"])
+            it.setToolTip("Saved search: %s\nIn: %s" % (ss["query"], ss.get("folder") or
+                                                       "everything indexed"))
+            top.appendRow(it)
         if "caracal:home" not in self.hidden:
             sections.append([top])
         if not win10:

@@ -230,6 +230,8 @@ class FileChooserDialog(QDialog):
         self.search.setMinimumWidth(160)
         self.search.setMaximumWidth(260)
         self.search.addAction(theme.get().icon("search"), QLineEdit.TrailingPosition)
+        from caracal.explorer import savedsearch
+        self.search.setToolTip(savedsearch.HELP)
         self.search.returnPressed.connect(self.run_search)
         self.search.textChanged.connect(lambda t: self.end_search() if not t else None)
         th.addWidget(self.search)
@@ -507,8 +509,9 @@ class FileChooserDialog(QDialog):
         except ValueError:
             self.nav.hidden = set()
         self.nav.hidden.add("trash")
-        from caracal.explorer import pins
+        from caracal.explorer import pins, savedsearch
         self.nav.pinned = pins.load(self.settings)
+        self.nav.saved_searches = savedsearch.load(self.settings)
         try:
             from caracal.model import load_drives, refresh_states
             drives = load_drives()
@@ -552,6 +555,14 @@ class FileChooserDialog(QDialog):
     # -- navigation ----------------------------------------------------------------------
 
     def _nav_clicked(self, loc):
+        if loc.startswith("search:"):
+            from caracal.explorer import savedsearch
+            ss = savedsearch.find(self.settings, loc)
+            if ss is not None:
+                self.go(ss.get("folder") or os.path.expanduser("~"))
+                self.search.setText(ss["query"])
+                self.run_search()
+            return
         if loc == "caracal:home":
             self.go(os.path.expanduser("~"))
         elif loc.startswith("net:sys:"):
@@ -1206,7 +1217,12 @@ def _search_index(text, root):
     if conn is None:
         return None, ""
     try:
-        results, _total, _ms = indexdb.search(conn, text, limit=5000)
+        q = indexdb.parse_query(text)
+        q.folder = root
+        results, _total, _ms = indexdb.search(conn, q, limit=5000)
+        if q.tags:
+            from caracal.explorer import tags as ftags
+            results = [r for r in results if ftags.has_all(r.path, q.tags)]
     except Exception:
         return None, ""
     prefix = root.rstrip("/") + "/"
@@ -1224,10 +1240,34 @@ def _search_index(text, root):
     return hits, "index"
 
 
+def _walk_match(q, entry, is_dir):
+    """One os.scandir entry against a parsed query; stats only when a filter needs it."""
+    from caracal import indexdb
+    low = entry.name.lower()
+    if any(w not in low for w in q.words):
+        return False
+    need_stat = q.size_min is not None or q.size_max is not None or \
+        q.mtime_min is not None or q.mtime_max is not None
+    size = mtime = 0
+    if need_stat:
+        try:
+            st = entry.stat(follow_symlinks=False)
+            size, mtime = st.st_size, st.st_mtime
+        except OSError:
+            return False
+    if not indexdb.matches(q, entry.path, is_dir, size, mtime):
+        return False
+    if q.tags:
+        from caracal.explorer import tags as ftags
+        return ftags.has_all(entry.path, q.tags)
+    return True
+
+
 def _search_walk(text, root, cancelled, limit=SEARCH_LIMIT + 1, seconds=20.0):
-    """Plain name search below root (substring, case-insensitive; * and ? wildcards)."""
-    want = text.lower()
-    wild = any(c in want for c in "*?[")
+    """Name search below root (words, * and ? wildcards, and the filters the index knows:
+    ext:, kind:, size:, modified:, tag:, folder:)."""
+    from caracal import indexdb
+    q = indexdb.parse_query(text)
     hits, deadline = [], time.monotonic() + seconds
     stack = [root]
     while stack and len(hits) < limit and time.monotonic() < deadline and not cancelled():
@@ -1242,8 +1282,7 @@ def _search_walk(text, root, cancelled, limit=SEARCH_LIMIT + 1, seconds=20.0):
                         is_dir = e.is_dir(follow_symlinks=False)
                     except OSError:
                         is_dir = False
-                    low = name.lower()
-                    if (fnmatch.fnmatchcase(low, want) if wild else want in low):
+                    if _walk_match(q, e, is_dir):
                         hits.append((e.path, is_dir))
                     if is_dir:
                         stack.append(e.path)

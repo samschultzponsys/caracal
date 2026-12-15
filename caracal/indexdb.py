@@ -233,6 +233,14 @@ TYPE_EXT = {
     "code": "py js ts c h cpp cs java go rs sh php rb kt swift sql html css json yaml yml xml",
 }
 
+TYPE_ALIASES = {"picture": "pic", "pictures": "pic", "image": "pic", "images": "pic",
+                "photo": "pic", "photos": "pic", "document": "doc", "documents": "doc",
+                "docs": "doc", "music": "audio", "song": "audio", "songs": "audio",
+                "movie": "video", "movies": "video", "videos": "video", "archive": "zip",
+                "archives": "zip", "compressed": "zip", "spreadsheet": "sheet",
+                "spreadsheets": "sheet", "presentation": "slides", "folder": "folder",
+                "directory": "folder"}
+
 
 @dataclass
 class Query:
@@ -248,13 +256,14 @@ class Query:
     drive: str = ""
     folder: str = ""                                # absolute path prefix scope
     patterns: list = field(default_factory=list)    # wildcard patterns on name
+    tags: list = field(default_factory=list)        # tag:name (file tags, checked on disk)
 
     @property
     def empty(self):
         return not (self.words or self.path_words or self.content or self.exts or self.kind
                     or self.patterns or self.size_min is not None or self.size_max is not None
                     or self.mtime_min is not None or self.mtime_max is not None or self.drive
-                    or self.folder)
+                    or self.folder or self.tags)
 
 
 def _size(text):
@@ -271,8 +280,22 @@ def _time_range(text, now=None):
     named = {"today": (midnight, None), "yesterday": (midnight - 86400, midnight),
              "week": (now - 7 * 86400, None), "month": (now - 31 * 86400, None),
              "year": (now - 366 * 86400, None)}
-    if text in named:
-        return named[text]
+    week_start = midnight - t.tm_wday * 86400                     # Monday
+    month_start = time.mktime((t.tm_year, t.tm_mon, 1, 0, 0, 0, 0, 0, -1))
+    prev_month = time.mktime((t.tm_year - (t.tm_mon == 1), 12 if t.tm_mon == 1 else t.tm_mon - 1,
+                              1, 0, 0, 0, 0, 0, -1))
+    year_start = time.mktime((t.tm_year, 1, 1, 0, 0, 0, 0, 0, -1))
+    named.update({"thisweek": (week_start, None), "lastweek": (week_start - 7 * 86400, week_start),
+                  "thismonth": (month_start, None), "lastmonth": (prev_month, month_start),
+                  "thisyear": (year_start, None),
+                  "lastyear": (time.mktime((t.tm_year - 1, 1, 1, 0, 0, 0, 0, 0, -1)), year_start)})
+    key = text.replace(" ", "").replace("-", "").replace("_", "")
+    if key in named:
+        return named[key]
+    m = re.match(r"^(\d+)\s*(h|d|w|m|y)$", key)       # 30d = the last 30 days
+    if m:
+        unit = {"h": 3600, "d": 86400, "w": 7 * 86400, "m": 31 * 86400, "y": 366 * 86400}
+        return now - int(m.group(1)) * unit[m.group(2)], None
     m = re.match(r"^([<>]=?)?(\d{4})-(\d{2})(?:-(\d{2}))?$", text)
     if not m:
         raise ValueError(text)
@@ -296,16 +319,21 @@ def parse_query(text, now=None):
             if sep and key_l == "ext" and val:
                 q.exts += [e.lstrip(".").lower() for e in val.replace(";", ",").split(",") if e]
                 continue
-            if sep and key_l == "type" and val:
-                v = val.lower()
+            if sep and key_l in ("type", "kind") and val:
+                v = TYPE_ALIASES.get(val.lower(), val.lower())
                 if v in ("folder", "dir", "folders"):
                     q.kind = "folder"
                 elif v in ("file", "files"):
                     q.kind = "file"
                 elif v in TYPE_EXT:
                     q.exts += TYPE_EXT[v].split()
+                elif re.match(r"^\.?[a-z0-9]{1,8}$", v):
+                    q.exts.append(v.lstrip("."))         # kind:pdf = ext:pdf
                 else:
                     raise ValueError(v)
+                continue
+            if sep and key_l in ("tag", "tags") and val:
+                q.tags.append(val.lower())
                 continue
             if sep and key_l == "size" and val:
                 m = re.match(r"^([<>]=?)?(.+)$", val)
@@ -343,6 +371,40 @@ def parse_query(text, now=None):
         else:
             q.words.append(word.lower())
     return q
+
+
+def matches(q, path, is_dir, size=0, mtime=0.0):
+    """Whether one file meets a Query's name/type/size/date filters (the disk/share search,
+    which has no index). Content and tag filters are left to the caller."""
+    import fnmatch
+    name = os.path.basename(path.rstrip("/")).lower()
+    if any(w not in name for w in q.words):
+        return False
+    if q.path_words:
+        folder = os.path.dirname(path).lower()
+        if any(w not in folder for w in q.path_words):
+            return False
+    if any(not fnmatch.fnmatchcase(name, p) for p in q.patterns):
+        return False
+    if q.kind == "folder" and not is_dir or q.kind == "file" and is_dir:
+        return False
+    if q.exts:
+        if is_dir or "." not in name or name.rsplit(".", 1)[1] not in q.exts:
+            return False
+    if q.size_min is not None or q.size_max is not None:
+        if is_dir:
+            return False
+        if q.size_min is not None and size < q.size_min:
+            return False
+        if q.size_max is not None and size > q.size_max:
+            return False
+    if q.mtime_min is not None and mtime < q.mtime_min:
+        return False
+    if q.mtime_max is not None and mtime >= q.mtime_max:
+        return False
+    if q.folder and not path.startswith(q.folder.rstrip("/") + "/"):
+        return False
+    return True
 
 
 def _fts_phrase(text):

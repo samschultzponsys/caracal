@@ -295,6 +295,31 @@ class SplitViewTest(unittest.TestCase):
         w.close()
 
 
+class SavedSearchTest(unittest.TestCase):
+    def test_filters_and_saved_search(self):
+        from caracal.explorer import savedsearch
+        from caracal.explorer.window import ExplorerWindow
+        root = tempfile.mkdtemp(dir=_TMP.name)
+        for n, size in (("a.pdf", 10), ("b.pdf", 5000), ("c.txt", 10)):
+            with open(os.path.join(root, n), "wb") as fh:
+                fh.write(b"x" * size)
+        _fake_drive(root)
+        ctl = _Ctl()
+        ctl.index = None
+        w = ExplorerWindow(ctl, root)
+        w.show()
+        w.settings.remove("explorer/saved_searches")
+        item = savedsearch.add(w.settings, "Small PDFs", "kind:pdf size:<1KB", root)
+        w._drives_changed()
+        self.assertTrue(wait(lambda: _find(w.nav, "search:" + item["id"]) is not None))
+        w.go("search:" + item["id"])
+        self.assertTrue(wait(lambda: w.results_model.rowCount() == 1 and not w._walk_running))
+        self.assertEqual(w.results_model.item(0, 0).text(), "a.pdf")
+        self.assertTrue(w.save_search_act.isVisible())
+        w.settings.remove("explorer/saved_searches")
+        w.close()
+
+
 class SessionTest(unittest.TestCase):
     def test_save_and_restore_windows(self):
         from caracal.explorer.window import ExplorerWindow
