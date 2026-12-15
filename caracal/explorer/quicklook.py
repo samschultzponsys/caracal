@@ -96,6 +96,14 @@ class QuickLook(QDialog):
         self.open_btn.clicked.connect(self._open)
         row.addWidget(self.open_btn)
         v.addLayout(row)
+        # Space/Esc/arrows belong to quick look whatever has focus inside it (a text view
+        # would page down on Space, a button would press itself).
+        for w in (self.play_btn, self.open_btn, self.seek):
+            w.setFocusPolicy(Qt.NoFocus)
+        for w in (self.image, self.text, self.text.viewport(), self.info, self.rich,
+                  self.rich.viewport(), self.caption):
+            w.installEventFilter(self)
+        self.setFocusPolicy(Qt.StrongFocus)
         scr = (parent.screen() if parent is not None else QApplication.primaryScreen())
         g = scr.availableGeometry() if scr else None
         self.resize(QSize(int(g.width() * 0.6), int(g.height() * 0.7)) if g else QSize(900, 650))
@@ -120,6 +128,7 @@ class QuickLook(QDialog):
             self.show()
         self.raise_()
         self.activateWindow()
+        self.setFocus()
 
     def _loaded(self, gen, res, err):
         if gen != self._gen:
@@ -253,6 +262,20 @@ class QuickLook(QDialog):
         from PySide6.QtGui import QDesktopServices
         if self.path:
             QDesktopServices.openUrl(QUrl.fromLocalFile(self.path))
+
+    def eventFilter(self, obj, e):
+        from PySide6.QtCore import QEvent
+        if e.type() in (QEvent.KeyPress, QEvent.ShortcutOverride) and not e.modifiers() and \
+                e.key() in (Qt.Key_Space, Qt.Key_Escape, Qt.Key_Left, Qt.Key_Right,
+                            Qt.Key_Return, Qt.Key_Enter) + (() if obj in (
+                                self.text, self.text.viewport(), self.rich, self.rich.viewport())
+                                                            else (Qt.Key_Up, Qt.Key_Down)):
+            if e.type() == QEvent.ShortcutOverride:
+                e.accept()
+            else:
+                self.keyPressEvent(e)
+            return True
+        return super().eventFilter(obj, e)
 
     def keyPressEvent(self, e):
         k = e.key()

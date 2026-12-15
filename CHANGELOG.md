@@ -4,6 +4,8 @@ All notable user-facing changes to Caracal (called CataMount before 0.7).
 
 ## [Unreleased]
 
+- **Space closes quick look again.** It closed only when the preview window had the keyboard; on some desktops the focus stays in Explorer, so Space reopened the same file instead. Space now toggles it from either place, and buttons or text inside the preview no longer swallow the key.
+- **Quick look shows more kinds of files:** anything your system has a thumbnailer for (office documents, fonts, ebooks…), as well as pictures, text, code, Markdown, PDFs, video and audio.
 - **Moving a cloud drive waits for its uploads.** "Keep one" / "Move to another folder…" gave up with "timed out after 60 seconds" when the drive was still uploading; it now waits until the drive has really stopped (up to about 3 minutes) and, if it still hasn't, says so without changing anything.
 
 ## [3.9] - 2026-12-15

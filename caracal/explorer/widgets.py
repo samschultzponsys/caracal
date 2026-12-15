@@ -596,6 +596,11 @@ def _preview_info(paths, edge, video_modes):
                 res["text"] = raw.decode("utf-8", "replace")
         except OSError:
             pass
+    if "text" not in res and _more_thumbs() and thumbs.system_thumbnailer(mt.name()):
+        # office documents, fonts, ebooks…: whatever the system has a thumbnailer for
+        img = thumbs.other_thumb(first, edge, st.st_mtime, mt.name())
+        if img is not None:
+            res["image"] = img
     return res
 
 

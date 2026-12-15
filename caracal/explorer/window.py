@@ -2786,11 +2786,14 @@ class ExplorerWindow(QMainWindow):
 
     def quick_look(self):
         """Space: a big preview of the selected file. True when it opened."""
+        ql = getattr(self, "_quick", None)
+        if ql is not None and ql.isVisible():
+            ql.close()                # Space again closes it (focus may have stayed here)
+            return True
         paths = self.selected_paths()
         if len(paths) != 1 or not features.on("features/quick_look"):
             return False
         from caracal.explorer.quicklook import QuickLook
-        ql = getattr(self, "_quick", None)
         if ql is None:
             ql = self._quick = QuickLook(self, self._quick_step, self.model.video_modes)
         ql.video_modes = self.model.video_modes

@@ -379,7 +379,32 @@ class QuickLookRichTest(unittest.TestCase):
         q.show_path(py)
         self.assertTrue(wait(lambda: q.stack.currentWidget() is q.text))
         self.assertIsNotNone(q._hl)
+        # Space closes it whatever has focus inside (the text view would page down)
+        from PySide6.QtCore import QEvent
+        from PySide6.QtGui import QKeyEvent
+        q.text.setFocus()
+        QApplication.sendEvent(q.text.viewport(), QKeyEvent(QEvent.KeyPress, Qt.Key_Space, Qt.NoModifier))
+        self.assertFalse(q.isVisible())
         q.close()
+
+    def test_space_toggles_from_the_window(self):
+        from caracal.explorer.window import ExplorerWindow
+        root = tempfile.mkdtemp(dir=_TMP.name)
+        img = os.path.join(root, "pic.png")
+        im = QImage(40, 30, QImage.Format_RGB32)
+        im.fill(QColor("red"))
+        im.save(img)
+        _fake_drive(root)
+        w = ExplorerWindow(_Ctl(), root)
+        w.show()
+        self.assertTrue(wait(lambda: w.model.index_for_path(img).isValid()))
+        w.select_paths([img])
+        self.assertTrue(wait(lambda: w.selected_paths() == [img]))
+        self.assertTrue(w.quick_look())
+        self.assertTrue(w._quick.isVisible())
+        self.assertTrue(w.quick_look())          # Space again, focus still in the window
+        self.assertFalse(w._quick.isVisible())
+        w.close()
 
 
 class CommandSearchTest(unittest.TestCase):

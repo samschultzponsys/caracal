@@ -922,6 +922,9 @@ class FileChooserDialog(QDialog):
         from caracal import features
         if e.type() == QEvent.KeyPress and e.key() == Qt.Key_Space and not e.modifiers() and \
                 obj in (self.view, self.icons) and features.on("features/dialog_quick_look"):
+            if getattr(self, "_quick", None) is not None and self._quick.isVisible():
+                self._quick.close()
+                return True
             paths = self._selected_paths()
             if len(paths) == 1:
                 from caracal.explorer.quicklook import QuickLook, step_view
