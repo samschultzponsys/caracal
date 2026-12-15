@@ -103,7 +103,8 @@ class Ribbon(QWidget):
         self.file_menu = QMenu(self)
         self.file_menu.aboutToShow.connect(self._fill_file_menu)
         self.file_btn.setMenu(self.file_menu)
-        self.file_btn.setStyleSheet("QToolButton::menu-indicator { image: none; }")
+        self.file_btn.setStyleSheet("QToolButton { color: palette(highlighted-text); } "
+                                    "QToolButton::menu-indicator { image: none; }")
         h.addWidget(self.file_btn)
         self.tab_btns = []
         for i, name in enumerate(("Home", "Share", "View")):

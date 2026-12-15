@@ -104,11 +104,27 @@ class ExplorerWindow(QMainWindow):
     # construction
     # ======================================================================
 
+    def _accessible_names(self):
+        """Names screen readers (Orca) announce for the main parts of the window."""
+        for w, name, desc in (
+                (self.address, "Address bar", "The folder you're in; type a path to go there"),
+                (self.search, "Search", "Search this folder"),
+                (self.nav, "Navigation pane", "Quick access, drives and network locations"),
+                (self.details, "Files", "Files and folders in this folder"),
+                (self.icons, "Files", "Files and folders in this folder"),
+                (self.results, "Search results", ""),
+                (self.preview, "Preview pane", ""),
+                (self.tabbar, "Tabs", "Drag a tab to another window or out to open it alone")):
+            w.setAccessibleName(name)
+            if desc:
+                w.setAccessibleDescription(desc)
+
     def _tbtn(self, slot, tip, slot_fn=None, text=None, menu=None):
         b = QToolButton()
         b.setIcon(theme.get().icon(slot))
         b.setIconSize(QSize(20, 20))
         b.setToolTip(tip)
+        b.setAccessibleName(text or tip.split(" (")[0])
         b.setAutoRaise(True)
         if text:
             b.setText(text)
@@ -478,6 +494,7 @@ class ExplorerWindow(QMainWindow):
         self.search_relay.finished.connect(self._search_done)
 
         self._shortcuts()
+        self._accessible_names()
         # hover to play videos (Preferences → Explorer → Videos on …: play when hovered)
         self.hover = hoverplay.HoverPlayer(self)
         for view in (self.details, self.icons, self.results):
@@ -1192,7 +1209,8 @@ class ExplorerWindow(QMainWindow):
 
     def fill_theme_menu(self, m):
         current = theme.get().data.get("mode", "system")
-        for key, label in (("system", "Follow system"), ("light", "Light"), ("dark", "Dark")):
+        for key, label in (("system", "Follow system"), ("light", "Light"), ("dark", "Dark"),
+                           ("contrast", "High contrast")):
             a = m.addAction(label, lambda k=key: self.set_theme_mode(k))
             a.setCheckable(True)
             a.setChecked(current == key)

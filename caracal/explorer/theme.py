@@ -91,6 +91,21 @@ DEFAULT_THEME = {
              "selected_border": "#666666", "border": "#3A3A3A", "field": "#191919"},
 }
 
+# High contrast: black background, white text, yellow and cyan marks (WCAG AAA contrast)
+HIGH_CONTRAST = {"group": "#FFFF00", "chrome": "#000000", "content": "#000000", "text": "#FFFFFF",
+                 "subtle": "#FFFFFF", "hover": "#1F1F1F", "selected": "#00306B",
+                 "selected_border": "#FFFF00", "border": "#FFFFFF", "field": "#000000"}
+HC_ACCENT = "#1AEBFF"
+
+
+def high_contrast_wanted():
+    """The app-wide theme (Preferences → Appearance) is High contrast."""
+    try:
+        from PySide6.QtCore import QSettings
+        return QSettings("caracal", "caracal").value("theme", "system") == "contrast"
+    except Exception:
+        return False
+
 
 def theme_dir():
     base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
@@ -154,6 +169,11 @@ class Theme:
                     self.data[k] = v
         except (OSError, ValueError):
             pass
+        if high_contrast_wanted():
+            self.data["mode"] = "contrast"
+        if self.data.get("mode") == "contrast":
+            self.data["accent"] = HC_ACCENT
+            self.data["contrast"] = HIGH_CONTRAST
         self.apply_app_palette()
         self.apply_icon_theme()
         self._icons = {}
@@ -186,7 +206,7 @@ class Theme:
             return
         if Theme._system_palette is None:
             Theme._system_palette = QPalette(app.palette())
-        if self.data.get("mode", "system") in ("light", "dark"):
+        if self.data.get("mode", "system") in ("light", "dark", "contrast"):
             app.setPalette(self.palette())
             Theme._palette_applied = True
         elif Theme._palette_applied:
@@ -293,6 +313,8 @@ class Theme:
 
     def is_dark(self):
         mode = self.data.get("mode", "system")
+        if mode == "contrast":
+            return True
         if mode in ("light", "dark"):
             return mode == "dark"
         hints = QApplication.styleHints()
@@ -322,7 +344,8 @@ class Theme:
             p.setColor(group, QPalette.ToolTipText, QColor(c["text"]))
             p.setColor(group, QPalette.PlaceholderText, QColor(c["subtle"]))
             p.setColor(group, QPalette.Highlight, accent)
-            p.setColor(group, QPalette.HighlightedText, QColor("#FFFFFF"))
+            p.setColor(group, QPalette.HighlightedText,
+                       QColor("#000000" if self.high_contrast() else "#FFFFFF"))
             p.setColor(group, QPalette.Link, accent)
             p.setColor(group, QPalette.Mid, QColor(c["border"]))
             p.setColor(group, QPalette.Light, QColor(c["content"]))
@@ -331,7 +354,12 @@ class Theme:
             p.setColor(QPalette.Disabled, role, QColor(c["subtle"]))
         return p
 
+    def high_contrast(self):
+        return self.data.get("mode") == "contrast"
+
     def colors(self):
+        if self.high_contrast():
+            return HIGH_CONTRAST
         return self.data["dark" if self.is_dark() else "light"]
 
     def font(self, base):
@@ -372,6 +400,7 @@ class Theme:
         r = int(self.data.get("corner_radius", 4))
         rh = int(self.data.get("row_height", 30))
         accent = self.data.get("accent", "#0067C0")
+        on_accent = "#000000" if self.high_contrast() else "#FFFFFF"
         # pressed buttons: darker than selected (lighter in dark themes), and the content
         # shifts down 1 px, so a click visibly "goes in"
         _p = QColor(c['selected'])
@@ -417,9 +446,9 @@ class Theme:
         #BusyBar::chunk {{ background: #06B025; width: 18px; }}
         #RibbonTabs QToolButton:checked {{ background: {c['content']}; border: 1px solid {c['border']};
             border-bottom: none; }}
-        QToolButton#RibbonFile {{ background-color: {accent}; color: #FFFFFF; padding: 2px 12px;
+        QToolButton#RibbonFile, #RibbonTabs QToolButton#RibbonFile {{ background-color: {accent}; color: {on_accent}; padding: 2px 12px;
             border: none; }}
-        QToolButton#RibbonFile:hover {{ background-color: {accent}; color: #FFFFFF; }}
+        QToolButton#RibbonFile:hover, #RibbonTabs QToolButton#RibbonFile:hover {{ background-color: {accent}; color: {on_accent}; }}
         #RibbonPanel {{ background: {c['content']}; border-top: 1px solid {c['border']};
             border-bottom: 1px solid {c['border']}; }}
         #RibbonPanel QToolButton {{ border: 1px solid transparent; border-radius: 2px; padding: 2px 4px;
