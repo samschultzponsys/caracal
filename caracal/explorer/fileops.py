@@ -26,6 +26,45 @@ NETWORK_ERRNOS = {errno.EIO, errno.ETIMEDOUT, errno.ENOTCONN, errno.EHOSTDOWN,
 RETRY_EVERY = 5.0
 
 
+def _hasher():
+    import hashlib
+    return hashlib.blake2b(digest_size=32)
+
+
+def _feed(hasher, fh, n, check=lambda: None):
+    fh.seek(0)
+    left = n
+    while left > 0:
+        check()
+        buf = fh.read(min(CHUNK, left))
+        if not buf:
+            break
+        hasher.update(buf)
+        left -= len(buf)
+
+
+def _file_digest(path, check=lambda: None):
+    """Hash of what's really on the disk/share: drop the page cache first, so a network
+    drive is read back rather than our own memory."""
+    h = _hasher()
+    with open(path, "rb") as fh:
+        try:
+            os.fsync(fh.fileno())
+        except OSError:
+            pass
+        try:
+            os.posix_fadvise(fh.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+        except (OSError, AttributeError):
+            pass
+        while True:
+            check()
+            buf = fh.read(CHUNK)
+            if not buf:
+                break
+            h.update(buf)
+    return h.digest()
+
+
 def _reachable(path):
     """Does path answer within a few seconds (in a thread, so a hung mount can't block)?"""
     from caracal import fsinfo
@@ -289,7 +328,9 @@ class FileOperation(QObject):
         self.done_files = self.done_bytes = 0
         self._running = threading.Event()
         self._running.set()
-        self.state = ""          # "" | "paused" | "waiting" (for a dropped share)
+        self.state = ""          # "" | "paused" | "waiting" (for a dropped share) | "verifying"
+        self.verified = 0
+        self.verify_failed = []
         self.wait_reason = ""
         from PySide6.QtCore import QSettings
         st = QSettings("caracal", "caracal")
@@ -299,6 +340,8 @@ class FileOperation(QObject):
             self.resume_wait = max(1, int(st.value("explorer/resume_wait", 10)))
         except (TypeError, ValueError):
             self.resume_wait = 10
+        from caracal import features
+        self.verify = features.on("features/verify_copies", st)
         self.current = ""
         self.started = 0.0
         self._last = 0.0
@@ -389,6 +432,7 @@ class FileOperation(QObject):
             undo = {"kind": "trash", "items": list(self.trashed)}
         self._report(force=True)
         self.done.emit({"undo": undo, "created": list(self.created), "errors": list(self.errors),
+                        "verified": self.verified,
                         "cancelled": self._cancel.is_set()})
 
     # -- copy / move -----------------------------------------------------------------
@@ -513,8 +557,11 @@ class FileOperation(QObject):
         try:
             while True:
                 try:
+                    hasher = _hasher() if self.verify else None
                     with open(src, "rb") as fin, open(tmp, "r+b" if done else "wb") as fout:
                         if done:
+                            if hasher is not None:          # re-hash what's already there
+                                _feed(hasher, fin, done, self._check)
                             fin.seek(done)
                             fout.seek(done)
                             fout.truncate()
@@ -525,6 +572,8 @@ class FileOperation(QObject):
                             if not buf:
                                 break
                             fout.write(buf)
+                            if hasher is not None:
+                                hasher.update(buf)
                             done += len(buf)
                             self.done_bytes += len(buf)
                             self._report()
@@ -540,6 +589,18 @@ class FileOperation(QObject):
                     self.done_bytes -= done - min(done, kept)
                     done = min(done, kept)
                     self._wait_for(src, os.path.dirname(dst), exc)
+            if hasher is not None:
+                self.state, self.current = "verifying", os.path.basename(src)
+                self._report(force=True)
+                ok = _file_digest(tmp, self._check) == hasher.digest()
+                self.state = ""
+                if not ok:
+                    os.unlink(tmp)
+                    self.errors.append("%s: the copy didn't match the original (it was "
+                                       "removed; copy it again)" % os.path.basename(src))
+                    self.verify_failed.append(src)
+                    return
+                self.verified += 1
             shutil.copystat(src, tmp)
             os.replace(tmp, dst)
         except Cancelled:

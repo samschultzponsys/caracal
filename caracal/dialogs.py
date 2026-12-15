@@ -919,8 +919,8 @@ class PreferencesDialog(QDialog):
             g("Explorer look", [(None, appearance)])])
         f_parts, self.feature_boxes = prefs_ui.features_page(self.settings)
         tabs.add_page("Features", "preferences-other", f_parts,
-                      "Switch any part of Caracal off. Everything is on by default; turning "
-                      "something off brings back the plain behaviour.")
+                      "Switch any part of Caracal on or off. Nearly everything is on by "
+                      "default; turning something off brings back the plain behaviour.")
         self.backup = prefs_ui.BackupPage(self.settings, self)
         tabs.add_page("Backup and sync", "document-save", self.backup.parts)
 

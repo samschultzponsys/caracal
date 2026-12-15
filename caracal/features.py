@@ -1,8 +1,8 @@
 # Copyright 2026 Spazcat Enterprises
 # SPDX-License-Identifier: Apache-2.0
 """Every feature that can be switched off, in one list. Preferences → Features builds its
-switches from FEATURES, and the code asks on("key") before doing the thing. All are on by
-default; turning one off restores plain behaviour (e.g. F2 on several files renames only
+switches from FEATURES, and the code asks on("key") before doing the thing. Nearly all are on
+by default (the few that cost time, like checking copies, are off); turning one off restores plain behaviour (e.g. F2 on several files renames only
 the first one in place, Space just types a space)."""
 
 from dataclasses import dataclass
@@ -70,6 +70,10 @@ FEATURES = (
     Feature("explorer/rich_conflicts", "Copying and moving", "Side-by-side “Replace or Skip” dialog",
             "Previews, sizes and dates of both files, plus Replace if newer and Skip all."),
     Feature("features/undo", "Copying and moving", "Undo with Ctrl+Z"),
+    Feature("features/verify_copies", "Copying and moving", "Check every copied file arrived intact",
+            "Reads each copy back and compares a checksum with the original; a copy that doesn't "
+            "match is removed and reported. Safer on flaky networks, but copies take longer.",
+            default=False),
     # split view
     Feature("features/split_view", "Split view", "Split view (Ctrl+Shift+S)"),
     Feature("explorer/split_tabs", "Split view", "Tabs on the right-hand side"),

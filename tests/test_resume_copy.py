@@ -142,6 +142,33 @@ class ResumeTest(unittest.TestCase):
         self.assertEqual(open(old, "rb").read(), self.data)
 
 
+class VerifyTest(ResumeTest):
+    def test_verified_copy(self):
+        op = fileops.FileOperation("copy", [self.src], self.dest)
+        op.verify = True
+        r, progress = self._run(op)
+        self.assertEqual(r["errors"], [])
+        self.assertEqual(r["verified"], 1)
+        self.assertIn("verifying", [p.get("state") for p in progress])
+
+    def test_mismatch_is_removed_and_reported(self):
+        op = fileops.FileOperation("copy", [self.src], self.dest)
+        op.verify = True
+        with unittest.mock.patch.object(fileops, "_file_digest", return_value=b"nope"):
+            r, _ = self._run(op)
+        self.assertEqual(len(r["errors"]), 1)
+        self.assertIn("didn't match", r["errors"][0])
+        self.assertFalse(os.path.exists(os.path.join(self.dest, "big.bin")))
+        self.assertFalse(os.path.exists(os.path.join(self.dest, "big.bin.caracal-part")))
+
+    def test_verify_after_resume(self):
+        op = fileops.FileOperation("copy", [self.src], self.dest)
+        op.verify = op.resume = True
+        r, _ = self._run(op, {"reads": 0, "after": 3, "failed": False})
+        self.assertEqual(r["errors"], [])
+        self.assertEqual(r["verified"], 1)
+
+
 class TransferWindowTest(unittest.TestCase):
     def test_queue_lists_and_drops_operations(self):
         from caracal.explorer.dialogs import ConflictDialog, TransferWindow

@@ -82,6 +82,9 @@ class OperationPanel(QWidget):
                                 "copied and carries on when the drive answers again."
                                 % (p.get("reason") or "network error"))
             return
+        if state == "verifying":
+            self.detail.setText("Checking that %s arrived intact…" % p["current"])
+            return
         if state == "paused":
             self.head.setText(self.title + " — paused")
             self.detail.setText("Paused · %s of %s" % (format_size(p["bytes"]),
