@@ -57,18 +57,57 @@ class OperationPanel(QWidget):
         lay.addWidget(self.detail)
         row = QHBoxLayout()
         row.addStretch(1)
+        self.later_btn = QPushButton("Later…")
+        self.later_btn.setToolTip("Pause this and start it again at a time you choose")
+        self.later_btn.clicked.connect(self.schedule)
         self.pause_btn = QPushButton("Pause")
         self.pause_btn.clicked.connect(self.toggle_pause)
         self.cancel_btn = QPushButton("Cancel")
         self.cancel_btn.clicked.connect(self.cancel)
+        row.addWidget(self.later_btn)
         row.addWidget(self.pause_btn)
         row.addWidget(self.cancel_btn)
         lay.addLayout(row)
+        from caracal import features
+        self.later_btn.setVisible(op.kind in ("copy", "move") and
+                                  features.on("features/schedule_copies"))
+        self._resume_timer = None
         self.pause_btn.setVisible(op.kind in ("copy", "move"))   # once it has a parent
         op.progress.connect(self._progress)
         op.conflict.connect(self._conflict)
 
+    def schedule(self):
+        """Later…: pause now, resume at the chosen time (today, or tomorrow if it's passed)."""
+        from PySide6.QtCore import QDateTime, QTime
+        from PySide6.QtWidgets import QInputDialog
+        choices = ["In 1 hour", "Tonight at 22:00", "At 02:00 (overnight)"]
+        pick, ok = QInputDialog.getItem(self.window(), "Start later", "Start this copy:",
+                                        choices, 1, False)
+        if not ok:
+            return
+        now = QDateTime.currentDateTime()
+        if pick == choices[0]:
+            when = now.addSecs(3600)
+        else:
+            t = QTime(22, 0) if pick == choices[1] else QTime(2, 0)
+            when = QDateTime(now.date(), t)
+            if when <= now:
+                when = when.addDays(1)
+        self.op.pause(True)
+        self.pause_btn.setText("Resume")
+        ms = max(1000, now.msecsTo(when))
+        if self._resume_timer is not None:
+            self._resume_timer.stop()
+        self._resume_timer = QTimer(self)
+        self._resume_timer.setSingleShot(True)
+        self._resume_timer.timeout.connect(lambda: self.op.paused and self.toggle_pause())
+        self._resume_timer.start(ms)
+        self.waiting_until = when.toString("HH:mm")
+        self.detail.setText("Starts at %s" % self.waiting_until)
+
     def toggle_pause(self):
+        if self.op.paused and self._resume_timer is not None:
+            self._resume_timer.stop()            # resumed by hand: forget the schedule
         self.op.pause(not self.op.paused)
         self.pause_btn.setText("Resume" if self.op.paused else "Pause")
         if self.op.paused:
@@ -84,6 +123,10 @@ class OperationPanel(QWidget):
             return
         if state == "verifying":
             self.detail.setText("Checking that %s arrived intact…" % p["current"])
+            return
+        if state == "paused" and getattr(self, "waiting_until", "") and \
+                self._resume_timer is not None and self._resume_timer.isActive():
+            self.head.setText(self.title + " — starts at %s" % self.waiting_until)
             return
         if state == "paused":
             self.head.setText(self.title + " — paused")

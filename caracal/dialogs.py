@@ -890,7 +890,17 @@ class PreferencesDialog(QDialog):
               "off under Features."),
             g("Details view", [("Folder sizes in Details:", self.x_folder_sizes)]),
         ])
+        self.x_speed = QSpinBox()
+        self.x_speed.setRange(0, 10000)
+        self.x_speed.setSuffix(" MB/s")
+        self.x_speed.setSpecialValueText("No limit")
+        try:
+            self.x_speed.setValue(int(float(self.settings.value("explorer/speed_limit_mbs", 0) or 0)))
+        except (TypeError, ValueError):
+            pass
+        self.x_speed.setToolTip("Shared by all running copies and moves between drives.")
         tabs.add_page("Copying", "edit-copy", [
+            g("Speed", [("Limit copies to:", self.x_speed)]),
             g("Network drops", [("Wait for a dropped drive up to:", self.x_resume_wait)],
               "When a network drive drops in the middle of a copy, Caracal keeps what's copied "
               "and carries on once the drive answers again (Features → Copying and moving)."),
@@ -1066,6 +1076,7 @@ class PreferencesDialog(QDialog):
         s.setValue("explorer/terminal", self.x_terminal.text().strip())
         s.setValue("explorer/resume_wait", self.x_resume_wait.value())
         s.setValue("locations/root", self.loc_root.currentData())
+        s.setValue("explorer/speed_limit_mbs", self.x_speed.value())
         from caracal import prefs_ui
         prefs_ui.save_features(s, self.feature_boxes)
         self.backup.save()

@@ -169,6 +169,22 @@ class VerifyTest(ResumeTest):
         self.assertEqual(r["verified"], 1)
 
 
+class ThrottleTest(unittest.TestCase):
+    def test_rate_is_respected(self):
+        t = fileops.Throttle()
+        t.rate = 400_000                     # 400 kB/s
+        start = time.monotonic()
+        for _ in range(6):                   # 6 x 100 kB = 600 kB: one bucket + ~0.5 s
+            t.take(100_000)
+        took = time.monotonic() - start
+        self.assertGreater(took, 0.4)
+        self.assertLess(took, 2.0)
+        t.rate = 0
+        start = time.monotonic()
+        t.take(10 ** 9)
+        self.assertLess(time.monotonic() - start, 0.05)
+
+
 class TransferWindowTest(unittest.TestCase):
     def test_queue_lists_and_drops_operations(self):
         from caracal.explorer.dialogs import ConflictDialog, TransferWindow
@@ -183,6 +199,13 @@ class TransferWindowTest(unittest.TestCase):
         self.assertIn(panel, win.panels)
         panel.toggle_pause()
         self.assertTrue(op.paused)
+        panel.toggle_pause()
+        with unittest.mock.patch("PySide6.QtWidgets.QInputDialog.getItem",
+                                 return_value=("In 1 hour", True)):
+            panel.schedule()
+        self.assertTrue(op.paused)
+        self.assertTrue(panel._resume_timer.isActive())
+        self.assertGreater(panel._resume_timer.remainingTime(), 3_500_000)
         self.assertEqual(win.pause_all.text(), "Pause all")   # _update runs on demand
         win._update()
         self.assertEqual(win.pause_all.text(), "Resume all")

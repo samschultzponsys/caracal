@@ -26,6 +26,33 @@ NETWORK_ERRNOS = {errno.EIO, errno.ETIMEDOUT, errno.ENOTCONN, errno.EHOSTDOWN,
 RETRY_EVERY = 5.0
 
 
+class Throttle:
+    """One speed limit shared by every running copy (explorer/speed_limit_mbs, 0 = none):
+    a token bucket refilled at `rate` bytes per second, holding at most one second's worth."""
+
+    def __init__(self):
+        self.rate = 0
+        self._lock = threading.Lock()
+        self._tokens = 0.0
+        self._last = time.monotonic()
+
+    def take(self, n, check=lambda: None):
+        while self.rate > 0:
+            with self._lock:
+                now = time.monotonic()
+                self._tokens = min(float(self.rate), self._tokens + (now - self._last) * self.rate)
+                self._last = now
+                if self._tokens >= n or self._tokens >= self.rate:
+                    self._tokens -= n
+                    return
+                wait = (min(n, self.rate) - self._tokens) / self.rate
+            check()
+            time.sleep(min(wait, 0.25))
+
+
+THROTTLE = Throttle()
+
+
 def _hasher():
     import hashlib
     return hashlib.blake2b(digest_size=32)
@@ -342,6 +369,11 @@ class FileOperation(QObject):
             self.resume_wait = 10
         from caracal import features
         self.verify = features.on("features/verify_copies", st)
+        try:
+            limit = float(st.value("explorer/speed_limit_mbs", 0) or 0)
+        except (TypeError, ValueError):
+            limit = 0
+        THROTTLE.rate = int(limit * 1e6) if limit > 0 and features.on("features/speed_limit", st) else 0
         self.current = ""
         self.started = 0.0
         self._last = 0.0
@@ -571,6 +603,8 @@ class FileOperation(QObject):
                             buf = fin.read(CHUNK)
                             if not buf:
                                 break
+                            if THROTTLE.rate:
+                                THROTTLE.take(len(buf), self._check)
                             fout.write(buf)
                             if hasher is not None:
                                 hasher.update(buf)

@@ -70,6 +70,9 @@ FEATURES = (
     Feature("explorer/rich_conflicts", "Copying and moving", "Side-by-side “Replace or Skip” dialog",
             "Previews, sizes and dates of both files, plus Replace if newer and Skip all."),
     Feature("features/undo", "Copying and moving", "Undo with Ctrl+Z"),
+    Feature("features/speed_limit", "Copying and moving", "Speed limit for copies",
+            "Uses the limit set on the Copying page, so big copies leave room for everything else."),
+    Feature("features/schedule_copies", "Copying and moving", "Start a copy later (Later… button)"),
     Feature("features/verify_copies", "Copying and moving", "Check every copied file arrived intact",
             "Reads each copy back and compares a checksum with the original; a copy that doesn't "
             "match is removed and reported. Safer on flaky networks, but copies take longer.",
