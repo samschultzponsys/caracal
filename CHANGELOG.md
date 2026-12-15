@@ -2,6 +2,10 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [3.4] - 2026-12-15
+
+- **The navigation pane follows you into network folders.** Opening a folder deep inside a network drive (in Explorer or the Open/Save dialog) left only the drive highlighted on the left, because the pane gave up while the drive's subfolders were still loading. It now waits for each level and expands all the way down to the open folder.
+
 ## [3.3] - 2026-12-10
 
 - **Folders open in Details view** unless you've picked a different view for that folder. Before, changing the view in search results or on This PC quietly changed it for every folder without a view of its own; that no longer happens, and anything it changed is reset to Details once. View → **Use this view for all folders** still sets a different default on purpose.

@@ -2,6 +2,19 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-15 — v3.4: nav pane expands to the open folder on shares
+
+Sam (screenshot, Open File dialog in SpazcatDrive2/@Home/Work Share/Sites/Demo): left pane
+only highlighted "Spazcat Drive (cloud)". Cause: NavPane.reveal expands each level, but
+since 3.2 subfolders load in run_async (_expand), so the next name wasn't there yet and
+reveal stopped at the drive. Fix: when a level is still loading, reveal stores
+_pending_reveal; _expand_done calls reveal again when the loaded path is on the way.
+select_location and a new reveal clear it. Placeholder rows (no LOC) no longer match
+names. Checked headless with a 0.2 s delayed listdirs: old code selects the drive, new
+selects "Demo". Shared by Explorer and the file chooser.
+Not changed: the breadcrumb shows the mount folder name ("SpazcatDrive2"), not the drive's
+label — offered to Sam as a follow-up.
+
 ## 2026-12-10 — v3.3: Details is the default view
 
 Sam: default to Details unless changed per directory. Cause: viewprefs.save_view wrote the

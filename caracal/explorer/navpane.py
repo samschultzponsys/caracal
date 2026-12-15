@@ -408,6 +408,9 @@ class NavPane(QTreeView):
                 self.expand(self.model_.indexFromItem(child))
         if not subs and self.isExpanded(self.model_.indexFromItem(item)):
             self.collapse(self.model_.indexFromItem(item))
+        pending = getattr(self, "_pending_reveal", None)
+        if pending and (pending == path or pending.startswith(path.rstrip("/") + "/")):
+            self.reveal(pending)
 
     def _clicked(self, index):
         loc = index.data(LOC)
@@ -442,15 +445,20 @@ class NavPane(QTreeView):
             return False
         idx, base, _rank = best
         rel = loc[len(base):].strip("/")
+        self._pending_reveal = None
         for part in [p for p in rel.split("/") if p]:
             self.expand(idx)
             item = self.model_.itemFromIndex(idx)
             nxt = None
             for r in range(item.rowCount()):
-                if item.child(r).text() == part:
+                if item.child(r).data(LOC) and item.child(r).text() == part:
                     nxt = item.child(r).index()
                     break
             if nxt is None:
+                # Subfolders load in the background: carry on once they're in
+                # (_expand_done), instead of stopping at the drive.
+                if item.rowCount() == 1 and item.child(0).data(LOADING):
+                    self._pending_reveal = loc
                 break
             idx = nxt
         self.setCurrentIndex(idx)
@@ -459,6 +467,7 @@ class NavPane(QTreeView):
 
     def select_location(self, loc):
         """Highlight the item for loc (best effort, top two levels)."""
+        self._pending_reveal = None
         def walk(parent, depth):
             for r in range(self.model_.rowCount(parent)):
                 idx = self.model_.index(r, 0, parent)
