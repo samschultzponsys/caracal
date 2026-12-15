@@ -18,7 +18,7 @@ from PySide6.QtCore import (QItemSelectionModel, QModelIndex, QMimeData, QMimeDa
 from PySide6.QtGui import QAction, QColor, QDesktopServices, QKeySequence, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QFrame, QHBoxLayout, QHeaderView, QLabel,
-    QLineEdit, QListView, QMainWindow, QMenu, QMessageBox, QProgressBar, QSplitter, QStackedWidget, QTabBar,
+    QLineEdit, QListView, QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton, QSplitter, QStackedWidget, QTabBar,
     QToolButton, QTreeView, QVBoxLayout, QWidget,
 )
 
@@ -398,6 +398,8 @@ class ExplorerWindow(QMainWindow):
                 self.split.setSizes([int(x) for x in sizes])
             except (TypeError, ValueError):
                 pass
+        self._build_archive_bar()
+        v.addWidget(self.arch_bar)
         v.addWidget(self.split, 1)
         self.setCentralWidget(root)
 
@@ -1059,6 +1061,8 @@ class ExplorerWindow(QMainWindow):
             else " (Enter)"))
         if not (explorer_setting(self.settings, "nav_follow", True) and self.nav.reveal(loc)):
             self.nav.select_location(loc)
+        if hasattr(self, "arch_bar"):
+            self._update_archive_bar(loc)
         if loc in PSEUDO:
             self._show_page(loc)
         else:
@@ -1090,7 +1094,7 @@ class ExplorerWindow(QMainWindow):
                     sm.select(idx, QItemSelectionModel.Select | QItemSelectionModel.Rows)
                     self.current_view().scrollTo(idx)
                     sm.setCurrentIndex(idx, QItemSelectionModel.NoUpdate)
-        QTimer.singleShot(0, do)
+        QTimer.singleShot(0, self, do)       # dropped if the window closes first
 
     def _device_mounted(self, mp, error):
         if error or not mp:
@@ -2347,8 +2351,74 @@ class ExplorerWindow(QMainWindow):
             return
         if fsinfo.isdir(path):
             self.go(path)
+        elif self._archive_as_folder(path):
+            self.open_archive(path)
         else:
             self.open_file(path)
+
+    # -- archives as folders -------------------------------------------------------------
+
+    def _archive_as_folder(self, path):
+        return features.on("features/archive_folders") and fileops.is_archive(path)
+
+    def _build_archive_bar(self):
+        self.arch_bar = QFrame()
+        self.arch_bar.setObjectName("ArchiveBar")
+        self.arch_bar.setStyleSheet("#ArchiveBar { background: palette(alternate-base); "
+                                    "border-bottom: 1px solid palette(mid); }")
+        h = QHBoxLayout(self.arch_bar)
+        h.setContentsMargins(10, 4, 10, 4)
+        self.arch_label = QLabel()
+        h.addWidget(self.arch_label, 1)
+        ex = QPushButton("Extract all…")
+        ex.clicked.connect(lambda: self._arch_src and self.extract(self._arch_src))
+        h.addWidget(ex)
+        close = QPushButton("Close archive")
+        close.clicked.connect(self._close_archive)
+        h.addWidget(close)
+        self._arch_src = None
+        self.arch_bar.hide()
+
+    def _update_archive_bar(self, loc):
+        from caracal.explorer import archview
+        hit = archview.source_of(loc) if loc and loc not in PSEUDO else None
+        self._arch_src = hit[0] if hit else None
+        if hit:
+            inner = os.path.relpath(loc, hit[1])
+            self.arch_label.setText("📦  Inside <b>%s</b>%s — a read-only copy; copy files out to "
+                                    "change them." % (os.path.basename(hit[0]),
+                                                      "" if inner == "." else " › " + inner))
+        self.arch_bar.setVisible(bool(hit))
+
+    def _close_archive(self):
+        src = self._arch_src
+        if src:
+            self.go(os.path.dirname(src))
+            QTimer.singleShot(300, self, lambda: self.select_paths([src]))
+
+    def open_archive(self, path):
+        from caracal.explorer import archview
+        limit = int(self.settings.value("explorer/archive_max_mb", 2048) or 0) * 1024 * 1024
+        self.status.setText("Opening %s…" % os.path.basename(path))
+
+        def done(folder, err):
+            if isinstance(err, archview.TooBig):
+                if QMessageBox.question(
+                        self, "Open archive", "%s holds %s. Unpacking a copy to look inside "
+                        "takes that much space in your cache folder.\n\nOpen it anyway?"
+                        % (os.path.basename(path), format_size(err.size))) == QMessageBox.Yes:
+                    run_async(self, lambda: archview.open_view(path, 0), done)
+                else:
+                    self.status.setText("")
+                return
+            if err is not None:
+                QMessageBox.warning(self, "Open archive", "Couldn't open %s: %s"
+                                    % (os.path.basename(path), err))
+                self.status.setText("")
+                return
+            self.status.setText("")
+            self.go(folder)
+        run_async(self, lambda: archview.open_view(path, limit), done)
 
     def open_file(self, path, app=None):
         from caracal.explorer import recent
@@ -2911,6 +2981,9 @@ class ExplorerWindow(QMainWindow):
                         "Restore", lambda: self.restore(paths))
         if features.on("features/archive_menu"):
             if one and fileops.is_archive(one):
+                if self._archive_as_folder(one):
+                    m.addAction(t.icon("folder"), "Open as folder", lambda: self.open_archive(one))
+                    m.addAction(t.icon("open"), "Open with the default app", lambda: self.open_file(one))
                 m.addAction(t.icon("open"), "Extract all…", lambda: self.extract(one))
             m.addAction(t.icon("new"), "Compress to ZIP file", lambda: self.compress(paths))
         self._sevenzip_menu(m, paths)

@@ -751,11 +751,12 @@ class DirModel(QAbstractItemModel):
                 ext = e.name.rsplit(".", 1)[-1].lower()
                 pdf = ext == "pdf" and self._pdf_thumbs()
                 pics = ext in THUMB_EXTS and _feature("features/thumbnails", self.settings)
-                if pics or ext in thumbs.VIDEO_EXTS or pdf:
+                other = ext in thumbs.OTHER_EXTS and _feature("features/thumbs_more", self.settings)
+                if pics or ext in thumbs.VIDEO_EXTS or pdf or other:
                     icon = self._thumbs.get(e.path)
                     if icon is not None:
                         return icon
-                    self._request_thumb(e, ext in thumbs.VIDEO_EXTS, pdf=pdf)
+                    self._request_thumb(e, ext in thumbs.VIDEO_EXTS, pdf=pdf, other=other)
             return theme.get().name_icon(e.name, e.is_dir)
         if role == Qt.BackgroundRole and getattr(self, "marks", None) and e.name in self.marks:
             c = QColor(MARK_COLORS[self.marks[e.name]])
@@ -849,8 +850,8 @@ class DirModel(QAbstractItemModel):
             self._pdf_on = bool(on and thumbs.pdf_tool())
         return self._pdf_on
 
-    def _request_thumb(self, e, video=False, pdf=False):
-        if pdf:
+    def _request_thumb(self, e, video=False, pdf=False, other=False):
+        if pdf or other:
             pass
         elif video:
             if self.video_mode_for(e.path) == "off":
@@ -863,7 +864,9 @@ class DirModel(QAbstractItemModel):
             if e.path in self._pending:
                 return
             self._pending.add(e.path)
-        if pdf:
+        if other:
+            self._video_pool.submit(self._load_other_thumb, e.path, self.thumb_size, e.mtime)
+        elif pdf:
             self._video_pool.submit(self._load_pdf_thumb, e.path, self.thumb_size, e.mtime)
         elif video:
             self._video_pool.submit(self._load_video_thumb, e.path, self.thumb_size, e.mtime)
@@ -879,6 +882,22 @@ class DirModel(QAbstractItemModel):
         except Exception:      # a bad file must not kill the worker
             img = None
         self._relay.thumb.emit(path, img if img is not None else QImage())
+
+    def _load_other_thumb(self, path, edge, mtime):
+        """HEIC/AVIF (Qt first), camera RAW, STL/OBJ models; falls back to a system thumbnailer."""
+        img = None
+        try:
+            ext = path.rsplit(".", 1)[-1].lower()
+            if ext in thumbs.HEIF_EXTS:
+                reader = QImageReader(path)
+                if reader.canRead():
+                    img = reader.read()
+            if img is None or img.isNull():
+                mime = QMimeDatabase().mimeTypeForFile(path, QMimeDatabase.MatchExtension).name()
+                img = thumbs.other_thumb(path, edge, mtime, mime)
+        except Exception:
+            img = None
+        self._relay.thumb.emit(path, img if img is not None and not img.isNull() else QImage())
 
     def _load_pdf_thumb(self, path, edge, mtime):
         try:

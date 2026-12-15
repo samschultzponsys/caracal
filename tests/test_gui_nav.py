@@ -338,6 +338,50 @@ class TagsTest(unittest.TestCase):
         w.close()
 
 
+class ArchiveFolderTest(unittest.TestCase):
+    def test_open_zip_as_folder(self):
+        import zipfile
+        from caracal.explorer import archview
+        from caracal.explorer.window import ExplorerWindow
+        root = tempfile.mkdtemp(dir=_TMP.name)
+        z = os.path.join(root, "pack.zip")
+        with zipfile.ZipFile(z, "w") as zf:
+            zf.writestr("inside.txt", "hi")
+        _fake_drive(root)
+        w = ExplorerWindow(_Ctl(), root)
+        w.show()
+        self.assertTrue(wait(lambda: w.model.index_for_path(z).isValid()))
+        w.activate(w.model.index_for_path(z))
+        self.assertTrue(wait(lambda: w.current_location().startswith(archview.cache_root())))
+        self.assertTrue(w.arch_bar.isVisible())
+        self.assertIn("pack.zip", w.arch_label.text())
+        w._close_archive()
+        self.assertEqual(w.current_location(), root)
+        self.assertFalse(w.arch_bar.isVisible())
+        archview.cleanup(days=-1)
+        w.close()
+
+
+class QuickLookRichTest(unittest.TestCase):
+    def test_markdown_and_code(self):
+        from caracal.explorer.quicklook import QuickLook
+        root = tempfile.mkdtemp(dir=_TMP.name)
+        md = os.path.join(root, "README.md")
+        with open(md, "w") as fh:
+            fh.write("# Title\n\nSome *text*.\n")
+        py = os.path.join(root, "x.py")
+        with open(py, "w") as fh:
+            fh.write("def f():\n    return 1\n")
+        q = QuickLook(None, lambda n: None)
+        q.show_path(md)
+        self.assertTrue(wait(lambda: q.stack.currentWidget() is q.rich))
+        self.assertIn("Title", q.rich.toPlainText())
+        q.show_path(py)
+        self.assertTrue(wait(lambda: q.stack.currentWidget() is q.text))
+        self.assertIsNotNone(q._hl)
+        q.close()
+
+
 class CommandSearchTest(unittest.TestCase):
     def test_palette(self):
         from caracal.explorer.palette import CommandPalette

@@ -10,11 +10,16 @@ import time
 from PySide6.QtCore import QSize, Qt, QUrl
 from PySide6.QtGui import QFont, QPixmap
 from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QPlainTextEdit,
-                               QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout)
+                               QPushButton, QSizePolicy, QSlider, QStackedWidget, QTextBrowser,
+                               QVBoxLayout)
 
+from caracal import features
 from caracal.background import run_async
 from caracal.explorer import theme, thumbs
 from caracal.model import format_size
+
+AUDIO_EXTS = {"mp3", "flac", "ogg", "oga", "opus", "wav", "m4a", "aac", "wma", "aiff", "aif",
+              "ape", "wv", "mka", "mid", "midi"}
 
 try:
     from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
@@ -68,9 +73,17 @@ class QuickLook(QDialog):
         self.info = QLabel()
         self.info.setAlignment(Qt.AlignCenter)
         self.info.setWordWrap(True)
-        for w in (self.image, self.text, self.info):
+        self.rich = QTextBrowser()
+        self.rich.setOpenExternalLinks(True)
+        self._hl = None
+        for w in (self.image, self.text, self.info, self.rich):
             self.stack.addWidget(w)
         v.addWidget(self.stack, 1)
+        self.seek = QSlider(Qt.Horizontal)
+        self.seek.setRange(0, 0)
+        self.seek.sliderMoved.connect(lambda v: self._player and self._player.setPosition(v))
+        self.seek.hide()
+        v.addWidget(self.seek)
         row = QHBoxLayout()
         self.caption = QLabel()
         self.caption.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -123,10 +136,19 @@ class QuickLook(QDialog):
         if res.get("mtime"):
             bits.append(time.strftime("%Y-%m-%d %H:%M", time.localtime(res["mtime"])))
         vid = res.get("video") or {}
-        if vid.get("duration"):
-            secs = int(vid["duration"])
+        if vid.get("length") or vid.get("duration"):
+            secs = int(vid.get("length") or vid["duration"])
             bits.append("%d:%02d" % (secs // 60, secs % 60))
         self.caption.setText("%s   —   %s" % (os.path.basename(self.path), "  ·  ".join(bits)))
+        ext = self.path.rsplit(".", 1)[-1].lower() if "." in self.path else ""
+        if ext in AUDIO_EXTS and MEDIA and not res.get("is_dir") and features.on("features/ql_audio"):
+            self._play(self.path, audio_only=True)
+            meta = res.get("video") or {}
+            lines = [meta.get("title") or os.path.basename(self.path)]
+            lines += [meta[k] for k in ("artist", "album") if meta.get(k)]
+            self.info.setText("♪\n\n" + "\n".join(str(x) for x in lines))
+            self.stack.setCurrentWidget(self.info)
+            return
         if thumbs.is_video(self.path) and MEDIA and not res.get("is_dir"):
             self._play(self.path)
             if res.get("image") is not None:
@@ -138,7 +160,21 @@ class QuickLook(QDialog):
             self.stack.setCurrentWidget(self.image)
             self._fit()
         elif res.get("text") is not None:
+            from caracal.explorer import codeview
+            rich = features.on("features/ql_rich")
+            lang = codeview.language(os.path.basename(self.path))
+            if self._hl is not None:
+                self._hl.setDocument(None)
+                self._hl = None
+            if rich and lang in codeview.MARKDOWN_EXTS:
+                self.rich.setSearchPaths([os.path.dirname(self.path)])
+                self.rich.setMarkdown(res["text"])
+                self.stack.setCurrentWidget(self.rich)
+                return
             self.text.setPlainText(res["text"])
+            if rich and lang in codeview.CODE_EXTS:
+                dark = self.palette().window().color().lightness() < 128
+                self._hl = codeview.Highlighter(self.text.document(), lang, dark)
             self.stack.setCurrentWidget(self.text)
         else:
             icon = theme.file_info_icon(self.path) if not res.get("is_dir") else \
@@ -163,19 +199,25 @@ class QuickLook(QDialog):
 
     # -- video ----------------------------------------------------------------------------
 
-    def _play(self, path):
+    def _play(self, path, audio_only=False):
         self._player = QMediaPlayer(self)
         self._audio = QAudioOutput(self)
         self._player.setAudioOutput(self._audio)
-        self._sink = QVideoSink(self)
-        self._sink.videoFrameChanged.connect(self._frame)
-        self._player.setVideoOutput(self._sink)
-        self._player.setLoops(QMediaPlayer.Infinite)
+        if not audio_only:
+            self._sink = QVideoSink(self)
+            self._sink.videoFrameChanged.connect(self._frame)
+            self._player.setVideoOutput(self._sink)
+            self._player.setLoops(QMediaPlayer.Infinite)
+        self._player.durationChanged.connect(lambda d: self.seek.setRange(0, max(0, d)))
+        self._player.positionChanged.connect(
+            lambda pos: self.seek.isSliderDown() or self.seek.setValue(pos))
+        self.seek.show()
         self._player.setSource(QUrl.fromLocalFile(path))
         self._player.play()
         self.play_btn.setText("Pause")
         self.play_btn.show()
-        self.stack.setCurrentWidget(self.image)
+        if not audio_only:
+            self.stack.setCurrentWidget(self.image)
 
     def _frame(self, frame):
         img = frame.toImage()
@@ -198,6 +240,8 @@ class QuickLook(QDialog):
         self._img = None
         self.info.setPixmap(QPixmap())
         self.play_btn.hide()
+        self.seek.hide()
+        self.seek.setRange(0, 0)
         if self._player is not None:
             self._player.stop()
             self._player.deleteLater()

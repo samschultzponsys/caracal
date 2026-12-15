@@ -58,6 +58,14 @@ FEATURES = (
     Feature("explorer/fit_name", "Views and previews", "Name column fills the width (Details)"),
     Feature("features/meta_columns", "Views and previews", "Picture, music and document columns",
             "Reads details such as Dimensions, Length and Authors in the background."),
+    Feature("features/thumbs_more", "Views and previews", "Thumbnails for photos from cameras, HEIC and 3D models",
+            "Camera RAW (the preview inside the file), HEIC/AVIF, STL and OBJ models, plus anything "
+            "your system has a thumbnailer for."),
+    Feature("features/ql_rich", "Views and previews", "Quick look shows Markdown formatted and code in colour"),
+    Feature("features/ql_audio", "Views and previews", "Quick look plays music and other audio"),
+    Feature("features/archive_folders", "Files and folders", "Open ZIP and other archives like folders",
+            "Double-click shows what's inside (a read-only copy); right-click → Extract all… still "
+            "unpacks it next to the archive.", default=True),
     Feature("features/press_fx", "Views and previews", "Clicks you can see (buttons press in)"),
     Feature("explorer/busy_cursor", "Views and previews", "Busy cursor while something loads"),
     Feature("explorer/show_load_times", "Views and previews", "Show how long network folders take to open"),

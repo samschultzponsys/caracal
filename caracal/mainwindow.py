@@ -155,6 +155,7 @@ class MainWindow(QMainWindow):
         run_async(self, _um.upgrade_units, lambda *_a: None, busy=False)
         QTimer.singleShot(20000, self._look_for_rclone_mounts)
         QTimer.singleShot(25000, self.check_duplicates)
+        QTimer.singleShot(40000, self._cleanup_archive_views)
         self._health_last = {}
         self._health_timer = QTimer(self)
         self._health_timer.timeout.connect(self._probe_health)
@@ -316,6 +317,12 @@ class MainWindow(QMainWindow):
         self.quit()
 
     # -- the same drive mounted twice --------------------------------------------------------
+
+    def _cleanup_archive_views(self):
+        """Remove read-only archive views (Open as folder) nobody has opened for a week."""
+        from caracal.explorer import archview
+        keep = [w.current_location() for w in self.explorers if hasattr(w, "current_location")]
+        run_async(self, lambda: archview.cleanup(keep=keep), lambda *_: None, busy=False)
 
     def check_duplicates(self, notify=True):
         """Look for a server that's mounted twice (an old rclone service, a second location…)

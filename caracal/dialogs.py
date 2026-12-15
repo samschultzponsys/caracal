@@ -887,6 +887,16 @@ class PreferencesDialog(QDialog):
             g("Drive manager window", [("Theme:", self.theme), ("Status refresh:", self.refresh),
                                        (None, self.confirm)]),
         ])
+        self.x_arch_max = QSpinBox()
+        self.x_arch_max.setRange(0, 1_000_000)
+        self.x_arch_max.setSuffix(" MB")
+        self.x_arch_max.setSpecialValueText("Never ask")
+        try:
+            self.x_arch_max.setValue(int(float(self.settings.value("explorer/archive_max_mb", 2048) or 0)))
+        except (TypeError, ValueError):
+            self.x_arch_max.setValue(2048)
+        self.x_arch_max.setToolTip("Opening an archive like a folder unpacks a read-only copy into "
+                                   "~/.cache/caracal/archives (removed after a week unused).")
         tabs.add_page("Explorer", "system-file-manager", [
             g("Layout", [("Layout:", self.x_layout), (None, self.x_tabs),
                          ("Open new windows to:", self.x_start),
@@ -896,7 +906,9 @@ class PreferencesDialog(QDialog):
                                     (None, self.x_counts)]),
             g("Formats", [("Date format:", self.x_date), ("File sizes:", self.x_size)]),
             g("Right-click menu and tools", [("7-Zip commands:", self.x_7zip),
-                                             ("Terminal app:", self.x_terminal)]),
+                                             ("Terminal app:", self.x_terminal),
+                                             ("Ask before opening archives bigger than:",
+                                              self.x_arch_max)]),
             self._names_box,
         ])
         tabs.add_page("Views and previews", "view-preview", [
@@ -1096,6 +1108,7 @@ class PreferencesDialog(QDialog):
         s.setValue("explorer/resume_wait", self.x_resume_wait.value())
         s.setValue("locations/root", self.loc_root.currentData())
         s.setValue("explorer/speed_limit_mbs", self.x_speed.value())
+        s.setValue("explorer/archive_max_mb", self.x_arch_max.value())
         s.setValue("offline/root", self.off_root.text().strip())
         s.setValue("offline/interval", self.off_every.value())
         from caracal import prefs_ui

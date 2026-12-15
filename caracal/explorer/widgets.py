@@ -365,7 +365,9 @@ class TilePage(QScrollArea):
 
 TEXT_EXTS = {"txt", "md", "log", "csv", "json", "xml", "yaml", "yml", "ini", "conf", "cfg",
              "py", "sh", "js", "ts", "c", "h", "cpp", "java", "go", "rs", "html", "css", "sql",
-             "toml", "desktop", "service"}
+             "toml", "desktop", "service", "markdown", "rb", "php", "kt", "swift", "lua", "pl",
+             "r", "tsx", "jsx", "vue", "scss", "less", "bat", "ps1", "cs", "hpp", "cc", "dart",
+             "gradle", "cmake", "tf", "nix", "qml", "htm", "svg", "mk"}
 
 
 class PreviewPane(QFrame):
@@ -520,6 +522,13 @@ def _pdf_previews():
     return v if isinstance(v, bool) else str(v).lower() in ("true", "1")
 
 
+def _more_thumbs():
+    """features/thumbs_more, read with a QSettings of this thread's own (worker-safe)."""
+    from PySide6.QtCore import QSettings
+    from caracal import features as F
+    return F.on("features/thumbs_more", QSettings("caracal", "caracal"))
+
+
 def _preview_info(paths, edge, video_modes):
     """Worker thread: read what the preview pane shows. QImage only (no QPixmap here)."""
     first = paths[0]
@@ -553,6 +562,11 @@ def _preview_info(paths, edge, video_modes):
         from caracal.explorer import metadata
         res["video"] = metadata.media_info(first)
         return res
+    from caracal.explorer.quicklook import AUDIO_EXTS
+    if ext in AUDIO_EXTS:
+        from caracal.explorer import metadata
+        res["video"] = metadata.media_info(first)
+        return res
     if thumbs.is_pdf(name) and _pdf_previews():
         img = thumbs.pdf_page(first, edge, st.st_mtime)
         if img is not None:
@@ -569,6 +583,11 @@ def _preview_info(paths, edge, video_modes):
             res["image"] = img
             return res
     mt = QMimeDatabase().mimeTypeForFile(first, QMimeDatabase.MatchExtension)
+    if ext in thumbs.OTHER_EXTS and _more_thumbs():
+        img = thumbs.other_thumb(first, edge, st.st_mtime, mt.name())
+        if img is not None:
+            res["image"] = img
+            return res
     if (ext in TEXT_EXTS or mt.inherits("text/plain")) and st.st_size < 4 * 1024 * 1024:
         try:
             with open(first, "rb") as fh:
