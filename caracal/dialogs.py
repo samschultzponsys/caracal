@@ -720,6 +720,11 @@ class PreferencesDialog(QDialog):
         self.x_view_folder.setToolTip("On: each folder opens in the view you last used there "
                                       "(View → Use this view for all folders resets them). "
                                       "Off: one view for every folder.")
+        self.x_fit_name = QCheckBox("Widen the Name column to fill the window (Details view)")
+        self.x_fit_name.setChecked(sv("fit_name", True))
+        self.x_fit_name.setToolTip("On: no empty strip to the right of the columns; Name takes "
+                                   "the space the other columns leave. Off: columns keep the "
+                                   "widths you drag them to.")
         self.x_busy = QCheckBox("Show a busy cursor while something is loading")
         self.x_busy.setChecked(sv("busy_cursor", True))
         self.x_busy.setToolTip("The pointer gets a small spinner while a folder loads or "
@@ -758,7 +763,7 @@ class PreferencesDialog(QDialog):
         f.addRow("Open new windows to:", self.x_start)
         f.addRow("Click items as follows:", self.x_click)
         for w in (self.x_ext, self.x_hidden, self.x_confirm, self.x_counts, self.x_live_search,
-                  self.x_times, self.x_view_folder, self.x_busy):
+                  self.x_times, self.x_view_folder, self.x_busy, self.x_fit_name):
             f.addRow(w)
         f.addRow("Videos on this computer:", self.x_video_local)
         f.addRow("Videos on network drives:", self.x_video_remote)
@@ -996,6 +1001,7 @@ class PreferencesDialog(QDialog):
         s.setValue("explorer/show_load_times", self.x_times.isChecked())
         s.setValue("explorer/view_per_folder", self.x_view_folder.isChecked())
         s.setValue("explorer/busy_cursor", self.x_busy.isChecked())
+        s.setValue("explorer/fit_name", self.x_fit_name.isChecked())
         s.setValue("explorer/video_local", self.x_video_local.currentData())
         s.setValue("explorer/video_remote", self.x_video_remote.currentData())
         s.setValue("explorer/search_as_you_type", self.x_live_search.isChecked())

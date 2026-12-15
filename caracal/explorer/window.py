@@ -228,6 +228,7 @@ class ExplorerWindow(QMainWindow):
         self.split = QSplitter(Qt.Horizontal)
         self.nav = NavPane()
         self.nav.navigate.connect(self.go)
+        self.address.nav = self.nav
         self.nav.context.connect(self._nav_menu)
         self.nav.on_drop = self.run_op
         self.nav.on_pins_reordered = self._pins_reordered
@@ -292,6 +293,8 @@ class ExplorerWindow(QMainWindow):
                 self._restore_old_widths(old)
         hdr.filterRequested.connect(self._filter_popup)
         hdr.sectionResized.connect(lambda *_a: self._columns_changed())
+        from caracal.explorer.headers import NameFitter
+        self.name_fit = NameFitter(self.details, self.settings)
         self.model.modelReset.connect(self._sync_filter_marks)
         self._columns_changed()
 
@@ -668,6 +671,7 @@ class ExplorerWindow(QMainWindow):
         """Rebuild the navigation tree and re-highlight the folder we're in."""
         self.nav.hidden = self._load_nav_hidden()
         self.nav.rebuild()
+        self.address.refresh_names()
         loc = self.current_location() if hasattr(self, "tabs_state") else None
         if loc and not (explorer_setting(self.settings, "nav_follow", True) and self.nav.reveal(loc)):
             self.nav.select_location(loc)
@@ -1579,6 +1583,10 @@ class ExplorerWindow(QMainWindow):
             "explorer/nav_follow", not explorer_setting(self.settings, "nav_follow", True)))
         a.setCheckable(True)
         a.setChecked(explorer_setting(self.settings, "nav_follow", True))
+        a = m.addAction("Collapse folders you've left", lambda: self.settings.setValue(
+            "explorer/nav_collapse", not explorer_setting(self.settings, "nav_collapse", True)))
+        a.setCheckable(True)
+        a.setChecked(explorer_setting(self.settings, "nav_collapse", True))
         m.exec(pos)
 
     def _net_mount_point(self, key):

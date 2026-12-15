@@ -3,7 +3,7 @@
 """Details-view header like Explorer's: hover a column to get a ▾ filter button, a ✓ on
 filtered columns, a checkbox filter list, and the "Choose Details" dialog."""
 
-from PySide6.QtCore import QPoint, QRect, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QCursor, QPainter, QPen, QPolygon
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QFrame,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
@@ -219,3 +219,45 @@ class ChooseColumnsDialog(QDialog):
                 out.add(col)
         out.add(NAME)
         return out
+
+
+class NameFitter(QObject):
+    """Keeps the Name column as wide as the space the other columns leave, so a wide window
+    has no empty strip on the right. Follows window resizes and changes to the other
+    columns; dragging Name itself still works until the next resize. Setting
+    explorer/fit_name (Preferences → Explorer), on by default."""
+
+    MIN = 200
+
+    def __init__(self, view, settings):
+        super().__init__(view)
+        self.view, self.settings, self._busy = view, settings, False
+        view.viewport().installEventFilter(self)
+        hdr = view.header()
+        hdr.sectionResized.connect(lambda i, *_a: self.fit() if i != NAME else None)
+        hdr.sectionCountChanged.connect(lambda *_a: self.fit())
+
+    def enabled(self):
+        v = self.settings.value("explorer/fit_name", True)
+        return v if isinstance(v, bool) else str(v).lower() in ("true", "1")
+
+    def eventFilter(self, obj, e):
+        if e.type() == QEvent.Resize:
+            QTimer.singleShot(0, self.fit)
+        return False
+
+    def fit(self):
+        if self._busy or not self.enabled():
+            return
+        hdr = self.view.header()
+        if hdr.isSectionHidden(NAME) or hdr.count() <= NAME:
+            return
+        others = sum(hdr.sectionSize(i) for i in range(hdr.count())
+                     if i != NAME and not hdr.isSectionHidden(i))
+        want = max(self.MIN, self.view.viewport().width() - others)
+        if want != hdr.sectionSize(NAME):
+            self._busy = True
+            try:
+                hdr.resizeSection(NAME, want)
+            finally:
+                self._busy = False

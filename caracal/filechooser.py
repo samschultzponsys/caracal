@@ -275,6 +275,8 @@ class FileChooserDialog(QDialog):
         self.split = QSplitter(Qt.Horizontal)
         self.nav = NavPane()
         self.nav.navigate.connect(self._nav_clicked)
+        self.address.nav = self.nav
+        self.address.pc_crumb = False
         self.nav.context.connect(self._nav_menu)
         self.nav.on_pins_reordered = self._set_pins
         self.nav.on_pin = lambda paths: self._set_pins(self.nav.pinned + paths)
@@ -317,6 +319,8 @@ class FileChooserDialog(QDialog):
         if state is not None:
             hdr.restoreState(state)
         hdr.sortIndicatorChanged.connect(self._sort_changed)
+        from caracal.explorer.headers import NameFitter
+        self.name_fit = NameFitter(self.view, self.settings)
         self.view.doubleClicked.connect(self._activated)
         self.view.setContextMenuPolicy(Qt.CustomContextMenu)
         self.view.customContextMenuRequested.connect(
@@ -502,6 +506,7 @@ class FileChooserDialog(QDialog):
             self.nav.locations = []
         self.nav.rebuild()
         self._drop_add_item()
+        self.address.refresh_names()
 
     def _drop_add_item(self):
         """No "Add network location…" in a file dialog."""
@@ -853,6 +858,7 @@ class FileChooserDialog(QDialog):
         self.nav.pinned = pins.save(self.settings, order)
         self.nav.rebuild()
         self._drop_add_item()
+        self.address.refresh_names()
         if self.folder and not self.nav.reveal(self.folder):
             self.nav.select_location(self.folder)
 

@@ -49,6 +49,8 @@ class AddressBar(QFrame):
         super().__init__(parent)
         self.setObjectName("AddressBar")
         self.location = ""
+        self.nav = None         # NavPane whose root_map names the drives
+        self.pc_crumb = True    # "This PC" at the start of a drive's trail (not in dialogs)
         self.stack = QStackedWidget(self)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(2, 0, 0, 0)
@@ -112,9 +114,21 @@ class AddressBar(QFrame):
         self.crumb_lay.addStretch(1)
         self.stack.setCurrentIndex(0)
 
+    def _root_for(self, loc):
+        """(mount point, label, icon slot) of the drive loc is on, or None."""
+        best = None
+        for mp, (label, icon) in (getattr(self.nav, "root_map", None) or {}).items():
+            if loc == mp or loc.startswith(mp + "/"):
+                if best is None or len(mp) > len(best[0]):
+                    best = (mp, label, icon)
+        return best
+
     def _icon_for(self, loc):
         if loc in PSEUDO:
             return theme.get().icon(PSEUDO[loc][1])
+        root = self._root_for(loc)
+        if root:
+            return theme.get().icon(root[2])
         home = os.path.expanduser("~")
         if loc == home:
             return theme.get().icon("home")
@@ -133,24 +147,37 @@ class AddressBar(QFrame):
         if loc in PSEUDO:
             return [(location_label(loc), loc)]
         home = os.path.expanduser("~")
+        root = self._root_for(loc)
         if loc == home:
             return [(location_label(home), home)]
-        if loc.startswith(home + "/"):
+        if root:
+            # A drive: "This PC › Spazcat Drive › @Home", like Explorer's "Z:" drives
+            base = root[0]
+            segs = ([("This PC", "caracal:thispc")] if self.pc_crumb else []) + [(root[1], base)]
+            rel = loc[len(base):].strip("/")
+        elif loc.startswith(home + "/"):
             # Like Explorer: a folder in your home starts the trail ("Downloads › …").
             first = loc[len(home) + 1:].split("/", 1)[0]
             base = os.path.join(home, first)
             segs = [(first, base)]
             rel = loc[len(base):].strip("/")
         else:
-            segs = [("This PC", "caracal:thispc"), ("Local Disk (/)", "/")]
+            segs = ([("This PC", "caracal:thispc")] if self.pc_crumb else []) + \
+                [("Local Disk (/)", "/")]
             rel = loc.strip("/")
             base = ""
         for part in [p for p in rel.split("/") if p]:
             base = base + "/" + part
             segs.append((part, base))
-        if len(segs) > 7:   # keep it readable: collapse the middle
-            segs = segs[:1] + [("…", segs[-6][1])] + segs[-5:]
+        if len(segs) > 7:   # keep it readable: collapse the middle (keep the drive's name)
+            keep = 2 if root and self.pc_crumb else 1
+            segs = segs[:keep] + [("…", segs[-6][1])] + segs[-5:]
         return segs
+
+    def refresh_names(self):
+        """Re-draw the trail after the drives' names changed (not while typing)."""
+        if self.location and self.stack.currentIndex() == 0:
+            self.set_location(self.location)
 
     def _fill_children(self, menu, target):
         menu.clear()

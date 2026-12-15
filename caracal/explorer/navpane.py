@@ -126,6 +126,7 @@ class NavPane(QTreeView):
         self.style = "win10"
         self.labels = dict(LABEL_DEFAULTS)
         self.setItemDelegate(PinDelegate(self))
+        self.root_map = {}
 
     # -- building ----------------------------------------------------------------
 
@@ -137,6 +138,21 @@ class NavPane(QTreeView):
             it.setData(lazy, LAZY)
             it.appendRow(QStandardItem("…"))   # placeholder until expanded
         return it
+
+    def roots(self):
+        """{mount point: (label, icon slot)} for drives and locations, so the address bar can
+        say "This PC › Spazcat Drive › @Home" instead of the mount folder's name."""
+        out = {}
+        for v in places.mounted_volumes():
+            if v.path and v.path != "/":
+                out[v.path.rstrip("/")] = (v.label, "drive-removable" if v.removable else "drive")
+        for d in self.drives:
+            if d.mount_point:
+                out[d.mount_point.rstrip("/")] = (d.name, "drive-network")
+        for l_ in self.locations:
+            if l_.mount_point:
+                out[l_.mount_point.rstrip("/")] = (l_.name, "drive-network")
+        return out
 
     def label(self, key):
         return self.labels.get(key) or LABEL_DEFAULTS[key]
@@ -266,6 +282,7 @@ class NavPane(QTreeView):
         return False
 
     def rebuild(self):
+        self.root_map = self.roots()
         expanded = self._expanded_locations()
         self.model_.clear()
         root = self.model_.invisibleRootItem()
@@ -276,7 +293,7 @@ class NavPane(QTreeView):
         for path in self.pinned:
             if fsinfo.isdir_or_assume(path):
                 it = self._item(os.path.basename(path.rstrip("/")) or path, "folder", path,
-                                lazy=None, icon=self._pin_icon(path))
+                                lazy=path, icon=self._pin_icon(path))
                 it.setData(True, PINNED)
                 top.appendRow(it)
         if "caracal:home" not in self.hidden:
@@ -440,7 +457,10 @@ class NavPane(QTreeView):
                 idx = self.model_.index(r, 0, parent)
                 lazy = idx.data(LAZY) or (idx.data(LOC) if (idx.data(LOC) or "").startswith("/") else None)
                 if lazy and (loc == lazy or loc.startswith(lazy.rstrip("/") + "/")):
-                    rank = (len(lazy), bool(idx.data(LAZY)))   # prefer expandable entries
+                    # The pin itself when it's the open folder; otherwise the This PC tree
+                    # (deepest entry, expandable first), not a walk down inside a pin.
+                    pinned = bool(idx.data(PINNED))
+                    rank = (pinned and loc == lazy, not pinned, len(lazy), bool(idx.data(LAZY)))
                     if best is None or rank > best[2]:
                         best = (idx, lazy, rank)
                 if idx.data(LOC) in ("caracal:home", "caracal:thispc", "caracal:network"):
@@ -449,6 +469,8 @@ class NavPane(QTreeView):
         if best is None:
             return False
         idx, base, _rank = best
+        if self.collapse_others:
+            self._collapse_except(idx)
         rel = loc[len(base):].strip("/")
         self._pending_reveal = None
         for part in [p for p in rel.split("/") if p]:
@@ -467,8 +489,35 @@ class NavPane(QTreeView):
                 break
             idx = nxt
         self.setCurrentIndex(idx)
-        self.scrollTo(idx)
+        self.scrollTo(idx, QAbstractItemView.PositionAtCenter)
         return True
+
+    @property
+    def collapse_others(self):
+        """explorer/nav_collapse (on by default): fold branches you've left."""
+        from PySide6.QtCore import QSettings
+        v = QSettings("caracal", "caracal").value("explorer/nav_collapse", True)
+        return v if isinstance(v, bool) else str(v).lower() in ("true", "1")
+
+    def _collapse_except(self, keep):
+        """Fold every opened folder that isn't on the way to keep, so following you around a
+        big share doesn't leave a long trail of open branches. Sections stay open."""
+        chain = set()
+        i = keep
+        while i.isValid():
+            chain.add(QPersistentModelIndex(i))
+            i = i.parent()
+
+        def walk(parent):
+            for r in range(self.model_.rowCount(parent)):
+                idx = self.model_.index(r, 0, parent)
+                if not self.isExpanded(idx):
+                    continue
+                if idx.data(LAZY) and QPersistentModelIndex(idx) not in chain:
+                    self.collapse(idx)
+                else:
+                    walk(idx)
+        walk(self.model_.index(-1, -1))
 
     def select_location(self, loc):
         """Highlight the item for loc (best effort, top two levels)."""
