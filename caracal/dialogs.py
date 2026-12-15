@@ -623,6 +623,22 @@ class PreferencesDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
+    def _offline_root(self):
+        from caracal import offline
+        self.off_root = QLineEdit(str(self.settings.value("offline/root", "") or ""))
+        self.off_root.setPlaceholderText(offline.default_root())
+        return self.off_root
+
+    def _offline_interval(self):
+        self.off_every = QSpinBox()
+        self.off_every.setRange(1, 24 * 60)
+        self.off_every.setSuffix(" min")
+        try:
+            self.off_every.setValue(int(self.settings.value("offline/interval", 5)))
+        except (TypeError, ValueError):
+            self.off_every.setValue(5)
+        return self.off_every
+
     def _enable_indicator(self, btn, note):
         if deps.enable_appindicator():
             btn.setEnabled(False)
@@ -919,6 +935,9 @@ class PreferencesDialog(QDialog):
                              ("Put new SFTP/FTP/WebDAV/cloud drives in:", self.loc_root),
                              (None, self.automount), (None, self.start_at_boot),
                              ("Default idle disconnect:", self.idle)]),
+            g("Offline copies", [("Keep offline copies in:", self._offline_root()),
+                                 ("Sync them every:", self._offline_interval())],
+              "Right-click a folder on a network drive → Keep a copy on this computer."),
             g("When a drive fails", [("If a drive can't connect:", self.w_on_fail),
                                      ("Retry failed drives every:", self.w_retry),
                                      (None, self.w_dead), (None, self.w_sweep)]),
@@ -1077,6 +1096,8 @@ class PreferencesDialog(QDialog):
         s.setValue("explorer/resume_wait", self.x_resume_wait.value())
         s.setValue("locations/root", self.loc_root.currentData())
         s.setValue("explorer/speed_limit_mbs", self.x_speed.value())
+        s.setValue("offline/root", self.off_root.text().strip())
+        s.setValue("offline/interval", self.off_every.value())
         from caracal import prefs_ui
         prefs_ui.save_features(s, self.feature_boxes)
         self.backup.save()

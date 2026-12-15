@@ -2878,6 +2878,8 @@ class ExplorerWindow(QMainWindow):
             m.addAction(t.icon("copy"), "Copy to other side", lambda: self.to_other_side("copy"))
             m.addAction(t.icon("cut"), "Move to other side", lambda: self.to_other_side("move"))
         m.addAction("Copy as path", self.copy_path)
+        if one and fsinfo.isdir(one) and features.on("features/offline_copies"):
+            self._offline_menu(m, one)
         if one and fsinfo.isdir(one):
             if one in self.nav.pinned:
                 m.addAction(t.icon("pin"), "Unpin from Quick access", lambda: self.unpin(one))
@@ -2973,6 +2975,56 @@ class ExplorerWindow(QMainWindow):
         for w in (self, self.other_side()):
             if w is not None:
                 w.model.reload_tag_colors()
+
+    # -- offline copies ---------------------------------------------------------------------
+
+    def _offline_menu(self, m, folder):
+        from caracal import offline
+        pair = offline.find(self.settings, folder)
+        if pair is not None:
+            m.addAction(theme.get().icon("refresh"), "Sync offline copy now",
+                        lambda: self.ctl.sync_offline(only=pair["id"], force=True,
+                                                      done_cb=lambda *_a: self._offline_synced(pair)))
+            other = pair["local"] if folder.startswith(pair["remote"]) else pair["remote"]
+            m.addAction("Go to the %s" % ("offline copy" if other == pair["local"] else
+                                         "network folder"), lambda: self.go(other))
+            m.addAction("Stop keeping a copy on this computer…",
+                        lambda: self.stop_offline(pair))
+        elif fsinfo.is_remote(folder):
+            m.addAction(theme.get().icon("downloads") if not theme.get().icon("downloads").isNull()
+                        else theme.get().icon("folder"), "Keep a copy on this computer",
+                        lambda: self.keep_offline(folder))
+
+    def keep_offline(self, folder):
+        from caracal import offline
+        root = self.settings.value("offline/root", "") or offline.default_root()
+        pair = offline.add(self.settings, folder, root=root)
+        self.status.setText("Copying %s to %s…" % (os.path.basename(folder), pair["local"]))
+        if pair["local"] not in self.nav.pinned:
+            self.pin(pair["local"])
+        self.ctl.sync_offline(only=pair["id"], force=True,
+                              done_cb=lambda *_a: self._offline_synced(pair))
+
+    def _offline_synced(self, pair):
+        from caracal import offline
+        when = offline.last_synced(pair)
+        self.status.setText("Offline copy of %s %s" % (
+            os.path.basename(pair["remote"]),
+            ("synced at " + time.strftime("%H:%M", time.localtime(when))) if when else
+            "couldn't sync (is the drive connected?)"))
+        if self.current_location() in (pair["local"], pair["remote"]):
+            self.refresh()
+
+    def stop_offline(self, pair):
+        from caracal import offline
+        if QMessageBox.question(
+                self, "Offline copy", "Stop syncing %s?\n\nThe files already in %s stay there "
+                "(delete them yourself if you don't need them); nothing on the network drive "
+                "changes." % (pair["remote"], pair["local"])) != QMessageBox.Yes:
+            return
+        offline.remove(self.settings, pair["id"])
+        if pair["local"] in self.nav.pinned:
+            self.unpin(pair["local"])
 
     def _sevenzip_menu(self, m, paths):
         where = self.settings.value("explorer/sevenzip_menu", "submenu") or "submenu"

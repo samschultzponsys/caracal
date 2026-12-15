@@ -159,6 +159,11 @@ class MainWindow(QMainWindow):
         self._health_timer = QTimer(self)
         self._health_timer.timeout.connect(self._probe_health)
         self._health_timer.start(60000)
+        self._offline_running = False
+        self._offline_timer = QTimer(self)
+        self._offline_timer.timeout.connect(lambda: self.sync_offline())
+        self._offline_timer.start(60000)          # checks each pair's interval itself
+        self._offline_last = 0.0
 
         if start_in_tray or search is not None:
             self._wait_for_tray(tries=15 if search is None else 1)
@@ -505,6 +510,62 @@ class MainWindow(QMainWindow):
                     health.record_latency(did, t)
         if targets:
             run_async(self, work, lambda *_a: None, busy=False)
+
+    # -- offline copies ---------------------------------------------------------------------
+
+    def sync_offline(self, only=None, force=False, done_cb=None):
+        """Sync offline copies whose drive is reachable (every offline/interval minutes,
+        or now for `only` / force)."""
+        import time as _t
+        from caracal import features, fsinfo, offline
+        from caracal.explorer import fileops
+        if not features.on("features/offline_copies", self.settings) or self._offline_running:
+            return
+        try:
+            every = max(1, int(self.settings.value("offline/interval", 5))) * 60
+        except (TypeError, ValueError):
+            every = 300
+        if not force and only is None and _t.monotonic() - self._offline_last < every:
+            return
+        items = [d for d in offline.load(self.settings) if only is None or d["id"] == only]
+        if not items:
+            return
+        self._offline_running = True
+        self._offline_last = _t.monotonic()
+
+        def work():
+            out = []
+            for it in items:
+                if not fsinfo.call(os.path.isdir, it["remote"], default=False, timeout=3.0):
+                    out.append((it, None, "not reachable"))
+                    continue
+                try:
+                    out.append((it, offline.sync(it, trash=fileops.trash_item), None))
+                except offline.SyncError as exc:
+                    out.append((it, None, str(exc)))
+            return out
+
+        def done(results, err):
+            self._offline_running = False
+            msgs = []
+            for it, res, why in results or []:
+                name = os.path.basename(it["local"])
+                if why and why != "not reachable" or (why and only is not None):
+                    msgs.append("%s: %s" % (name, why))
+                elif res and (res["conflicts"] or res["errors"]):
+                    msgs.append("%s: %d conflict%s kept as copies%s" % (
+                        name, res["conflicts"], "" if res["conflicts"] == 1 else "s",
+                        ("; %d error(s)" % len(res["errors"])) if res["errors"] else ""))
+            if msgs:
+                self.notify("Offline copies — " + "; ".join(msgs), warning=True, timeout=10000)
+            touched = [it["local"] for it, res, _why in results or [] if res]
+            for w in list(self.explorers):
+                here = w.current_location()
+                if any(here == p or here.startswith(p + "/") for p in touched):
+                    w.refresh()
+            if done_cb:
+                done_cb(results, err)
+        run_async(self, work, done, busy=False)
 
     def show_health(self, drive, parent=None):
         from caracal.explorer.dialogs import HealthDialog
