@@ -1051,3 +1051,97 @@ class FolderChoiceDialog(QDialog):
             p = self.custom.text().strip()
             return ("/" + p.strip("/")) if p.startswith("/") else ""
         return b.property("path") if b is not None else ""
+
+
+class HealthDialog(QDialog):
+    """Drive health: drops and reconnects, response times, and a speed test."""
+
+    def __init__(self, drive, parent=None):
+        from caracal import health
+        super().__init__(parent)
+        _adopt(self, parent)
+        self.drive = drive
+        self.setWindowTitle("Drive health — %s" % drive.name)
+        self.setMinimumWidth(460)
+        lay = QVBoxLayout(self)
+        s = health.summary(drive.id)
+        form = QFormLayout()
+        state = {"connected": "Connected", "ready": "Connects when opened"}.get(
+            drive.state, drive.state.capitalize())
+        form.addRow("Now:", QLabel(state))
+        form.addRow("Drops in the last day:", QLabel(str(s["drops_24h"])))
+        form.addRow("Drops in the last week:", QLabel(str(s["drops_7d"])))
+        if s["avg_ms"] is not None:
+            form.addRow("Answers in:", QLabel("%.0f ms on average, %.0f ms at worst (last %d checks)"
+                                             % (s["avg_ms"], s["max_ms"], s["samples"])))
+        else:
+            form.addRow("Answers in:", QLabel("not measured yet (checked once a minute while "
+                                             "connected)"))
+        self.speed = QLabel(self._speed_text(s.get("speed")))
+        form.addRow("Speed:", self.speed)
+        lay.addLayout(form)
+        events = QListWidget()
+        for t, st in reversed(s["events"][-30:]):
+            events.addItem("%s   %s" % (time.strftime("%Y-%m-%d %H:%M", time.localtime(t)),
+                                        {"not responding": "Stopped answering"}.get(st, st.capitalize())))
+        if not s["events"]:
+            events.addItem("No drops recorded.")
+        events.setMaximumHeight(160)
+        lay.addWidget(QLabel("Recent changes:"))
+        lay.addWidget(events)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 100)
+        self.bar.hide()
+        lay.addWidget(self.bar)
+        buttons = QDialogButtonBox(QDialogButtonBox.Close)
+        self.test_btn = buttons.addButton("Test speed", QDialogButtonBox.ActionRole)
+        self.test_btn.setToolTip("Writes a 64 MB temporary file to the drive, reads it back and "
+                                 "deletes it.")
+        self.test_btn.setEnabled(drive.state == "connected" and bool(drive.mount_point))
+        self.test_btn.clicked.connect(self._test)
+        buttons.rejected.connect(self.reject)
+        lay.addWidget(buttons)
+        self._stop = False
+
+    @staticmethod
+    def _speed_text(sp):
+        if not sp:
+            return "not tested yet"
+        parts = []
+        if sp.get("write_mbs") is not None:
+            parts.append("write %.1f MB/s" % sp["write_mbs"])
+        if sp.get("read_mbs") is not None:
+            parts.append("read %.1f MB/s" % sp["read_mbs"])
+        when = time.strftime(" (%Y-%m-%d %H:%M)", time.localtime(sp["at"])) if sp.get("at") else ""
+        return ", ".join(parts) + when
+
+    def _test(self):
+        from caracal import health
+        from caracal.background import run_async as _run
+        self.test_btn.setEnabled(False)
+        self.bar.show()
+        self.bar.setValue(0)
+        self.speed.setText("Testing…")
+        prog = {"v": 0}
+
+        def progress(phase, frac):
+            prog["v"] = int(50 * frac) + (50 if phase == "read" else 0)
+
+        timer = QTimer(self)
+        timer.timeout.connect(lambda: self.bar.setValue(prog["v"]))
+        timer.start(200)
+
+        def done(res, err):
+            timer.stop()
+            self.bar.hide()
+            self.test_btn.setEnabled(True)
+            if err:
+                self.speed.setText("Test failed: %s" % err)
+            else:
+                self.speed.setText(self._speed_text(dict(res, at=time.time())))
+        _run(self, lambda: health.speed_test(self.drive.mount_point, should_stop=lambda: self._stop,
+                                             progress=progress, drive_id=self.drive.id), done)
+
+    def reject(self):
+        self._stop = True
+        super().reject()

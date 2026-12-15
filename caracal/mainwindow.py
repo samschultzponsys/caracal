@@ -155,6 +155,10 @@ class MainWindow(QMainWindow):
         run_async(self, _um.upgrade_units, lambda *_a: None, busy=False)
         QTimer.singleShot(20000, self._look_for_rclone_mounts)
         QTimer.singleShot(25000, self.check_duplicates)
+        self._health_last = {}
+        self._health_timer = QTimer(self)
+        self._health_timer.timeout.connect(self._probe_health)
+        self._health_timer.start(60000)
 
         if start_in_tray or search is not None:
             self._wait_for_tray(tries=15 if search is None else 1)
@@ -463,6 +467,48 @@ class MainWindow(QMainWindow):
     def _after_location_moved(self, old, new):
         for w in list(self.explorers):
             w.location_moved(old, new)
+
+    # -- drive health ---------------------------------------------------------------------
+
+    def _record_health(self):
+        """Note drops and reconnects for each drive (Drive health… shows them)."""
+        from caracal import features, fsinfo, health
+        if not features.on("features/drive_health", self.settings):
+            return
+        for d in list(self.drives) + list(self.locations):
+            st = d.state
+            if st in ("connected", "ready") and d.mount_point and \
+                    fsinfo.is_unresponsive(d.mount_point):
+                st = "not responding"
+            if st not in ("connected", "disconnected", "failed", "not responding"):
+                continue
+            if self._health_last.get(d.id) != st:
+                self._health_last[d.id] = st
+                try:
+                    health.record_state(d.id, st)
+                except OSError:
+                    pass
+
+    def _probe_health(self):
+        """Once a minute: how long each connected drive takes to answer."""
+        from caracal import features, fsinfo, health
+        if not features.on("features/drive_health", self.settings):
+            return
+        targets = [(d.id, d.mount_point) for d in list(self.drives) + list(self.locations)
+                   if d.state == "connected" and d.mount_point
+                   and not fsinfo.is_unresponsive(d.mount_point)]
+
+        def work():
+            for did, mp in targets:
+                t = health.probe(mp)
+                if t is not None:
+                    health.record_latency(did, t)
+        if targets:
+            run_async(self, work, lambda *_a: None, busy=False)
+
+    def show_health(self, drive, parent=None):
+        from caracal.explorer.dialogs import HealthDialog
+        HealthDialog(drive, parent or self).exec()
 
     def _look_for_rclone_mounts(self):
         """Mention (once per mount) rclone mounts set up outside Caracal that it can take over."""
@@ -855,6 +901,7 @@ class MainWindow(QMainWindow):
         drives, fstab, locations = state if isinstance(state, tuple) else self._gather_state()
         self.drives = drives
         self.locations = locations
+        self._record_health()
         self.index.update_drives(self.drives)
         err = bookmarks.sync(self.drives + locations, self.settings)
         if err:

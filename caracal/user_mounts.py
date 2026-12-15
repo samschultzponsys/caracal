@@ -437,6 +437,25 @@ def rc_call(loc_id, method, params=None, timeout=5):
     return reply
 
 
+def quota(loc):
+    """(total, free) bytes from the cloud service itself (rclone's operations/about, which
+    asks the server for its quota), or None when the service doesn't say. Used where the
+    mount only reports a placeholder disk size."""
+    remote = "loc:" if loc.kind != "rclone" else (loc.spec.get("remote_name", "loc") + ":")
+    for fs in (remote, "loc:"):
+        try:
+            r = rc_call(loc.id, "operations/about", {"fs": fs}, timeout=8)
+        except LocationError:
+            continue
+        total, free = r.get("total"), r.get("free")
+        if isinstance(free, (int, float)) and free >= 0:
+            if not isinstance(total, (int, float)) or total <= 0:
+                used = r.get("used")
+                total = (free + used) if isinstance(used, (int, float)) else 0
+            return int(total), int(free)
+    return None
+
+
 def cache_stats(loc_id):
     """{"used", "files", "uploading", "queued", "errored", "full"} for a running rclone
     location, or None if it isn't running."""

@@ -98,6 +98,8 @@ FEATURES = (
     # network drives
     Feature("features/nfs_tip", "Network drives", "Tip when a faster NFS connection is available"),
     Feature("features/mount_warnings", "Network drives", "Warn me when a network mount gets stuck"),
+    Feature("features/drive_health", "Network drives", "Keep a health history for each drive",
+            "Drops, reconnects and how fast each drive answers (right-click → Drive health…)."),
     Feature("features/duplicate_check", "Network drives", "Tell me when a drive is mounted twice",
             "E.g. an old rclone service and Caracal both mounting the same cloud drive."),
 )

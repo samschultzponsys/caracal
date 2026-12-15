@@ -1743,6 +1743,8 @@ class ExplorerWindow(QMainWindow):
                             "Faster connection available: switch to NFS (%s)…" % fast,
                             lambda: self.ctl.switch_to_faster(d, fast))
             m.addSeparator()
+            if features.on("features/drive_health"):
+                m.addAction("Drive health…", lambda: self.ctl.show_health(d, self))
             m.addAction(theme.get().icon("properties"), "Edit…", lambda: self.ctl.edit_drive_obj(d))
             m.addAction(theme.get().icon("delete"), "Remove…", lambda: self.ctl.remove_drive_obj(d))
         else:
@@ -1773,6 +1775,8 @@ class ExplorerWindow(QMainWindow):
                 m.addAction("Mounted twice: keep just one…",
                             lambda: self.ctl.merge_duplicate(dup, self))
             m.addAction("Move to another folder…", lambda: self.ctl.move_location(l_, self))
+            if features.on("features/drive_health"):
+                m.addAction("Drive health…", lambda: self.ctl.show_health(l_, self))
             m.addAction(theme.get().icon("properties"), "Edit…", lambda: self.add_network_location(edit=l_))
             m.addAction(theme.get().icon("delete"), "Remove…", lambda: self._remove_user(l_))
 
@@ -2204,12 +2208,40 @@ class ExplorerWindow(QMainWindow):
             def got(st, _err, loc=loc):
                 from caracal.model import space
                 sp = space(st)
+                if sp is None and st is not None:
+                    self._cloud_free(loc)      # placeholder numbers: ask the service instead
                 text = ("%s free" % format_size(sp[1])) if sp else ""
                 self._free[loc] = (time.monotonic(), text)
                 if text and self.current_location() == loc:
                     self._update_status()
             run_async(self, lambda: fsinfo.statvfs(loc, timeout=5), got, busy=False)
         return cached[1] if cached else ""
+
+    def _cloud_free(self, loc):
+        """rclone-backed locations report a fake 1 PiB disk when the service has no quota
+        through the mount; ask rclone for the service's own numbers (cached 5 min)."""
+        l_ = next((l for l in getattr(self.nav, "locations", [])
+                   if l.mount_point and (loc == l.mount_point or loc.startswith(l.mount_point + "/"))
+                   and l.kind in user_mounts.RCLONE_KINDS), None)
+        if l_ is None:
+            return
+        cache = self.__dict__.setdefault("_quota", {})
+        hit = cache.get(l_.id)
+        if hit and time.monotonic() - hit[0] < 300:
+            if hit[1]:
+                self._free[loc] = (time.monotonic(), hit[1])
+            return
+        cache[l_.id] = (time.monotonic(), "")
+
+        def got(q, _err):
+            text = ("%s free of %s" % (format_size(q[1]), format_size(q[0])) if q and q[0]
+                    else "%s free" % format_size(q[1]) if q else "")
+            cache[l_.id] = (time.monotonic(), text)
+            if text:
+                self._free[loc] = (time.monotonic(), text)
+                if self.current_location() == loc:
+                    self._update_status()
+        run_async(self, lambda: user_mounts.quota(l_), got, busy=False)
 
     def _type_ahead(self, view, buf):
         model = self.model
