@@ -11,3 +11,10 @@ tar --exclude=./.git --exclude=./dist --exclude=./.cache \
 rpmbuild -bb packaging/caracal.spec
 cp ~/rpmbuild/RPMS/noarch/$N-$V-*.noarch.rpm dist/
 chmod -R a+rX /var/cache/dnf || true
+# Smoke test: install the package we just built (pulls in PySide6 etc.) and start the app
+# offscreen with fake drives. A version that can't start never gets published.
+if [ "${SKIP_SMOKE:-}" != "1" ]; then
+    dnf -y -q install ./dist/$N-$V-*.noarch.rpm
+    chmod -R a+rX /var/cache/dnf || true
+    QT_QPA_PLATFORM=offscreen timeout 300 python3 -W ignore packaging/smoke-test.py --installed
+fi
