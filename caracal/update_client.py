@@ -167,5 +167,19 @@ class UpdateClient(QObject):
             os.unlink(path)
             return self._fail("The download's checksum doesn't match SHA256SUMS, so it was "
                               "deleted. Try again later.")
-        self._downloading = False
-        self.downloaded.emit(True, path, actual)
+        self._keep_current(path, actual)
+
+    def _keep_current(self, path, sha):
+        """Before installing, keep this version's package so Caracal can go back to it
+        (Help → Go back to…, or offered after a new version fails to start twice)."""
+        from caracal import __version__, features, rollback
+
+        def finish(*_a):
+            self._downloading = False
+            self.downloaded.emit(True, path, sha)
+        k = rollback.kept()
+        if not features.on("features/rollback") or (k and k["version"] == __version__):
+            return finish()
+        self._fetcher = rollback.Fetcher(self)
+        self._fetcher.done.connect(finish)      # a failure here never blocks the update
+        self._fetcher.fetch(__version__, self.kind)

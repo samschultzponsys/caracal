@@ -346,6 +346,23 @@ class InstallUpdateTests(unittest.TestCase):
             helper.cmd_install_update({"path": path, "sha256": sha})
         self.assertFalse(any(c[0] == "dnf" for c in self.calls))
 
+    def test_downgrade(self):
+        path, sha = self.make("caracal-3.9-1.noarch.rpm")
+        self.pkg_info, self.installed = "caracal 3.9", "4.0"
+        with self.assertRaises(helper.HelperError):       # an older version needs downgrade
+            helper.cmd_install_update({"path": path, "sha256": sha})
+        self.assertEqual(helper.cmd_install_update({"path": path, "sha256": sha,
+                                                    "downgrade": True}), {"version": "3.9"})
+        dnf = [c for c in self.calls if c[0] == "dnf"]
+        self.assertEqual(dnf[-1][1], "downgrade")
+        self.installed = "3.9"                            # not older: refused
+        with self.assertRaises(helper.HelperError):
+            helper.cmd_install_update({"path": path, "sha256": sha, "downgrade": True})
+        old, sha2 = self.make("caracal-3.8-1.noarch.rpm")
+        self.pkg_info, self.installed = "caracal 3.8", "4.0"
+        with self.assertRaises(helper.HelperError):       # too old to go back to
+            helper.cmd_install_update({"path": old, "sha256": sha2, "downgrade": True})
+
 
 if __name__ == "__main__":
     unittest.main()

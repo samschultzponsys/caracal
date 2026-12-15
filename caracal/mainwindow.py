@@ -828,6 +828,10 @@ class MainWindow(QMainWindow):
         m = mb.addMenu("&Help")
         m.addAction(self.act_changelog)
         m.addAction(self.act_check_updates)
+        self.act_go_back = m.addAction("Go back to the previous version…", self.go_back)
+        self.act_restart_normal = m.addAction("Restart normally (leave safe mode)", self.restart)
+        self.act_restart_normal.setVisible(False)
+        m.aboutToShow.connect(self._help_menu_shown)
         m.addSeparator()
         m.addAction(self.act_about)
 
@@ -1696,6 +1700,37 @@ class MainWindow(QMainWindow):
     def _update_installed(self, version):
         for w in list(self.explorers):
             w.status.setText("Caracal %s is installed. Restarting…" % version)
+        self.restart()
+
+    def enter_safe_mode(self):
+        """Started with --safe-mode: every optional feature is off for this run."""
+        self.setWindowTitle("%s — safe mode" % self.windowTitle())
+        self.act_restart_normal.setVisible(True)
+        self.notify("Caracal started in safe mode: optional features are off for this run. "
+                    "Help → Restart normally turns them back on.", warning=True, timeout=12000)
+
+    def _help_menu_shown(self):
+        from caracal import features, rollback
+        k = rollback.kept()
+        self.act_go_back.setVisible(features.on("features/rollback"))
+        self.act_go_back.setEnabled(bool(k) and k.get("version") != __version__)
+        self.act_go_back.setText("Go back to Caracal %s…" % k["version"] if k
+                                 else "Go back to the previous version…")
+
+    def go_back(self):
+        from caracal import crash_ui, rollback
+        k = rollback.kept()
+        if not k:
+            return
+        if QMessageBox.question(self.dialog_parent(), APP_NAME,
+                                "Go back to Caracal %s? Caracal restarts afterwards; your "
+                                "drives and settings stay as they are." % k["version"]) \
+                != QMessageBox.Yes:
+            return
+        ok, msg = crash_ui.run_rollback(self, k["version"])
+        if not ok:
+            QMessageBox.warning(self.dialog_parent(), APP_NAME, msg)
+            return
         self.restart()
 
     def busy_with_files(self):

@@ -19,7 +19,7 @@ class Feature:
 
 SECTIONS = ("Navigation pane", "Address bar and search", "Files and folders", "Views and previews",
             "Copying and moving", "Tools", "Split view", "Tags", "Windows and sessions", "Mouse and keyboard",
-            "Open/Save dialog", "Network drives")
+            "Open/Save dialog", "Network drives", "Safety and updates")
 
 FEATURES = (
     # navigation pane
@@ -130,6 +130,15 @@ FEATURES = (
             "Drops, reconnects and how fast each drive answers (right-click → Drive health…)."),
     Feature("features/duplicate_check", "Network drives", "Tell me when a drive is mounted twice",
             "E.g. an old rclone service and Caracal both mounting the same cloud drive."),
+    # safety and updates (stay on in safe mode)
+    Feature("features/crash_reports", "Safety and updates", "Show a report window when something goes wrong",
+            "Errors are always saved to ~/.local/state/caracal/crashes; this also shows them, at most "
+            "once per run, with Copy and Report buttons."),
+    Feature("features/safe_start", "Safety and updates", "Offer safe mode after a start that failed",
+            "Safe mode starts Caracal with every optional feature off for that run (nothing is saved)."),
+    Feature("features/rollback", "Safety and updates", "Keep the previous version to go back to",
+            "Updating keeps the version you had; if a new version fails to start twice Caracal offers "
+            "to go back. Also in Help → Go back to the previous version."),
 )
 
 BY_KEY = {f.key: f for f in FEATURES}
@@ -144,8 +153,14 @@ def _store():
     return _settings
 
 
+SAFETY = ("features/crash_reports", "features/safe_start", "features/rollback")
+
+
 def on(key, settings=None):
-    """Is the feature on? Unknown keys count as on."""
+    """Is the feature on? Unknown keys count as on. In safe mode every feature is off."""
+    from caracal import crashlog
+    if crashlog.SAFE and key in BY_KEY and not key.startswith(SAFETY):
+        return False
     f = BY_KEY.get(key)
     default = f.default if f else True
     v = (settings or _store()).value(key, default)

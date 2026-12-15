@@ -133,6 +133,20 @@ def main(argv=None):
     server.setSocketOptions(QLocalServer.UserAccessOption)
     server.listen(_server_name())
 
+    from caracal import crash_ui, crashlog, features
+    crashlog.enable_faulthandler()
+    safe = crashlog.wants_safe(argv)
+    starts = crashlog.begin_start()
+    if not safe and restore is None and int(starts.get("failed") or 0) >= 1 and \
+            features.on("features/safe_start"):
+        choice = crash_ui.offer_after_failed_start(starts)
+        if choice not in ("normal", "safe"):
+            crashlog.clear_pending()
+            return 0
+        safe = choice == "safe"
+    crashlog.set_safe(safe)
+    crash_ui.install_excepthook()
+
     from caracal.icons import app_icon
     from caracal.mainwindow import MainWindow
     app.setWindowIcon(app_icon())
@@ -148,8 +162,24 @@ def main(argv=None):
     explorer_start = restore is None and (explore is not None or (
         not start_in_tray and search is None and
         setting(QSettings("caracal", "caracal"), "explorer_mode")))
-    win = MainWindow(start_in_tray=start_in_tray or explorer_start or restore is not None,
-                     search=search)
+    try:
+        win = MainWindow(start_in_tray=start_in_tray or explorer_start or restore is not None,
+                         search=search)
+    except Exception:
+        text = crashlog.format_exc(*sys.exc_info())
+        sys.stderr.write(text)
+        crashlog.write(text, "start")
+        starts = crashlog.start_failed()
+        choice = crash_ui.offer_after_failed_start(starts, text) if not safe else \
+            _safe_mode_failed(crash_ui, starts, text)
+        if choice == "safe":
+            release_instance_lock()
+            crash_ui.relaunch("--safe-mode")
+        return 1
+    if safe:
+        win.enter_safe_mode()
+    QTimer.singleShot(20000, lambda: crashlog.clear_pending() if safe else crashlog.start_ok())
+    app.aboutToQuit.connect(crashlog.clear_pending)
     if explorer_start:
         QTimer.singleShot(0, lambda: win.open_explorer(explore) if explore
                           else win.open_explorer_or_restore())
@@ -202,6 +232,23 @@ def main(argv=None):
     tick.timeout.connect(lambda: upgraded and (upgraded.clear(), win.restart_for_update()))
     tick.start(1000)
     return app.exec()
+
+
+def _safe_mode_failed(crash_ui, starts, text):
+    """Even safe mode couldn't start: offer going back a version, else just the report."""
+    from caracal import crashlog, rollback
+    target = crashlog.rollback_target(dict(starts, failed=max(2, starts.get("failed") or 0)))
+    target = rollback.available(target) if target else (rollback.kept() or {}).get("version", "")
+    dlg = crash_ui.CrashDialog(text, "Start problem", "Caracal couldn't start, even in safe mode."
+                               + (" You can go back to %s." % target if target else ""),
+                               rollback=target)
+    dlg.exec()
+    if dlg.choice == "rollback":
+        ok, msg = crash_ui.run_rollback(None, target)
+        if ok:
+            release_instance_lock()
+            crash_ui.relaunch()
+    return ""
 
 
 def _apply_defaults(win):

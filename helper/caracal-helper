@@ -1177,6 +1177,9 @@ def cmd_install_update(req):
         raise HelperError("That file is not a Caracal package.")
     version = m.group(1) or m.group(2)
     kind = "rpm" if name.endswith(".rpm") else "deb"
+    downgrade = req.get("downgrade") is True
+    if downgrade and _version_tuple(version) < (3, 9):
+        raise HelperError("Caracal can only go back as far as version 3.9.")
 
     # Read the user's file once, check it, then work only on our own root-owned copy.
     try:
@@ -1206,19 +1209,24 @@ def cmd_install_update(req):
         if len(pkg) != 2 or pkg[0] not in PACKAGE_NAMES or pkg[1] != version:
             raise HelperError("The update file is not a valid Caracal %s package." % version)
         current = _version_tuple(installed_version(kind))
-        if current and _version_tuple(version) <= current:
+        if downgrade:
+            if current and _version_tuple(version) >= current:
+                raise HelperError("Caracal %s is not older than the installed version." % version)
+        elif current and _version_tuple(version) <= current:
             raise HelperError("Caracal %s is not newer than the installed version." % version)
 
         if kind == "rpm":
-            proc = run("dnf", "install", "-y", copy, check=False)
+            verb = "downgrade" if downgrade else "install"
+            proc = run("dnf", verb, "-y", copy, check=False)
             out = proc.stdout + proc.stderr
             if proc.returncode != 0 and ("gpg" in out.lower() or "signature" in out.lower()
                                          or "openpgp" in out.lower()):
                 # Release packages are unsigned; the SHA256SUMS match above vouches for them.
-                proc = run("dnf", "install", "-y", "--nogpgcheck", copy, check=False)
+                proc = run("dnf", verb, "-y", "--nogpgcheck", copy, check=False)
         else:
+            extra = ["--allow-downgrades"] if downgrade else []
             proc = run("env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y",
-                       "-o", "Dpkg::Options::=--force-confold", copy, check=False)
+                       "-o", "Dpkg::Options::=--force-confold", *extra, copy, check=False)
         if proc.returncode != 0:
             tail = "\n".join((proc.stdout + proc.stderr).strip().splitlines()[-15:])
             raise HelperError("The package manager could not install the update.\n\n" + tail)
