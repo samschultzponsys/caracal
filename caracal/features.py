@@ -19,7 +19,7 @@ class Feature:
 
 SECTIONS = ("Navigation pane", "Address bar and search", "Files and folders", "Views and previews",
             "Copying and moving", "Tools", "Split view", "Tags", "Windows and sessions", "Mouse and keyboard",
-            "Open/Save dialog", "Network drives", "Safety and updates")
+            "Open/Save dialog", "Network drives", "Cloud drives", "Safety and updates")
 
 FEATURES = (
     # navigation pane
@@ -130,6 +130,21 @@ FEATURES = (
             "Drops, reconnects and how fast each drive answers (right-click → Drive health…)."),
     Feature("features/duplicate_check", "Network drives", "Tell me when a drive is mounted twice",
             "E.g. an old rclone service and Caracal both mounting the same cloud drive."),
+    # cloud drives (rclone files-on-demand locations; server features need Nextcloud/FileRun)
+    Feature("features/sync_status", "Cloud drives", "Sync status on files",
+            "A small mark on each file: on the server only, on this device, or waiting to upload."),
+    Feature("features/uploads_list", "Cloud drives", "Uploads list (right-click a cloud drive → Uploads…)"),
+    Feature("features/free_up_folder", "Cloud drives", "Free up space on one folder or file",
+            "Right-click → Free up space removes this device's copy; it stays on the server."),
+    Feature("features/share_links", "Cloud drives", "Share links (right-click → Share link…)",
+            "Nextcloud and FileRun: makes a public link and copies it."),
+    Feature("features/server_versions", "Cloud drives", "Previous versions and the server's recycle bin",
+            "Nextcloud and FileRun: restore an earlier version of a file or something deleted on "
+            "another device."),
+    Feature("features/offline_size_check", "Cloud drives", "Check there's room before keeping a folder offline"),
+    Feature("features/metered_pause", "Cloud drives", "Pause uploads on metered connections",
+            "On a phone hotspot or mobile data, cloud drives hold back uploads (downloads keep "
+            "working). A notice offers Resume anyway."),
     # safety and updates (stay on in safe mode)
     Feature("features/crash_reports", "Safety and updates", "Show a report window when something goes wrong",
             "Errors are always saved to ~/.local/state/caracal/crashes; this also shows them, at most "

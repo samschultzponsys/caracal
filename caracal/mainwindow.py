@@ -160,6 +160,12 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(20000, self._look_for_rclone_mounts)
         QTimer.singleShot(25000, self.check_duplicates)
         QTimer.singleShot(40000, self._cleanup_archive_views)
+        self.uploads_paused = False
+        self._metered_ok = False         # the user chose "Resume anyway" on this connection
+        self._metered_timer = QTimer(self)
+        self._metered_timer.timeout.connect(self._check_metered)
+        self._metered_timer.start(60000)
+        QTimer.singleShot(8000, self, self._check_metered)
         self._health_timer = QTimer(self)
         self._health_timer.timeout.connect(self._probe_health)
         self._health_timer.start(60000)
@@ -318,6 +324,48 @@ class MainWindow(QMainWindow):
         self.quit()
 
     # -- the same drive mounted twice --------------------------------------------------------
+
+    # -- metered connections: hold back cloud uploads ------------------------------------
+
+    def _rclone_locations(self):
+        from caracal import user_mounts
+        return [l for l in self.locations if l.kind in user_mounts.RCLONE_KINDS
+                and l.state == "connected"]
+
+    def _check_metered(self):
+        from caracal import cloudfiles, features
+        if not features.on("features/metered_pause"):
+            if self.uploads_paused:
+                self._set_uploads_paused(False)
+            return
+        if not self._rclone_locations() and not self.uploads_paused:
+            return
+
+        def done(metered, _err):
+            if not metered:
+                self._metered_ok = False
+                if self.uploads_paused:
+                    self._set_uploads_paused(False)
+                    self.notify("Cloud uploads resumed: this connection isn't metered.")
+            elif not self._metered_ok:
+                first = not self.uploads_paused
+                self._set_uploads_paused(True)       # again each minute: reconnects reset it
+                if first:
+                    self.notify("This connection is metered, so cloud uploads are paused. "
+                                "To send them anyway: Explorer → right-click a cloud drive → "
+                                "Uploads… → Resume uploads now.", timeout=12000)
+        run_async(self, cloudfiles.metered, done, busy=False)
+
+    def _set_uploads_paused(self, paused):
+        from caracal import cloudfiles
+        self.uploads_paused = paused
+        ids = [l.id for l in self._rclone_locations()]
+        run_async(self, lambda: [cloudfiles.set_uploads_paused(i, paused) for i in ids],
+                  lambda *_a: None, busy=False)
+
+    def resume_uploads(self):
+        self._metered_ok = True
+        self._set_uploads_paused(False)
 
     def _cleanup_archive_views(self):
         """Remove read-only archive views (Open as folder) nobody has opened for a week."""

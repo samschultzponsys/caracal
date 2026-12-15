@@ -97,6 +97,66 @@ class _Relay(QObject):
             getattr(owner, name)(*args)
 
 
+BADGE_COLORS = {"online": "#3b82f6", "local": "#16a34a", "partial": "#16a34a",
+                "uploading": "#f59e0b"}
+
+
+def sync_badge(icon, status, edge=64):
+    """icon with a small status dot in the bottom-left corner: blue cloud (server only),
+    green check (on this device), green half (partly), amber arrow (waiting to upload)."""
+    from PySide6.QtCore import QPointF, QRectF
+    from PySide6.QtGui import QIcon, QPainter, QPainterPath, QPen, QPixmap
+    out = QIcon()
+    for size in (16, 24, 32, 48, edge, 128, 256):
+        base = icon.pixmap(size, size)
+        if base.isNull():
+            continue
+        pm = QPixmap(base.size())
+        pm.setDevicePixelRatio(base.devicePixelRatio())
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.drawPixmap(0, 0, base)
+        w = base.width() / base.devicePixelRatio()
+        d = max(7.0, w * 0.38)
+        r = QRectF(0.5, w - d - 0.5, d, d)
+        p.setPen(QPen(QColor("white"), max(1.0, d / 9)))
+        color = QColor(BADGE_COLORS[status])
+        p.setBrush(color if status != "online" else QColor("white"))
+        if status == "online":
+            p.setPen(QPen(color, max(1.0, d / 8)))
+        p.drawEllipse(r)
+        pen = QPen(QColor("white") if status != "online" else color, max(1.0, d / 8))
+        pen.setCapStyle(Qt.RoundCap)
+        p.setPen(pen)
+        p.setBrush(Qt.NoBrush)
+        c = r.center()
+        k = d / 2
+        if status == "local":
+            path = QPainterPath(QPointF(c.x() - k * .45, c.y()))
+            path.lineTo(c.x() - k * .1, c.y() + k * .35)
+            path.lineTo(c.x() + k * .5, c.y() - k * .35)
+            p.drawPath(path)
+        elif status == "partial":
+            p.setBrush(QColor("white"))
+            p.drawPie(r.adjusted(d * .22, d * .22, -d * .22, -d * .22), 90 * 16, 180 * 16)
+        elif status == "uploading":
+            p.drawLine(QPointF(c.x(), c.y() + k * .5), QPointF(c.x(), c.y() - k * .45))
+            p.drawLine(QPointF(c.x() - k * .38, c.y() - k * .08), QPointF(c.x(), c.y() - k * .45))
+            p.drawLine(QPointF(c.x() + k * .38, c.y() - k * .08), QPointF(c.x(), c.y() - k * .45))
+        else:
+            cloud = QPainterPath()
+            cloud.addEllipse(QRectF(c.x() - k * .55, c.y() - k * .05, k * .6, k * .45))
+            cloud.addEllipse(QRectF(c.x() - k * .25, c.y() - k * .35, k * .6, k * .6))
+            cloud.addEllipse(QRectF(c.x() + k * .05, c.y() - k * .05, k * .55, k * .45))
+            p.setBrush(color)
+            p.setPen(Qt.NoPen)
+            p.drawPath(cloud.simplified())
+        p.end()
+        out.addPixmap(pm)
+    return out
+
+
 class DirModel(QAbstractItemModel):
     directoryLoaded = Signal(str)
     progress = Signal()          # loading count / details progress changed (status bar)
@@ -153,6 +213,32 @@ class DirModel(QAbstractItemModel):
         self._reload_timer.setSingleShot(True)
         self._reload_timer.timeout.connect(self.reload)
 
+    # -- cloud sync status ------------------------------------------------------------
+
+    SYNC_TIPS = {"online": "On the server only (downloads when opened)",
+                 "local": "On this device", "partial": "Partly on this device",
+                 "uploading": "Waiting to upload"}
+
+    def set_sync(self, statuses):
+        if statuses == getattr(self, "sync", {}):
+            return
+        self.sync = dict(statuses)
+        if self.entries:
+            self.dataChanged.emit(self.index(0, NAME), self.index(self.rowCount() - 1, NAME),
+                                  [Qt.DecorationRole])
+
+    def _badged(self, icon, e):
+        st = getattr(self, "sync", {}).get(e.name) if not e.is_dir else None
+        if not st:
+            return icon
+        cache = self.__dict__.setdefault("_badge_cache", {})
+        key = (icon.cacheKey(), st)
+        if key not in cache:
+            if len(cache) > 2000:
+                cache.clear()
+            cache[key] = sync_badge(icon, st)
+        return cache[key]
+
     # -- loading -------------------------------------------------------------------
 
     def setRootPath(self, path):
@@ -163,6 +249,7 @@ class DirModel(QAbstractItemModel):
         self.stale_error = ""
         self.filters = {}
         self.marks = {}             # name -> compare mark ("only"/"newer"/"older"/"differ")
+        self.sync = {}              # name -> cloud status (cloudfiles.ONLINE/LOCAL/…)
         self.beginResetModel()
         self.entries, self.groups, self.all_entries = [], [], []
         self._by_path = {}
@@ -755,9 +842,9 @@ class DirModel(QAbstractItemModel):
                 if pics or ext in thumbs.VIDEO_EXTS or pdf or other:
                     icon = self._thumbs.get(e.path)
                     if icon is not None:
-                        return icon
+                        return self._badged(icon, e)
                     self._request_thumb(e, ext in thumbs.VIDEO_EXTS, pdf=pdf, other=other)
-            return theme.get().name_icon(e.name, e.is_dir)
+            return self._badged(theme.get().name_icon(e.name, e.is_dir), e)
         if role == Qt.BackgroundRole and getattr(self, "marks", None) and e.name in self.marks:
             c = QColor(MARK_COLORS[self.marks[e.name]])
             c.setAlpha(60)
@@ -783,10 +870,12 @@ class DirModel(QAbstractItemModel):
             if orig:
                 return "%s\nOriginal location: %s\nDate deleted: %s" % (e.name, os.path.dirname(orig), when)
         if role == Qt.ToolTipRole and col == NAME:
-            return "%s\nType: %s\nDate modified: %s%s%s" % (
+            st = getattr(self, "sync", {}).get(e.name) if not e.is_dir else None
+            return "%s\nType: %s\nDate modified: %s%s%s%s" % (
                 e.name, e.type_name, self.format_date(e.mtime),
                 "" if e.is_dir else "\nSize: " + self.format_size(e.size),
-                ("\nTags: " + ", ".join(e.tags)) if e.tags else "")
+                ("\nTags: " + ", ".join(e.tags)) if e.tags else "",
+                ("\nStatus: " + self.SYNC_TIPS[st]) if st else "")
         return None
 
     def settings_bool(self, key, default=False):

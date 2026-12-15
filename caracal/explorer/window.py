@@ -712,6 +712,7 @@ class ExplorerWindow(QMainWindow):
             lab.setGeometry(lab.parentWidget().rect().adjusted(0, 30, 0, 0))
 
     def _dir_loaded(self, _path):
+        self._update_sync()
         self._record_timing()
         self._update_empty_message()
         pending = getattr(self, "_pending_select", None)
@@ -1831,6 +1832,12 @@ class ExplorerWindow(QMainWindow):
                 if l_.state == "connected":
                     m.addAction("Always keep on this device",
                                 lambda: self.keep_on_device(l_.mount_point))
+                if features.on("features/uploads_list"):
+                    m.addAction("Uploads…", lambda: self.show_uploads([l_]))
+            from caracal import cloudapi
+            if cloudapi.supported(l_) and l_.state == "connected" and \
+                    features.on("features/server_versions"):
+                m.addAction("Recycle bin on the server…", lambda: self.server_trash(l_))
             if l_.spec.get("imported_from"):
                 m.addAction("Hand back to the original rclone setup…", lambda: self._hand_back(l_))
             m.addSeparator()
@@ -1921,6 +1928,7 @@ class ExplorerWindow(QMainWindow):
             if not shiboken6.isValid(self):
                 return
             self._vfs_stats = res or {}
+            self._update_sync()
             self.nav.vfs_text = {i: self._vfs_text(next(l for l in locs if l.id == i), st)
                                  for i, st in self._vfs_stats.items()}
             self.nav.refresh_tooltips()
@@ -1952,6 +1960,76 @@ class ExplorerWindow(QMainWindow):
             self._drives_changed()
         self.status.setText("Freeing up space on %s…" % l_.name)
         run_async(self, lambda: user_mounts.free_up_space(l_), done)
+
+    def _update_sync(self):
+        """Sync status marks for the files of a files-on-demand folder."""
+        root = self.model.root
+        l_ = self._on_demand_location(root) if root else None
+        if l_ is None or not features.on("features/sync_status") or l_.state != "connected":
+            if getattr(self.model, "sync", None):
+                self.model.set_sync({})
+            return
+        if getattr(self, "_sync_busy", False):
+            return
+        self._sync_busy = True
+        names = [e.name for e in self.model.all_entries if not e.is_dir]
+        from caracal import cloudfiles
+
+        def done(res, _err):
+            self._sync_busy = False
+            if shiboken6.isValid(self) and self.model.root == root:
+                self.model.set_sync(res or {})
+        run_async(self, lambda: cloudfiles.statuses(l_, root, names), done, busy=False)
+
+    def _cloud_menu(self, m, l_, one):
+        from caracal import cloudapi
+        if not cloudapi.supported(l_):
+            return
+        if features.on("features/share_links"):
+            m.addAction("Share link…", lambda: self.share_link(l_, one))
+        if features.on("features/server_versions") and not fsinfo.isdir(one):
+            m.addAction("Previous versions…", lambda: self.previous_versions(l_, one))
+
+    def share_link(self, l_, path):
+        from caracal.explorer.cloudui import ShareLinkDialog
+        ShareLinkDialog(self, l_, path).exec()
+
+    def previous_versions(self, l_, path):
+        from caracal.explorer.cloudui import VersionsDialog
+        VersionsDialog(self, l_, path).exec()
+
+    def server_trash(self, l_):
+        from caracal.explorer.cloudui import TrashDialog
+        TrashDialog(self, l_).exec()
+        self.refresh()
+
+    def show_uploads(self, locs=None):
+        from caracal.explorer.cloudui import UploadsDialog
+        locs = locs or [l for l in self.nav.locations if l.kind in user_mounts.RCLONE_KINDS]
+        ctl = self.ctl
+        UploadsDialog(self, locs, paused_fn=lambda: getattr(ctl, "uploads_paused", False),
+                      resume_fn=getattr(ctl, "resume_uploads", None)).exec()
+
+    def free_up(self, l_, path):
+        """Remove this device's copy of one file or folder (it stays on the server)."""
+        from caracal import cloudfiles
+        name = os.path.basename(path.rstrip("/")) or l_.name
+        if QMessageBox.question(
+                self, "Explorer", "Remove this device's copy of “%s”?\n\nIt stays on %s and "
+                "downloads again when you open it. %s briefly reconnects to do this."
+                % (name, l_.name, l_.name)) != QMessageBox.Yes:
+            return
+
+        def done(freed, err):
+            if not shiboken6.isValid(self):
+                return
+            if err:
+                QMessageBox.warning(self, "Explorer", str(err))
+            else:
+                self.status.setText("Freed up %s from %s." % (format_size(freed or 0), name))
+            self._update_sync()
+        self.status.setText("Freeing up space…")
+        run_async(self, lambda: cloudfiles.free_up_folder(l_, path), done)
 
     def _on_demand_location(self, path):
         """The files-on-demand location a path is inside, if any."""
@@ -3009,6 +3087,9 @@ class ExplorerWindow(QMainWindow):
             m.addAction(t.icon("downloads") if not t.icon("downloads").isNull() else t.icon("open"),
                         "Always keep on this device", lambda: self.keep_on_device(one)
                         if fsinfo.isdir(one) else self.keep_on_device(os.path.dirname(one)))
+            if features.on("features/free_up_folder"):
+                m.addAction("Free up space", lambda: self.free_up(od, one))
+            self._cloud_menu(m, od, one)
         m.addSeparator()
         if self.other_side() is not None:
             m.addAction(t.icon("copy"), "Copy to other side", lambda: self.to_other_side("copy"))
@@ -3137,9 +3218,37 @@ class ExplorerWindow(QMainWindow):
                         else theme.get().icon("folder"), "Keep a copy on this computer",
                         lambda: self.keep_offline(folder))
 
-    def keep_offline(self, folder):
+    def keep_offline(self, folder, checked=False):
         from caracal import offline
         root = self.settings.value("offline/root", "") or offline.default_root()
+        if not checked and features.on("features/offline_size_check"):
+            name = os.path.basename(folder.rstrip("/"))
+            self.status.setText("Checking how big %s is…" % name)
+
+            def done(res, err):
+                if not shiboken6.isValid(self):
+                    return
+                if err or not res:
+                    return self.keep_offline(folder, checked=True)
+                size, free = res
+                verdict = offline.room_verdict(size, free)
+                if verdict == "no":
+                    self.status.setText("")
+                    QMessageBox.warning(self, "Offline copy",
+                                        "%s holds %s, but there's only %s free on this computer. "
+                                        "Free up space or choose another place for offline copies "
+                                        "(Preferences → Explorer)." % (name, format_size(size),
+                                                                        format_size(free)))
+                    return
+                if verdict == "ask" and QMessageBox.question(
+                        self, "Offline copy", "%s holds %s, more than half of the %s free on "
+                        "this computer. Keep a copy anyway?" % (name, format_size(size),
+                                                               format_size(free))) != QMessageBox.Yes:
+                    self.status.setText("")
+                    return
+                self.keep_offline(folder, checked=True)
+            run_async(self, lambda: offline.room_for(folder, root), done)
+            return
         pair = offline.add(self.settings, folder, root=root)
         self.status.setText("Copying %s to %s…" % (os.path.basename(folder), pair["local"]))
         if pair["local"] not in self.nav.pinned:

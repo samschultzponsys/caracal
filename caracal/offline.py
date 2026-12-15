@@ -117,6 +117,40 @@ def scan(root, should_stop=lambda: False):
     return out
 
 
+def room_for(folder, root, should_stop=lambda: False):
+    """(bytes in folder, bytes free where the copy would go) — checked before keeping a
+    network folder offline."""
+    total = 0
+    for dirpath, dirs, files in os.walk(folder):
+        if should_stop():
+            break
+        dirs[:] = [d for d in dirs if not _skip(d)]
+        for f in files:
+            if _skip(f):
+                continue
+            try:
+                total += os.lstat(os.path.join(dirpath, f)).st_size
+            except OSError:
+                pass
+    probe = root
+    while probe and not os.path.exists(probe):
+        probe = os.path.dirname(probe)
+    try:
+        free = shutil.disk_usage(probe or "/").free
+    except OSError:
+        free = 0
+    return total, free
+
+
+def room_verdict(size, free):
+    """"ok", "ask" (it fits but uses most of the space) or "no" (it doesn't fit)."""
+    if size >= free * 0.95:
+        return "no"
+    if size > free * 0.5:
+        return "ask"
+    return "ok"
+
+
 def _manifest_path(item):
     return os.path.join(state_dir(), item["id"] + ".json")
 

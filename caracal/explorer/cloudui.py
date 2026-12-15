@@ -1,0 +1,291 @@
+# Copyright 2026 Spazcat Enterprises
+# SPDX-License-Identifier: Apache-2.0
+"""Cloud drive windows: share link, previous versions, the server's recycle bin, uploads."""
+
+import os
+import time
+
+import shiboken6
+from PySide6.QtCore import QDate, Qt, QTimer
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import (QCheckBox, QDateEdit, QDialog, QDialogButtonBox, QFileDialog,
+                               QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
+                               QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
+
+from caracal import cloudapi, cloudfiles
+from caracal.background import run_async
+from caracal.model import format_size
+
+
+def _when(ts):
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(ts)) if ts else "?"
+
+
+class ShareLinkDialog(QDialog):
+    def __init__(self, parent, loc, path):
+        super().__init__(parent)
+        self.loc, self.path = loc, path
+        self.setWindowTitle("Share link — %s" % os.path.basename(path))
+        lay = QVBoxLayout(self)
+        lay.addWidget(QLabel("Anyone with the link can open “%s”." % os.path.basename(path)))
+        form = QFormLayout()
+        self.password = QLineEdit()
+        self.password.setPlaceholderText("No password")
+        self.password.setEchoMode(QLineEdit.PasswordEchoOnEdit)
+        form.addRow("Password:", self.password)
+        row = QHBoxLayout()
+        self.expires = QCheckBox("Expires on")
+        self.date = QDateEdit(QDate.currentDate().addDays(7))
+        self.date.setCalendarPopup(True)
+        self.date.setMinimumDate(QDate.currentDate().addDays(1))
+        self.date.setEnabled(False)
+        self.expires.toggled.connect(self.date.setEnabled)
+        row.addWidget(self.expires)
+        row.addWidget(self.date)
+        row.addStretch(1)
+        form.addRow("", row)
+        self.edit = QCheckBox("Allow changes (upload, edit, delete)")
+        self.edit.setVisible(os.path.isdir(path))
+        form.addRow("", self.edit)
+        lay.addLayout(form)
+        self.link = QLineEdit()
+        self.link.setReadOnly(True)
+        self.link.setPlaceholderText("The link appears here and is copied")
+        lay.addWidget(self.link)
+        self.note = QLabel("")
+        self.note.setWordWrap(True)
+        lay.addWidget(self.note)
+        bb = QDialogButtonBox(QDialogButtonBox.Close)
+        self.make = bb.addButton("Create link", QDialogButtonBox.ActionRole)
+        self.make.clicked.connect(self._create)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+        self.resize(480, 0)
+
+    def _create(self):
+        pw = self.password.text()
+        exp = self.date.date().toString("yyyy-MM-dd") if self.expires.isChecked() else ""
+        edit = self.edit.isChecked() and self.edit.isVisible()
+        self.make.setEnabled(False)
+        self.note.setText("Asking the server…")
+
+        def done(url, err):
+            if not shiboken6.isValid(self):
+                return
+            self.make.setEnabled(True)
+            if err:
+                self.note.setText(str(err))
+                return
+            self.link.setText(url)
+            QGuiApplication.clipboard().setText(url)
+            self.note.setText("Copied to the clipboard.")
+        run_async(self, lambda: cloudapi.Account(self.loc).share_link(self.path, pw, exp, edit),
+                  done)
+
+
+class _ListDialog(QDialog):
+    headers = ()
+
+    def __init__(self, parent, title):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        lay = QVBoxLayout(self)
+        self.info = QLabel("Asking the server…")
+        self.info.setWordWrap(True)
+        lay.addWidget(self.info)
+        self.tree = QTreeWidget()
+        self.tree.setRootIsDecorated(False)
+        self.tree.setHeaderLabels(list(self.headers))
+        self.tree.setSelectionMode(QTreeWidget.ExtendedSelection)
+        lay.addWidget(self.tree)
+        self.buttons = QHBoxLayout()
+        lay.addLayout(self.buttons)
+        self.resize(620, 400)
+
+    def button(self, text, fn):
+        b = QPushButton(text)
+        b.clicked.connect(fn)
+        self.buttons.addWidget(b)
+        return b
+
+    def close_button(self):
+        self.buttons.addStretch(1)
+        self.button("Close", self.reject)
+
+    def chosen(self):
+        return [i.data(0, Qt.UserRole) for i in self.tree.selectedItems()]
+
+    def work(self, fn, done, busy="Working…"):
+        self.info.setText(busy)
+        self.setEnabled(False)
+
+        def finish(res, err):
+            if not shiboken6.isValid(self):
+                return
+            self.setEnabled(True)
+            if err:
+                self.info.setText(str(err))
+            else:
+                done(res)
+        run_async(self, fn, finish)
+
+
+class VersionsDialog(_ListDialog):
+    headers = ("Saved", "Size")
+
+    def __init__(self, parent, loc, path):
+        super().__init__(parent, "Previous versions — %s" % os.path.basename(path))
+        self.loc, self.path = loc, path
+        self.restore_btn = self.button("Restore", self._restore)
+        self.button("Save a copy…", self._save_copy)
+        self.close_button()
+        self.reload()
+
+    def reload(self):
+        self.work(lambda: cloudapi.Account(self.loc).versions(self.path), self._show,
+                  "Asking the server…")
+
+    def _show(self, versions):
+        self.tree.clear()
+        for v in versions:
+            it = QTreeWidgetItem([_when(v["modified"]), format_size(v["size"])])
+            it.setData(0, Qt.UserRole, v)
+            self.tree.addTopLevelItem(it)
+        self.info.setText("%d earlier version%s on the server. Restoring keeps the current one "
+                          "as a version too." % (len(versions), "" if len(versions) == 1 else "s")
+                          if versions else "The server has no earlier versions of this file.")
+        self.tree.resizeColumnToContents(0)
+
+    def _restore(self):
+        sel = self.chosen()[:1]
+        if not sel:
+            return
+        acc = []
+
+        def go():
+            a = cloudapi.Account(self.loc)
+            a.restore_version(sel[0])
+            cloudapi.refresh(self.loc, self.path)
+            acc.append(True)
+        self.work(go, lambda _r: (self.info.setText("Restored the version from %s."
+                                                    % _when(sel[0]["modified"])),
+                                  self.reload()), "Restoring…")
+
+    def _save_copy(self):
+        sel = self.chosen()[:1]
+        if not sel:
+            return
+        base, ext = os.path.splitext(os.path.basename(self.path))
+        stamp = time.strftime("%Y-%m-%d %H%M", time.localtime(sel[0]["modified"]))
+        dest, _ = QFileDialog.getSaveFileName(self, "Save a copy", os.path.join(
+            os.path.expanduser("~"), "%s (%s)%s" % (base, stamp, ext)))
+        if dest:
+            self.work(lambda: cloudapi.Account(self.loc).download(sel[0]["href"], dest),
+                      lambda _r: self.info.setText("Saved to %s." % dest), "Downloading…")
+
+
+class TrashDialog(_ListDialog):
+    headers = ("Name", "Was in", "Deleted", "Size")
+
+    def __init__(self, parent, loc):
+        super().__init__(parent, "Recycle bin on the server — %s" % loc.name)
+        self.loc = loc
+        self.button("Restore", self._restore)
+        self.button("Delete forever…", self._delete)
+        self.close_button()
+        self.reload()
+
+    def reload(self):
+        self.work(lambda: cloudapi.Account(self.loc).trash(), self._show, "Asking the server…")
+
+    def _show(self, items):
+        self.tree.clear()
+        for t in items:
+            it = QTreeWidgetItem([t["name"] + ("/" if t["dir"] else ""),
+                                  os.path.dirname(t["where"]) or "/", _when(t["deleted"]),
+                                  "" if t["dir"] else format_size(t["size"])])
+            it.setData(0, Qt.UserRole, t)
+            self.tree.addTopLevelItem(it)
+        self.info.setText("%d item%s deleted on any of your devices or the website."
+                          % (len(items), "" if len(items) == 1 else "s")
+                          if items else "The server's recycle bin is empty.")
+        for c in range(3):
+            self.tree.resizeColumnToContents(c)
+
+    def _restore(self):
+        sel = self.chosen()
+        if not sel:
+            return
+
+        def go():
+            a = cloudapi.Account(self.loc)
+            for t in sel:
+                a.restore_trash(t)
+                cloudapi.refresh(self.loc, os.path.join(self.loc.mount_point, t["where"]))
+        self.work(go, lambda _r: self.reload(), "Restoring…")
+
+    def _delete(self):
+        sel = self.chosen()
+        if not sel or QMessageBox.question(
+                self, self.windowTitle(), "Delete %d item%s forever? This can't be undone."
+                % (len(sel), "" if len(sel) == 1 else "s")) != QMessageBox.Yes:
+            return
+
+        def go():
+            a = cloudapi.Account(self.loc)
+            for t in sel:
+                a.delete_trash(t)
+        self.work(go, lambda _r: self.reload(), "Deleting…")
+
+
+class UploadsDialog(_ListDialog):
+    headers = ("File", "Size", "Drive")
+
+    def __init__(self, parent, locs, paused_fn=None, resume_fn=None):
+        super().__init__(parent, "Uploads")
+        self.locs = locs
+        self.paused_fn = paused_fn or (lambda: False)
+        self.resume_fn = resume_fn
+        self.resume = self.button("Resume uploads now", self._resume)
+        self.close_button()
+        self.tree.setSelectionMode(QTreeWidget.NoSelection)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.reload)
+        self.timer.start(3000)
+        self._busy = False
+        self.reload()
+
+    def reload(self):
+        if self._busy:
+            return
+        self._busy = True
+
+        def gather():
+            out = []
+            for l_ in self.locs:
+                for path, size in cloudfiles.uploads(l_):
+                    out.append((path, size, l_.name))
+            return out
+
+        def done(rows, err):
+            self._busy = False
+            if not shiboken6.isValid(self) or err:
+                return
+            self.tree.clear()
+            for path, size, name in rows:
+                it = QTreeWidgetItem([path, format_size(size), name])
+                it.setToolTip(0, path)
+                self.tree.addTopLevelItem(it)
+            paused = self.paused_fn()
+            self.resume.setVisible(bool(paused and self.resume_fn))
+            self.info.setText(("Uploads are paused because this connection is metered. "
+                               if paused else "") +
+                              ("%d file%s waiting to upload." % (len(rows), "" if len(rows) == 1 else "s")
+                               if rows else "Everything is uploaded."))
+            self.tree.resizeColumnToContents(0)
+        run_async(self, gather, done)
+
+    def _resume(self):
+        if self.resume_fn:
+            self.resume_fn()
+        self.reload()
