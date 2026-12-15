@@ -10,7 +10,6 @@ import stat
 import subprocess
 import threading
 import time
-import xml.etree.ElementTree as ET
 
 import shiboken6
 
@@ -1454,13 +1453,19 @@ class ExplorerWindow(QMainWindow):
             recent = [Tile(p, theme.file_info_icon(p), os.path.basename(p),
                            "%s · %s" % (os.path.dirname(p).replace(os.path.expanduser("~"), "~"),
                                         ago(ts)))
-                      for p, ts in recent_files(16)]
+                      for p, ts in recent_files(16, self.settings)]
             frequent = [Tile(p, theme.get().icon("folder"), os.path.basename(p.rstrip("/")) or p,
                              p.replace(os.path.expanduser("~"), "~"))
                         for p in self.frequent_folders()]
             sections = [("Quick access", pinned + [t_ for t_ in folders
                                                    if t_.key not in self.nav.pinned]),
                         ("Frequent folders", frequent), ("Recent files", recent)]
+        elif loc == "caracal:recent":
+            items = [Tile(p, theme.file_info_icon(p), os.path.basename(p),
+                          "%s · %s" % (os.path.dirname(p).replace(os.path.expanduser("~"), "~"),
+                                       ago(ts)))
+                     for p, ts in recent_files(150, self.settings)]
+            sections = [("Recent files", items)]
         elif loc == "caracal:thispc":
             folders = [Tile(path, theme.get().icon("folder"), name, "") for name, path, _i in
                        places.user_dirs()]
@@ -1517,6 +1522,16 @@ class ExplorerWindow(QMainWindow):
                         lambda: PropertiesDialog([key], self).exec())
         elif key.startswith("net:"):
             self._net_actions(m, key)
+        if key.startswith("/") and self.current_location() in ("caracal:recent", "caracal:home") \
+                and not fsinfo.isdir(key):
+            from caracal.explorer import recent
+            m.addSeparator()
+            m.addAction("Open file location", lambda: (self.go(os.path.dirname(key)),
+                                                       QTimer.singleShot(300, lambda: self.select_paths([key]))))
+            m.addAction("Remove from Recent files", lambda: (recent.hide(self.settings, key),
+                                                             self._show_page(self.current_location())))
+            m.addAction("Clear recent files", lambda: (recent.clear(self.settings),
+                                                       self._show_page(self.current_location())))
         m.exec(pos)
 
     # ======================================================================
@@ -2190,6 +2205,8 @@ class ExplorerWindow(QMainWindow):
             self.open_file(path)
 
     def open_file(self, path, app=None):
+        from caracal.explorer import recent
+        recent.record(self.settings, path)
         if app is not None:
             app.launch([path])
             return
@@ -3176,35 +3193,10 @@ class FileOpRunner:
         win.ctl.refresh_soon()
 
 
-def recent_files(limit=20):
-    path = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
-                        "recently-used.xbel")
-    try:
-        root = ET.parse(path).getroot()
-    except (OSError, ET.ParseError):
-        return []
-    items = []
-    for b in root.iter("bookmark"):
-        href = b.get("href", "")
-        if not href.startswith("file://"):
-            continue
-        p = QUrl(href).toLocalFile()
-        stamp = b.get("modified") or b.get("visited") or ""
-        try:
-            ts = time.mktime(time.strptime(stamp[:19], "%Y-%m-%dT%H:%M:%S"))
-        except ValueError:
-            ts = 0
-        if fsinfo.isfile(p):
-            items.append((p, ts))
-    items.sort(key=lambda x: -x[1])
-    seen, out = set(), []
-    for p, ts in items:
-        if p not in seen:
-            seen.add(p)
-            out.append((p, ts))
-        if len(out) >= limit:
-            break
-    return out
+def recent_files(limit=20, settings=None):
+    from caracal.explorer import recent
+    from PySide6.QtCore import QSettings
+    return recent.files(settings or QSettings("caracal", "caracal"), limit, fsinfo.isfile)
 
 
 def _prefill_location(dlg, address):

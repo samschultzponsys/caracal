@@ -258,6 +258,7 @@ class NavPane(QTreeView):
         """Everything that can be shown or hidden: [(label, loc)] in pane order."""
         win10 = self.style == "win10"
         out = [(self.label("quick" if win10 else "home"), "caracal:home"),
+               ("    Recent files", "caracal:recent"),
                (self.label("thispc"), "caracal:thispc")]
         for name, path, _icon in places.user_dirs():
             out.append(("    " + name, path))
@@ -296,6 +297,8 @@ class NavPane(QTreeView):
                                 lazy=path, icon=self._pin_icon(path))
                 it.setData(True, PINNED)
                 top.appendRow(it)
+        if getattr(self, "show_recent", True) and "caracal:recent" not in self.hidden:
+            top.appendRow(self._item("Recent files", "recent", "caracal:recent"))
         for ss in getattr(self, "saved_searches", []):
             it = self._item(ss.get("name") or ss["query"], "search", "search:" + ss["id"])
             it.setToolTip("Saved search: %s\nIn: %s" % (ss["query"], ss.get("folder") or

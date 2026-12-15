@@ -554,7 +554,32 @@ class FileChooserDialog(QDialog):
 
     # -- navigation ----------------------------------------------------------------------
 
+    def show_recent(self):
+        """Recent files as a list (like search results), filtered by the dialog's types."""
+        from caracal.explorer import recent, theme
+        self.search_gen += 1
+        self.results.clear()
+        self.content.setCurrentWidget(self.results)
+        if self.req.directory or self.req.mode == SAVE_FILES:
+            self.status.setText("Recent files: this dialog picks folders.")
+            return
+        globs = getattr(self, "_glob_cache", None)
+        n = 0
+        for p, _ts in recent.files(self.settings, 200, fsinfo.isfile):
+            if not name_matches(os.path.basename(p), globs):
+                continue
+            it = QTreeWidgetItem([os.path.basename(p), os.path.dirname(p)])
+            it.setIcon(0, theme.file_info_icon(p))
+            it.setData(0, Qt.UserRole, p)
+            it.setToolTip(0, p)
+            self.results.addTopLevelItem(it)
+            n += 1
+        self.status.setText("%d recent file%s" % (n, "" if n == 1 else "s"))
+
     def _nav_clicked(self, loc):
+        if loc == "caracal:recent":
+            self.show_recent()
+            return
         if loc.startswith("search:"):
             from caracal.explorer import savedsearch
             ss = savedsearch.find(self.settings, loc)

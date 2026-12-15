@@ -320,6 +320,29 @@ class SavedSearchTest(unittest.TestCase):
         w.close()
 
 
+class RecentPageTest(unittest.TestCase):
+    def test_recent_page_and_nav_item(self):
+        from caracal.explorer import recent
+        from caracal.explorer.window import ExplorerWindow
+        root = tempfile.mkdtemp(dir=_TMP.name)
+        f = os.path.join(root, "notes.txt")
+        open(f, "w").close()
+        _fake_drive(root)
+        w = ExplorerWindow(_Ctl(), root)
+        w.show()
+        recent.record(w.settings, f)
+        self.assertIsNotNone(_find(w.nav, "caracal:recent"))
+        shown = []
+        orig = w.tiles.set_sections
+        w.tiles.set_sections = lambda secs, **kw: (shown.extend(secs), orig(secs, **kw))
+        w.go("caracal:recent")
+        self.assertIs(w.content.currentWidget(), w.tiles)
+        self.assertEqual(shown[0][0], "Recent files")
+        self.assertIn(f, [t.key for t in shown[0][1]])
+        recent.clear(w.settings)
+        w.close()
+
+
 class SessionTest(unittest.TestCase):
     def test_save_and_restore_windows(self):
         from caracal.explorer.window import ExplorerWindow

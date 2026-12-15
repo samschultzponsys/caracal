@@ -20,7 +20,8 @@ from caracal.explorer import theme, thumbs
 from caracal.model import format_size
 
 PSEUDO = {"caracal:home": ("Home", "home"), "caracal:thispc": ("This PC", "this-pc"),
-          "caracal:network": ("Network", "network"), "caracal:search": ("Search", "search")}
+          "caracal:network": ("Network", "network"), "caracal:search": ("Search", "search"),
+          "caracal:recent": ("Recent files", "recent")}
 
 
 LABEL_OVERRIDES = {}   # pseudo location -> user's name (e.g. "This PC" for home)
