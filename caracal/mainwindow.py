@@ -336,7 +336,8 @@ class MainWindow(QMainWindow):
     def set_stuck_mounts(self, stuck):
         self.stuck_mounts = list(stuck)
         new = {m["path"] for m in stuck} - self._stuck_notified
-        if new:
+        from caracal import features
+        if new and features.on("features/mount_warnings"):
             self.notify("A network mount stopped answering (%s). It can stop apps — including "
                         "Flatpak apps — from opening. Open Explorer → File → Check network "
                         "mounts to fix it." % ", ".join(sorted(new)), warning=True, timeout=12000)
@@ -877,6 +878,9 @@ class MainWindow(QMainWindow):
     def restore_mode(self):
         """explorer/restore_windows: "open" (default: when Caracal is opened and no Explorer
         window is open), "login" (also right after login) or "off"."""
+        from caracal import features
+        if not features.on("features/session_restore", self.settings):
+            return "off"
         v = str(self.settings.value("explorer/restore_windows", "open") or "open")
         return v if v in ("open", "login", "off") else "open"
 

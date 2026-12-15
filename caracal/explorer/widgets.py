@@ -148,7 +148,8 @@ class AddressBar(QFrame):
         if loc in PSEUDO:
             return [(location_label(loc), loc)]
         home = os.path.expanduser("~")
-        root = self._root_for(loc)
+        from caracal import features
+        root = self._root_for(loc) if features.on("features/crumb_drive_names") else None
         if loc == home:
             return [(location_label(home), home)]
         if root:

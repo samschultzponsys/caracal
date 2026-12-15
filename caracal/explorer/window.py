@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QToolButton, QTreeView, QVBoxLayout, QWidget,
 )
 
-from caracal import fsinfo, indexdb, user_mounts
+from caracal import features, fsinfo, indexdb, user_mounts
 from caracal.background import run_async
 from caracal.explorer import fileops, hoverplay, openwith, places, theme, thumbs
 from caracal.explorer.dialogs import (_flag, LocationDialog, OpenWithDialog, OperationDialog,
@@ -259,7 +259,8 @@ class ExplorerWindow(QMainWindow):
         # listing loads (local folders are fast anyway).
         self.model.cache_lookup = lambda p: (
             self.ctl.index.cached_listing(p)
-            if fsinfo.is_remote(p) and getattr(self.ctl, "index", None) is not None else None)
+            if fsinfo.is_remote(p) and getattr(self.ctl, "index", None) is not None
+            and features.on("features/index_listing") else None)
         self.model.on_drop = self.run_op
         self.model.on_rename = lambda old, new: self.undo_stack.append(
             {"kind": "rename", "old": old, "new": new})
@@ -1339,12 +1340,15 @@ class ExplorerWindow(QMainWindow):
                               ("File name extensions", not self.model.hide_ext, self.toggle_ext),
                               ("Hidden items", explorer_setting(self.settings, "show_hidden", False),
                                self.toggle_hidden)):
+            if label.startswith("Split view") and not features.on("features/split_view"):
+                continue
             a = show.addAction(label, fn)
             a.setCheckable(True)
             a.setChecked(on)
         if self.other_side() is not None:
             show.addAction("Swap sides", self.swap_sides)
-            show.addAction("Compare the two sides", self.compare_sides)
+            if features.on("features/compare"):
+                show.addAction("Compare the two sides", self.compare_sides)
 
     def _fill_sort_menu(self):
         m = self.sort_menu
@@ -1431,6 +1435,8 @@ class ExplorerWindow(QMainWindow):
     # ======================================================================
 
     def _record_visit(self, loc):
+        if not features.on("features/frequent"):
+            return
         try:
             visits = json.loads(self.settings.value("explorer/visits", "{}") or "{}")
         except ValueError:
@@ -1441,6 +1447,8 @@ class ExplorerWindow(QMainWindow):
         self.settings.setValue("explorer/visits", json.dumps(visits))
 
     def frequent_folders(self, limit=8):
+        if not features.on("features/frequent"):
+            return []
         try:
             visits = json.loads(self.settings.value("explorer/visits", "{}") or "{}")
         except ValueError:
@@ -1468,7 +1476,8 @@ class ExplorerWindow(QMainWindow):
             recent = [Tile(p, theme.file_info_icon(p), os.path.basename(p),
                            "%s · %s" % (os.path.dirname(p).replace(os.path.expanduser("~"), "~"),
                                         ago(ts)))
-                      for p, ts in recent_files(16, self.settings)]
+                      for p, ts in (recent_files(16, self.settings)
+                                    if features.on("features/show_recent") else [])]
             frequent = [Tile(p, theme.get().icon("folder"), os.path.basename(p.rstrip("/")) or p,
                              p.replace(os.path.expanduser("~"), "~"))
                         for p in self.frequent_folders()]
@@ -2264,13 +2273,15 @@ class ExplorerWindow(QMainWindow):
         if et == event.Type.MouseButtonPress and obj in viewports + (self.results.viewport(),
                                                                     self.tiles.viewport()):
             btn = event.button()
-            if btn == Qt.BackButton:
+            nav_buttons = features.on("features/mouse_back_forward")
+            if btn == Qt.BackButton and nav_buttons:
                 self.back()
                 return True
-            if btn == Qt.ForwardButton:
+            if btn == Qt.ForwardButton and nav_buttons:
                 self.forward()
                 return True
-            if btn == Qt.MiddleButton and obj in viewports:
+            if btn == Qt.MiddleButton and obj in viewports and \
+                    features.on("features/tabs_middle_click"):
                 view = self.details if obj is viewports[0] else self.icons
                 path = self.model.filePath(view.indexAt(event.position().toPoint()))
                 if path and fsinfo.isdir(path):
@@ -2278,7 +2289,8 @@ class ExplorerWindow(QMainWindow):
                     self.new_tab(path)               # opens in the background, like Explorer
                     self.tabbar.setCurrentIndex(here)
                     return True
-        if et == event.Type.Wheel and obj in viewports and event.modifiers() & Qt.ControlModifier:
+        if et == event.Type.Wheel and obj in viewports and \
+                event.modifiers() & Qt.ControlModifier and features.on("features/ctrl_wheel_zoom"):
             steps = self.ZOOM_STEPS
             cur = self.view_mode if self.view_mode in steps else "details"
             i = steps.index(cur) + (1 if event.angleDelta().y() > 0 else -1)
@@ -2298,7 +2310,9 @@ class ExplorerWindow(QMainWindow):
         return super().eventFilter(obj, event)
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.BackButton:
+        if not features.on("features/mouse_back_forward"):
+            super().mousePressEvent(event)
+        elif event.button() == Qt.BackButton:
             self.back()
         elif event.button() == Qt.ForwardButton:
             self.forward()
@@ -2395,7 +2409,7 @@ class ExplorerWindow(QMainWindow):
 
     def rename(self):
         paths = self.selected_paths()
-        if len(paths) > 1:
+        if len(paths) > 1 and features.on("features/batch_rename"):
             self.batch_rename(paths)
             return
         view = self.current_view()
@@ -2409,6 +2423,8 @@ class ExplorerWindow(QMainWindow):
         """Split view: a second, slimmer Explorer (address bar, files, status bar) to the
         right of this one. Drag between the sides, or right-click → Copy/Move to the other
         side. The navigation pane and the keyboard act on the side you used last."""
+        if on and not features.on("features/split_view"):
+            on = False
         if self.embedded:
             return
         if remember:
@@ -2488,6 +2504,8 @@ class ExplorerWindow(QMainWindow):
         """Mark what differs between the two sides: green = only on this side, blue = newer
         here, orange = older here, red = same date but a different size. Then offer to copy
         the missing and newer files across."""
+        if not features.on("features/compare"):
+            return
         from caracal.explorer import compare
         main = self.owner if self.embedded else self
         other = main.other
@@ -2568,7 +2586,7 @@ class ExplorerWindow(QMainWindow):
     def quick_look(self):
         """Space: a big preview of the selected file. True when it opened."""
         paths = self.selected_paths()
-        if len(paths) != 1:
+        if len(paths) != 1 or not features.on("features/quick_look"):
             return False
         from caracal.explorer.quicklook import QuickLook
         ql = getattr(self, "_quick", None)
@@ -2669,7 +2687,7 @@ class ExplorerWindow(QMainWindow):
                                 lambda p=p: self.new_file(template=p))
 
     def undo(self):
-        if not self.undo_stack:
+        if not self.undo_stack or not features.on("features/undo"):
             return
         rec = self.undo_stack.pop()
         errors = fileops.undo(rec)
@@ -2769,9 +2787,10 @@ class ExplorerWindow(QMainWindow):
             m.addSeparator()
             m.addAction(t.icon("undo") if not t.icon("undo").isNull() else t.icon("back"),
                         "Restore", lambda: self.restore(paths))
-        if one and fileops.is_archive(one):
-            m.addAction(t.icon("open"), "Extract all…", lambda: self.extract(one))
-        m.addAction(t.icon("new"), "Compress to ZIP file", lambda: self.compress(paths))
+        if features.on("features/archive_menu"):
+            if one and fileops.is_archive(one):
+                m.addAction(t.icon("open"), "Extract all…", lambda: self.extract(one))
+            m.addAction(t.icon("new"), "Compress to ZIP file", lambda: self.compress(paths))
         self._sevenzip_menu(m, paths)
         m.addSeparator()
         m.addAction(t.icon("cut"), "Cut", lambda: self.copy_selection(cut=True))
@@ -3077,7 +3096,7 @@ class ExplorerWindow(QMainWindow):
         if not text:
             self._end_search()
             return
-        self.save_search_act.setVisible(True)
+        self.save_search_act.setVisible(features.on("features/saved_searches"))
         loc = self.current_location()
         scope = loc if loc and loc not in PSEUDO else ""
         self.search_gen += 1
@@ -3279,6 +3298,8 @@ class _TypeAhead:
         super().keyPressEvent(e)
 
     def keyboardSearch(self, text):
+        if not features.on("features/type_ahead"):
+            return
         if not text or not text.isprintable():
             return
         now = time.monotonic()

@@ -12,6 +12,11 @@ from PySide6.QtWidgets import QApplication, QWidget
 MIN_SHOW_MS = 150
 
 
+def _enabled():
+    from caracal import features
+    return features.on("features/press_fx")
+
+
 class _Overlay(QWidget):
     def __init__(self, parent):
         super().__init__(parent)
@@ -51,7 +56,8 @@ class _PressFx(QObject):
 
     def eventFilter(self, obj, ev):
         t = ev.type()
-        if t == QEvent.MouseButtonPress and ev.button() in (Qt.LeftButton, Qt.RightButton):
+        if t == QEvent.MouseButtonPress and ev.button() in (Qt.LeftButton, Qt.RightButton) \
+                and _enabled():
             idx = self.view.indexAt(ev.position().toPoint())
             if idx.isValid():
                 self.down = True

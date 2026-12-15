@@ -386,12 +386,15 @@ class Ribbon(QWidget):
         group_menu.aboutToShow.connect(lambda: (group_menu.clear(), w.fill_group_menu(group_menu)))
         cols_menu = QMenu(self)
         cols_menu.aboutToShow.connect(lambda: (cols_menu.clear(), w.fill_columns_menu(cols_menu)))
+        from caracal import features
+        panes = [self._big("view", "Navigation\npane", w.toggle_nav),
+                 self._big("preview-pane", "Preview\npane", w.toggle_preview)]
+        if features.on("features/split_view"):
+            panes.append(self._big("view", "Split\nview", lambda: w.set_split(w.other is None)))
+            if features.on("features/compare"):
+                panes.append(self._big("refresh", "Compare\nsides", w.compare_sides))
         return self._page([
-            self._group("Panes", [self._big("view", "Navigation\npane", w.toggle_nav),
-                                  self._big("preview-pane", "Preview\npane", w.toggle_preview),
-                                  self._big("view", "Split\nview",
-                                            lambda: w.set_split(w.other is None)),
-                                  self._big("refresh", "Compare\nsides", w.compare_sides)]),
+            self._group("Panes", panes),
             self._group("Layout", [], [
                 self._small("icons-view", "Extra large icons", lambda: w.set_view("xl")),
                 self._small("icons-view", "Large icons", lambda: w.set_view("large")),

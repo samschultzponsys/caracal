@@ -66,6 +66,11 @@ def win_size(n):
 _RELAYS = []
 
 
+def _feature(key, settings):
+    from caracal import features
+    return features.on(key, settings)
+
+
 class _Relay(QObject):
     """Carries worker-thread results to the GUI thread. Holds the model weakly and checks
     it's still alive, so results that arrive after a window closed are just dropped."""
@@ -369,6 +374,8 @@ class DirModel(QAbstractItemModel):
     # -- extra details (pictures, media, documents) -------------------------------------
 
     def meta_needed(self):
+        if not _feature("features/meta_columns", self.settings):
+            return False
         want = set(self.visible_cols) | {self.sort_col, self.group_col()} | set(self.filters)
         return any(0 <= c < len(COLUMNS) and COLUMNS[c].meta for c in want)
 
@@ -381,7 +388,7 @@ class DirModel(QAbstractItemModel):
     # -- tags (user.xdg.tags) ---------------------------------------------------------------
 
     def tags_on(self):
-        return self.settings_bool("tags", True)
+        return self.settings_bool("tags", True)   # Preferences → Features → Tags
 
     def tags_wanted(self):
         """Read tags when the Tags column is shown, sorted, grouped or filtered by, or (on
@@ -743,7 +750,8 @@ class DirModel(QAbstractItemModel):
             if self.thumb_size and not e.is_dir:
                 ext = e.name.rsplit(".", 1)[-1].lower()
                 pdf = ext == "pdf" and self._pdf_thumbs()
-                if ext in THUMB_EXTS or ext in thumbs.VIDEO_EXTS or pdf:
+                pics = ext in THUMB_EXTS and _feature("features/thumbnails", self.settings)
+                if pics or ext in thumbs.VIDEO_EXTS or pdf:
                     icon = self._thumbs.get(e.path)
                     if icon is not None:
                         return icon

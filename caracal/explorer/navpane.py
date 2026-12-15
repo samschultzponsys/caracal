@@ -8,7 +8,7 @@ from PySide6.QtCore import QMimeData, QPersistentModelIndex, QSize, Qt, Signal
 from PySide6.QtGui import QDrag, QPainter, QPen, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QStyledItemDelegate, QTreeView
 
-from caracal import fsinfo
+from caracal import features, fsinfo
 from caracal.background import run_async
 from caracal.explorer import places, theme
 
@@ -188,7 +188,7 @@ class NavPane(QTreeView):
                             "net:sys:" + d.id, lazy=d.mount_point if up else None)
             self._set_status(it, d.state, d.mount_point, d.id)
             fast = getattr(self, "faster", {}).get(d.id)
-            if fast:
+            if fast and features.on("features/nfs_tip"):
                 it.setToolTip(it.toolTip() + "\nFaster connection available: this folder is also "
                               "shared over NFS (%s). Right-click to map it." % fast)
             out.append(it)
@@ -215,7 +215,8 @@ class NavPane(QTreeView):
             dot = "up"
         else:
             dot = "down"
-        it.setData(dot, STATUS)
+        if features.on("features/status_dots"):
+            it.setData(dot, STATUS)
         from caracal.model import STATE_LABELS
         text = {"up": "Connected", "busy": "Connecting…"}.get(dot) or \
             ("Not responding" if mounted else STATE_LABELS.get(state, "Not connected"))
@@ -294,12 +295,15 @@ class NavPane(QTreeView):
         for path in self.pinned:
             if fsinfo.isdir_or_assume(path):
                 it = self._item(os.path.basename(path.rstrip("/")) or path, "folder", path,
-                                lazy=path, icon=self._pin_icon(path))
+                                lazy=path if features.on("features/pin_expand") else None,
+                                icon=self._pin_icon(path))
                 it.setData(True, PINNED)
                 top.appendRow(it)
-        if getattr(self, "show_recent", True) and "caracal:recent" not in self.hidden:
+        if getattr(self, "show_recent", True) and features.on("features/show_recent") and \
+                "caracal:recent" not in self.hidden:
             top.appendRow(self._item("Recent files", "recent", "caracal:recent"))
-        for ss in getattr(self, "saved_searches", []):
+        for ss in getattr(self, "saved_searches", []) if features.on("features/saved_search_nav") \
+                else []:
             it = self._item(ss.get("name") or ss["query"], "search", "search:" + ss["id"])
             it.setToolTip("Saved search: %s\nIn: %s" % (ss["query"], ss.get("folder") or
                                                        "everything indexed"))
@@ -551,7 +555,7 @@ class NavPane(QTreeView):
         idx = self.indexAt(e.position().toPoint())
         self._press = None
         if e.button() == Qt.LeftButton and idx.isValid() and idx.data(PINNED) and \
-                self.on_pins_reordered:
+                self.on_pins_reordered and features.on("features/pin_reorder"):
             self._press = (e.position().toPoint(), idx.data(LOC))
         super().mousePressEvent(e)
 
@@ -638,7 +642,7 @@ class NavPane(QTreeView):
                 e.ignore()
             return
         self._set_pin_line(None)
-        if loc == "caracal:home" and self.on_pin:
+        if loc == "caracal:home" and self.on_pin and features.on("features/pin_drop"):
             # Explorer: drop a folder on Quick access to pin it
             e.setDropAction(self._pin_action(e))
             e.accept()
@@ -661,7 +665,7 @@ class NavPane(QTreeView):
             return
         idx = self.indexAt(pos)
         loc = idx.data(LOC) if idx.isValid() else None
-        if loc == "caracal:home" and self.on_pin:
+        if loc == "caracal:home" and self.on_pin and features.on("features/pin_drop"):
             dirs = self._dropped_dirs(e.mimeData())
             if dirs:
                 self.on_pin(dirs)

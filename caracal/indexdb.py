@@ -308,11 +308,20 @@ def _time_range(text, now=None):
     return day, day + (86400 if m.group(4) else 31 * 86400)
 
 
-def parse_query(text, now=None):
-    """Parse an Everything-style query. Unknown or bad filters become plain words."""
+def parse_query(text, now=None, filters=None):
+    """Parse an Everything-style query. Unknown or bad filters become plain words. With
+    filters off (Preferences → Features → Search filters) every word is a name word."""
+    if filters is None:
+        try:
+            from caracal import features
+            filters = features.on("features/search_filters")
+        except ImportError:                    # no Qt (CI, helper)
+            filters = True
     q = Query()
     for tok in re.findall(r'(?:\w+:)?"[^"]*"|\S+', text):
         key, sep, val = tok.partition(":")
+        if not filters:
+            sep = ""
         key_l = key.lower()
         val = val.strip('"')
         try:

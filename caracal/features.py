@@ -1,0 +1,128 @@
+# Copyright 2026 Spazcat Enterprises
+# SPDX-License-Identifier: Apache-2.0
+"""Every feature that can be switched off, in one list. Preferences → Features builds its
+switches from FEATURES, and the code asks on("key") before doing the thing. All are on by
+default; turning one off restores plain behaviour (e.g. F2 on several files renames only
+the first one in place, Space just types a space)."""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Feature:
+    key: str            # QSettings key
+    section: str
+    title: str
+    help: str = ""
+    default: bool = True
+
+
+SECTIONS = ("Navigation pane", "Address bar and search", "Files and folders", "Views and previews",
+            "Copying and moving", "Split view", "Tags", "Windows and sessions", "Mouse and keyboard",
+            "Open/Save dialog", "Network drives")
+
+FEATURES = (
+    # navigation pane
+    Feature("explorer/nav_follow", "Navigation pane", "Expand to the folder I'm in",
+            "The left pane opens its tree down to the current folder."),
+    Feature("explorer/nav_collapse", "Navigation pane", "Fold the branches I've left",
+            "Keeps the tree short by collapsing folders you navigated away from."),
+    Feature("features/pin_drop", "Navigation pane", "Drop a folder on Quick access to pin it"),
+    Feature("features/pin_reorder", "Navigation pane", "Drag pinned folders to reorder them"),
+    Feature("features/pin_expand", "Navigation pane", "Pinned folders expand like other folders"),
+    Feature("features/frequent", "Navigation pane", "Frequent folders in Quick access / Home",
+            "Remembers which folders you open most."),
+    Feature("features/show_recent", "Navigation pane", "“Recent files” in Quick access"),
+    Feature("features/saved_search_nav", "Navigation pane", "Saved searches in Quick access"),
+    Feature("features/status_dots", "Navigation pane", "Connection dots on network drives",
+            "Green, amber or red dot for connected, slow and not responding."),
+    # address bar and search
+    Feature("features/crumb_drive_names", "Address bar and search", "Name drives in the address bar",
+            "“This PC › My NAS › …” instead of the folder the drive is mounted on."),
+    Feature("features/saved_searches", "Address bar and search", "Save searches (pin icon in the search box)"),
+    Feature("features/search_filters", "Address bar and search", "Search filters (size:, date:, type:, tag:…)",
+            "Off: everything typed is matched against names."),
+    Feature("features/index_listing", "Address bar and search",
+            "Open indexed network folders instantly from the index",
+            "Shows the index's copy while the live listing loads."),
+    # files and folders
+    Feature("features/batch_rename", "Files and folders", "Rename many files at once (F2 on a selection)"),
+    Feature("features/quick_look", "Files and folders", "Quick look with Space"),
+    Feature("explorer/recent_track", "Files and folders", "Remember files I open (Recent files)"),
+    Feature("features/archive_menu", "Files and folders", "Extract all / Compress to ZIP in the right-click menu"),
+    Feature("features/header_filters", "Files and folders", "Filter buttons (▾) on column headers"),
+    # views and previews
+    Feature("features/thumbnails", "Views and previews", "Picture thumbnails",
+            "Off: plain file icons in the icon views."),
+    Feature("explorer/pdf_thumbs", "Views and previews", "PDF first page as thumbnail and preview"),
+    Feature("explorer/fit_name", "Views and previews", "Name column fills the width (Details)"),
+    Feature("features/meta_columns", "Views and previews", "Picture, music and document columns",
+            "Reads details such as Dimensions, Length and Authors in the background."),
+    Feature("features/press_fx", "Views and previews", "Clicks you can see (buttons press in)"),
+    Feature("explorer/busy_cursor", "Views and previews", "Busy cursor while something loads"),
+    Feature("explorer/show_load_times", "Views and previews", "Show how long network folders take to open"),
+    # copying and moving
+    Feature("explorer/resume_copies", "Copying and moving", "Carry on after a network drop",
+            "A copy that loses the share waits for it to come back (up to the time set on the "
+            "Explorer page) and continues where it stopped."),
+    Feature("explorer/transfer_queue", "Copying and moving", "One Transfers window for all copies",
+            "Off: each copy gets its own progress window."),
+    Feature("explorer/rich_conflicts", "Copying and moving", "Side-by-side “Replace or Skip” dialog",
+            "Previews, sizes and dates of both files, plus Replace if newer and Skip all."),
+    Feature("features/undo", "Copying and moving", "Undo with Ctrl+Z"),
+    # split view
+    Feature("features/split_view", "Split view", "Split view (Ctrl+Shift+S)"),
+    Feature("explorer/split_tabs", "Split view", "Tabs on the right-hand side"),
+    Feature("features/compare", "Split view", "Compare the two sides"),
+    # tags
+    Feature("explorer/tags", "Tags", "Tags (right-click → Tags, Tags column, tag: search)"),
+    Feature("explorer/tag_tint", "Tags", "Tint items with their tag's colour"),
+    # windows and sessions
+    Feature("features/tabs_middle_click", "Windows and sessions", "Middle-click opens a folder in a new tab"),
+    Feature("features/session_restore", "Windows and sessions", "Reopen my Explorer windows",
+            "When to reopen them is chosen on the Explorer page."),
+    # mouse and keyboard
+    Feature("features/mouse_back_forward", "Mouse and keyboard", "Mouse back/forward buttons"),
+    Feature("features/ctrl_wheel_zoom", "Mouse and keyboard", "Ctrl + mouse wheel changes the icon size"),
+    Feature("features/type_ahead", "Mouse and keyboard", "Type a name to jump to it"),
+    # open/save dialog
+    Feature("features/dialog_preview_on", "Open/Save dialog", "Preview pane"),
+    Feature("features/dialog_drag_out", "Open/Save dialog", "Drag files out of the dialog"),
+    Feature("features/dialog_enter_opens", "Open/Save dialog", "Enter opens a folder (instead of choosing it)"),
+    Feature("features/dialog_quick_look", "Open/Save dialog", "Quick look with Space"),
+    Feature("features/dialog_recent", "Open/Save dialog", "Recent files in the dialog"),
+    # network drives
+    Feature("features/nfs_tip", "Network drives", "Tip when a faster NFS connection is available"),
+    Feature("features/mount_warnings", "Network drives", "Warn me when a network mount gets stuck"),
+)
+
+BY_KEY = {f.key: f for f in FEATURES}
+_settings = None
+
+
+def _store():
+    global _settings
+    if _settings is None:
+        from PySide6.QtCore import QSettings
+        _settings = QSettings("caracal", "caracal")
+    return _settings
+
+
+def on(key, settings=None):
+    """Is the feature on? Unknown keys count as on."""
+    f = BY_KEY.get(key)
+    default = f.default if f else True
+    v = (settings or _store()).value(key, default)
+    if isinstance(v, bool):
+        return v
+    return str(v).lower() in ("true", "1")
+
+
+def set_on(key, value, settings=None):
+    (settings or _store()).setValue(key, bool(value))
+
+
+def use(settings):
+    """Read from this QSettings object from now on (tests point it at a temporary file)."""
+    global _settings
+    _settings = settings

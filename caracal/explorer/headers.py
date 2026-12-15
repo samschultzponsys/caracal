@@ -15,6 +15,11 @@ from caracal.explorer.columns import CATEGORIES, COLUMNS, NAME
 ARROW_W = 16
 
 
+def _enabled():
+    from caracal import features
+    return features.on("features/header_filters")
+
+
 class FilterHeader(QHeaderView):
     filterRequested = Signal(int, QPoint)
 
@@ -49,7 +54,7 @@ class FilterHeader(QHeaderView):
         pos = ev.position().toPoint()
         idx = self.logicalIndexAt(pos)
         if ev.button() == Qt.LeftButton and idx >= 0 and self._arrow_rect(idx).contains(pos) \
-                and self.cursor().shape() != Qt.SplitHCursor:
+                and self.cursor().shape() != Qt.SplitHCursor and _enabled():
             self._swallow = True
             r = self._arrow_rect(idx)
             self.filterRequested.emit(idx, self.viewport().mapToGlobal(
@@ -68,7 +73,7 @@ class FilterHeader(QHeaderView):
         super().paintSection(painter, rect, logical)
         painter.restore()
         filtered = logical in self.filtered
-        if logical != self._hover and not filtered:
+        if logical != self._hover and not filtered or not filtered and not _enabled():
             return
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing)

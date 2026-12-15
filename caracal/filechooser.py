@@ -276,6 +276,8 @@ class FileChooserDialog(QDialog):
 
         self.split = QSplitter(Qt.Horizontal)
         self.nav = NavPane()
+        from caracal import features as _f
+        self.nav.show_recent = _f.on("features/dialog_recent")
         self.nav.navigate.connect(self._nav_clicked)
         self.address.nav = self.nav
         self.address.pc_crumb = False
@@ -310,7 +312,8 @@ class FileChooserDialog(QDialog):
         # Files can be dragged out of the dialog (into the app, the desktop, Explorer) as a
         # copy or link, like Windows' dialogs; nothing can be dropped in.
         self.model.drag_actions = Qt.CopyAction | Qt.LinkAction
-        self.view.setDragEnabled(True)
+        from caracal import features as _features
+        self.view.setDragEnabled(_features.on("features/dialog_drag_out"))
         self.view.setDragDropMode(QAbstractItemView.DragOnly)
         self.view.setDefaultDropAction(Qt.CopyAction)
         self.view.setAcceptDrops(False)
@@ -341,8 +344,9 @@ class FileChooserDialog(QDialog):
             """setViewMode turns dragging off and icon mode's own drag moves the icons
             around; this keeps a plain drag-out of the files."""
             def setViewMode(self, mode):
+                from caracal import features
                 super().setViewMode(mode)
-                self.setDragEnabled(True)
+                self.setDragEnabled(features.on("features/dialog_drag_out"))
                 self.setDragDropMode(QAbstractItemView.DragOnly)
                 self.setAcceptDrops(False)
 
@@ -360,7 +364,7 @@ class FileChooserDialog(QDialog):
         self.icons.setSpacing(6)
         self.icons.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.icons.setSelectionMode(self.view.selectionMode())
-        self.icons.setDragEnabled(True)
+        self.icons.setDragEnabled(_features.on("features/dialog_drag_out"))
         self.icons.setDragDropMode(QAbstractItemView.DragOnly)
         self.icons.doubleClicked.connect(self._activated)
         self.icons.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -401,7 +405,9 @@ class FileChooserDialog(QDialog):
                     self.split.setSizes(sizes[:3])
             except (TypeError, ValueError):
                 pass
-        on = self._xbool_fc("preview", True)
+        from caracal import features
+        on = self._xbool_fc("preview", True) and features.on("features/dialog_preview_on")
+        self.preview_btn.setVisible(features.on("features/dialog_preview_on"))
         self.preview.setVisible(on)
         self.preview_btn.blockSignals(True)
         self.preview_btn.setChecked(on)
@@ -878,8 +884,9 @@ class FileChooserDialog(QDialog):
         # Enter on a folder opens it, like Explorer and Windows' dialogs; it only picks the
         # folder from the name box or the button. Enter on files still accepts.
         from PySide6.QtCore import QEvent
+        from caracal import features
         if e.type() == QEvent.KeyPress and e.key() == Qt.Key_Space and not e.modifiers() and \
-                obj in (self.view, self.icons):
+                obj in (self.view, self.icons) and features.on("features/dialog_quick_look"):
             paths = self._selected_paths()
             if len(paths) == 1:
                 from caracal.explorer.quicklook import QuickLook, step_view
@@ -890,7 +897,8 @@ class FileChooserDialog(QDialog):
                 return True
         if e.type() == QEvent.KeyPress and e.key() in (Qt.Key_Return, Qt.Key_Enter) and \
                 not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier) and \
-                obj in (self.view, self.icons, self.results):
+                obj in (self.view, self.icons, self.results) and \
+                features.on("features/dialog_enter_opens"):
             paths = self._selected_paths()
             if len(paths) == 1 and fsinfo.isdir(paths[0]):
                 self.go(paths[0])
