@@ -2,6 +2,10 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [Unreleased]
+
+- **Moving a cloud drive waits for its uploads.** "Keep one" / "Move to another folder…" gave up with "timed out after 60 seconds" when the drive was still uploading; it now waits until the drive has really stopped (up to about 3 minutes) and, if it still hasn't, says so without changing anything.
+
 ## [3.9] - 2026-12-15
 
 - **Fix: Caracal 3.8 wouldn't open** if you had any network drives (it stopped while recording the new drive health history). If 3.8 left you without Caracal, install 3.9 from the release page (or `sudo dnf upgrade caracal` / `sudo apt install ./caracal_3.9_all.deb`).

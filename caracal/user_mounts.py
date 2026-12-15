@@ -544,6 +544,21 @@ def keep_on_device(folder, should_stop=lambda: False, progress=lambda n, b: None
     return count, total
 
 
+def stop_and_wait(unit, timeout=200):
+    """Stop a user unit and wait until it has really stopped. A files-on-demand location
+    finishes its uploads first (up to 2½ minutes), so this can take a while. True when
+    stopped, False on timeout (the stop carries on in systemd)."""
+    import time
+    systemctl("stop", "--no-block", unit, check=False)
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        st = systemctl("is-active", unit, check=False).stdout.strip()
+        if st in ("inactive", "failed", "unknown", ""):
+            return True
+        time.sleep(1)
+    return False
+
+
 def wait_for_uploads(loc_id, timeout=120):
     """Block until the location has no pending uploads (or timeout). For ExecStop and Exit."""
     import time
@@ -660,8 +675,12 @@ def _remove(path):
 
 
 def systemctl(*args, check=True):
-    proc = subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True,
-                          timeout=60)
+    try:
+        proc = subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True,
+                              timeout=60)
+    except subprocess.TimeoutExpired:
+        raise LocationError("systemd didn't answer within a minute (systemctl --user %s)."
+                            % " ".join(args))
     if check and proc.returncode != 0:
         raise LocationError((proc.stderr or proc.stdout).strip() or "systemctl failed")
     return proc

@@ -98,7 +98,7 @@ class MoveTest(unittest.TestCase):
         os.makedirs(old)
         loc = cloud("Spazcat Drive", "https://drive.spazcat.com/dav/", old)
         saved = {}
-        with unittest.mock.patch.object(user_mounts, "systemctl"), \
+        with unittest.mock.patch.object(user_mounts, "stop_and_wait", return_value=True), \
                 unittest.mock.patch.object(user_mounts, "save",
                                            side_effect=lambda spec, pw, connect: saved.update(spec) or Location(spec)), \
                 unittest.mock.patch.object(duplicates.fsinfo, "is_mounted", return_value=False):
@@ -106,6 +106,27 @@ class MoveTest(unittest.TestCase):
         self.assertEqual(saved["mount_point"], new)
         self.assertEqual(out.mount_point, new)
         self.assertFalse(os.path.exists(old))
+
+    def test_move_waits_for_a_slow_stop(self):
+        old = os.path.join(self.tmp.name, "SD2")
+        os.makedirs(old)
+        loc = cloud("Spazcat Drive", "https://drive.spazcat.com/dav/", old)
+        states = iter(["deactivating"] * 3 + ["inactive"])
+        calls = []
+
+        def fake(*a, **k):
+            calls.append(a)
+            return unittest.mock.Mock(stdout=next(states) + "\n" if a[0] == "is-active" else "")
+        with unittest.mock.patch.object(user_mounts, "systemctl", side_effect=fake), \
+                unittest.mock.patch("time.sleep"):
+            self.assertTrue(user_mounts.stop_and_wait("caracal-x.service"))
+        self.assertEqual(calls[0], ("stop", "--no-block", "caracal-x.service"))
+        # still stopping when time runs out: nothing is moved or saved
+        with unittest.mock.patch.object(user_mounts, "stop_and_wait", return_value=False), \
+                unittest.mock.patch.object(user_mounts, "save") as save, \
+                self.assertRaises(user_mounts.LocationError):
+            duplicates.move(loc, os.path.join(self.tmp.name, "new"))
+        save.assert_not_called()
 
     def test_move_refuses_non_empty_folder(self):
         busy = os.path.join(self.tmp.name, "busy")

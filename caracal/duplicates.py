@@ -248,7 +248,10 @@ def move(loc, new_mp):
         return loc
     if not folder_free(new_mp):
         raise user_mounts.LocationError("%s isn't empty. Choose an empty or new folder." % new_mp)
-    user_mounts.systemctl("stop", loc.unit, check=False)
+    if not user_mounts.stop_and_wait(loc.unit):
+        raise user_mounts.LocationError(
+            "%s is still finishing its uploads. Nothing was moved; it stops by itself in a "
+            "moment, then try again (right-click it → Move to another folder…)." % loc.name)
     _wait_unmounted(old)
     spec = dict(loc.spec)
     spec["mount_point"] = new_mp

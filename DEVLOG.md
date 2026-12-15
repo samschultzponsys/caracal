@@ -2,6 +2,14 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-15 — after 3.9: move timed out
+
+- Sam's merge: stop_other detached ~/SpazcatDrive fine, then duplicates.move's
+  `systemctl --user stop caracal-<id>.service` hit subprocess's 60 s timeout (ExecStop
+  --wait-uploads can take 120 s, TimeoutStopSec=150), so the move aborted before saving.
+  Now user_mounts.stop_and_wait (stop --no-block + poll is-active, 200 s) and systemctl()
+  turns TimeoutExpired into LocationError. Unreleased.
+
 ## 2026-12-15 — v3.9: 3.8 crashed at start
 
 - MainWindow.__init__ called refresh() (→ _record_health) before self._health_last was set:
