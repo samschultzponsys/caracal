@@ -83,5 +83,6 @@ These are my defaults. Apply each one only where it fits the project type (e.g. 
   - Responsive layout: desktop only; main window just needs to stay usable down to ~480 px wide.
   - Auto-update: in-app check against GitHub Releases (max once a day, cached), downloads the RPM/DEB + SHA256SUMS, checks the hash, installs through the helper with dnf/apt.
   - Repo: public.
+  - Git and releases: always work on and push to `main` (no feature branches, no PRs). When a version is ready, bump it and publish the release yourself without asking: run the Release workflow on main with publish=true (`gh api -X POST repos/samschultzponsys/caracal/actions/workflows/release.yml/dispatches -f ref=main -F 'inputs[publish]=true'`; pushing tags from a session is refused), then confirm the run succeeded.
   - Icon: chosen — cat-eared network folder (wide ears at the top corners, dark folder, glowing 3-node network, green tile). Sources in data/icons/. Tray has color/white/dark variants.
   - Tray: app runs in the system tray (close to tray, start at login in tray, notifications). Single instance.
