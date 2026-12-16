@@ -81,8 +81,9 @@ FEATURES = (
     Feature("features/picture_actions", "Files and folders", "Picture actions (rotate, smaller copy, save as)",
             "Right-click pictures → Picture. JPEG photos keep their date taken, camera and GPS details."),
     Feature("features/smb_share", "Files and folders", "Give access to… (share a folder on the network)",
-            "Right-click a folder you own → Give access to…: shares it over SMB for you or, read-"
-            "only, for anyone. Installs Samba when first used."),
+            "Right-click a folder you own → Give access to…: asks which computers will open it "
+            "and shares it over NFS (Linux), SMB (Windows, Macs, phones) or both. Installs "
+            "Samba or the NFS server when first used."),
     Feature("features/backups", "Copying and moving", "Scheduled backups (File → Backups…)",
             "Nothing is backed up until you add a backup. Right-click a folder → Back up this "
             "folder… is the quickest way."),

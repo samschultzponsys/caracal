@@ -1451,6 +1451,260 @@ def cmd_smb_unshare(req):
     return {}
 
 
+# --------------------------------------------------------------------------
+# sharing folders over NFS ("Give access to…" for Linux and Mac computers)
+# Exports live in their own file in /etc/exports.d; /etc/exports is never touched. NFS has
+# no sign-in, so every export is limited to named computers or the local network(s) and
+# squashes every client to the folder's owner.
+# --------------------------------------------------------------------------
+
+EXPORTS_FILE = "/etc/exports.d/caracal.exports"
+EXPORTS_HEADER = "# Managed by Caracal: folders shared with Give access to…\n"
+NFS_CLIENT_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,252})$")
+SKIP_IFACES = ("docker", "virbr", "br-", "veth", "podman", "cni", "lo", "lxc", "vnet")
+
+
+def read_exports(path=None):
+    """{name: {"path", "user", "access", "clients"}} from Caracal's exports file."""
+    out, meta = {}, None
+    try:
+        with open(path or EXPORTS_FILE, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if line.startswith("# caracal-share "):
+                    try:
+                        meta = json.loads(line[len("# caracal-share "):])
+                    except ValueError:
+                        meta = None
+                elif line.startswith('"') and isinstance(meta, dict) and meta.get("name"):
+                    p = line[1:].split('"', 1)[0]
+                    out[meta["name"]] = {"path": p, "user": str(meta.get("user", "")),
+                                         "access": "change" if meta.get("access") == "change"
+                                         else "read",
+                                         "clients": [str(c) for c in meta.get("clients") or []]}
+                    meta = None
+    except OSError:
+        return {}
+    return out
+
+
+def render_exports(exports):
+    out = [EXPORTS_HEADER]
+    for name in sorted(exports):
+        ex = exports[name]
+        try:
+            pw_ = pwd.getpwnam(ex["user"])
+            uid, gid = pw_.pw_uid, pw_.pw_gid
+        except KeyError:
+            continue
+        opts = "%s,sync,no_subtree_check,all_squash,insecure,anonuid=%d,anongid=%d" % (
+            "rw" if ex["access"] == "change" else "ro", uid, gid)
+        out.append("# caracal-share " + json.dumps(
+            {"name": name, "user": ex["user"], "access": ex["access"],
+             "clients": ex["clients"]}, ensure_ascii=False))
+        out.append('"%s" %s' % (ex["path"], " ".join("%s(%s)" % (c, opts)
+                                                    for c in ex["clients"])))
+        out.append("")
+    return "\n".join(out)
+
+
+def parse_networks(text):
+    """Local IPv4 networks from `ip -o -4 addr show scope global` (bridges/containers skipped)."""
+    import ipaddress
+    nets = []
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) < 4 or parts[2] != "inet":
+            continue
+        if parts[1].startswith(SKIP_IFACES):
+            continue
+        try:
+            net = str(ipaddress.ip_interface(parts[3]).network)
+        except ValueError:
+            continue
+        if net not in nets:
+            nets.append(net)
+    return nets
+
+
+def local_networks():
+    return parse_networks(run("ip", "-o", "-4", "addr", "show", "scope", "global",
+                              check=False).stdout)
+
+
+def validate_clients(raw):
+    """A list of IPs, IPv4 networks or host names; empty means the local network(s)."""
+    import ipaddress
+    if raw in (None, "", []):
+        nets = local_networks()
+        if not nets:
+            raise HelperError("Couldn't find this computer's network. Name the computers "
+                              "that may open the folder.")
+        return nets
+    if isinstance(raw, str):
+        raw = raw.replace(",", " ").split()
+    if not isinstance(raw, list) or len(raw) > 32:
+        raise HelperError("Invalid list of computers.")
+    out = []
+    for c in raw:
+        if not isinstance(c, str):
+            raise HelperError("Invalid computer.")
+        c = c.strip()
+        try:
+            net = ipaddress.ip_network(c, strict=False)
+            if net.prefixlen == 0:
+                raise HelperError("Name the computers or a network, not the whole internet.")
+            c = str(net) if "/" in c else c
+        except ValueError:
+            if not NFS_CLIENT_RE.match(c):
+                raise HelperError("“%s” isn't a computer name, address or network." % c[:60])
+        if c not in out:
+            out.append(c)
+    return out
+
+
+def _nfs_service():
+    for unit in ("nfs-server.service", "nfs-kernel-server.service"):
+        if run("systemctl", "cat", unit, check=False).returncode == 0:
+            return unit
+    return ""
+
+
+def _install_nfs():
+    if shutil.which("exportfs") or os.path.exists("/usr/sbin/exportfs"):
+        if _nfs_service():
+            return
+    if shutil.which("dnf"):
+        proc = run("dnf", "install", "-y", "nfs-utils", check=False)
+    elif shutil.which("apt-get"):
+        proc = run("env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y",
+                   "nfs-kernel-server", check=False)
+    else:
+        raise HelperError("Install the NFS server first (nfs-utils / nfs-kernel-server).")
+    if proc.returncode != 0:
+        raise HelperError("The NFS server couldn't be installed:\n" +
+                          "\n".join((proc.stdout + proc.stderr).strip().splitlines()[-8:]))
+
+
+def _open_firewall_nfs():
+    if shutil.which("firewall-cmd") and run("firewall-cmd", "--state", check=False).returncode == 0:
+        for svc in ("nfs", "mountd", "rpc-bind"):
+            run("firewall-cmd", "--permanent", "--add-service=" + svc, check=False)
+        run("firewall-cmd", "--reload", check=False)
+    elif shutil.which("ufw") and "active" in run("ufw", "status", check=False).stdout:
+        run("ufw", "allow", "2049", check=False)
+        run("ufw", "allow", "111", check=False)
+
+
+def _selinux_nfs(access):
+    if not shutil.which("setsebool") or \
+            run("getenforce", check=False).stdout.strip() in ("", "Disabled"):
+        return
+    run("setsebool", "-P", "nfs_export_all_rw" if access == "change" else "nfs_export_all_ro",
+        "1", check=False)
+
+
+def _write_exports(exports):
+    os.makedirs(os.path.dirname(EXPORTS_FILE), exist_ok=True)
+    if not exports:
+        try:
+            os.unlink(EXPORTS_FILE)
+        except FileNotFoundError:
+            pass
+        return
+    tmp = EXPORTS_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(render_exports(exports))
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, EXPORTS_FILE)
+
+
+def _reload_exports():
+    if shutil.which("exportfs") or os.path.exists("/usr/sbin/exportfs"):
+        run("exportfs", "-ra", check=False)
+
+
+def _nfs_put(user, name, path, access, clients):
+    if '"' in path or "\\" in path:
+        raise HelperError("Folders with \" or \\ in their path can't be shared over NFS.")
+    exports = read_exports()
+    other = exports.get(name)
+    if other and other["path"] != path:
+        raise HelperError("There's already an NFS share called “%s”." % name)
+    for n, ex in list(exports.items()):
+        if ex["path"] == path and n != name:
+            if ex["user"] != user.pw_name:
+                raise HelperError("Someone else already shares that folder.")
+            del exports[n]
+    _install_nfs()
+    exports[name] = {"path": path, "user": user.pw_name, "access": access, "clients": clients}
+    _write_exports(exports)
+    _selinux_nfs(access)
+    _open_firewall_nfs()
+    unit = _nfs_service()
+    if unit:
+        run("systemctl", "enable", "--now", unit, check=False)
+    _reload_exports()
+
+
+def _drop_path(user, path, smb=True, nfs=True):
+    """Stop sharing one of the caller's folders over SMB and/or NFS."""
+    if smb:
+        shares = read_shares()
+        hit = [n for n, sh in shares.items() if sh["path"] == path]
+        for n in hit:
+            if shares[n]["user"] != user.pw_name:
+                raise HelperError("That share belongs to someone else.")
+            del shares[n]
+        if hit:
+            _write_shares(shares)
+            unit = _samba_service()
+            if unit:
+                run("systemctl", "reload-or-restart", unit, check=False)
+    if nfs:
+        exports = read_exports()
+        hit = [n for n, ex in exports.items() if ex["path"] == path]
+        for n in hit:
+            if exports[n]["user"] != user.pw_name:
+                raise HelperError("That share belongs to someone else.")
+            del exports[n]
+        if hit:
+            _write_exports(exports)
+            _reload_exports()
+
+
+def cmd_folder_share(req):
+    """Share a folder over SMB, NFS or both (and stop the one not chosen)."""
+    user = _caller()
+    protos = req.get("protocols")
+    if not isinstance(protos, list) or not protos or \
+            any(p not in ("smb", "nfs") for p in protos):
+        raise HelperError("Choose SMB, NFS or both.")
+    share, name = validate_share(req, user)
+    out = {"name": name, "host": socket.gethostname(), "protocols": sorted(set(protos))}
+    if "nfs" in protos:
+        clients = validate_clients(req.get("clients"))
+    if "smb" in protos:
+        cmd_smb_share(req)
+    else:
+        _drop_path(user, share["path"], smb=True, nfs=False)
+    if "nfs" in protos:
+        _nfs_put(user, name, share["path"], share["access"] if not share["guest"] else "read",
+                 clients)
+        out["clients"] = clients
+    else:
+        _drop_path(user, share["path"], smb=False, nfs=True)
+    out["path"] = share["path"]
+    return out
+
+
+def cmd_folder_unshare(req):
+    user = _caller()
+    path = os.path.realpath(_str(req, "path"))
+    _drop_path(user, path)
+    return {}
+
+
 COMMANDS = {
     "apply": cmd_apply,
     "connect": cmd_connect,
@@ -1460,6 +1714,8 @@ COMMANDS = {
     "install-update": cmd_install_update,
     "smb-share": cmd_smb_share,
     "smb-unshare": cmd_smb_unshare,
+    "folder-share": cmd_folder_share,
+    "folder-unshare": cmd_folder_unshare,
     "user-folder": cmd_user_folder,
     "watchdog": cmd_watchdog,
     "set-watchdog": cmd_set_watchdog,

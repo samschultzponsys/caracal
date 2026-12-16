@@ -656,3 +656,82 @@ class NetworkMountParseTests(unittest.TestCase):
         finally:
             os.remove(fh.name)
         self.assertEqual(got, ["/home/u/Network/box", "/mnt/media", "/mnt/with space"])
+
+
+class NfsShareTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.folder = os.path.join(self.tmp, "My Photos")
+        os.mkdir(self.folder)
+        smb = os.path.join(self.tmp, "smb.conf")
+        with open(smb, "w") as fh:
+            fh.write("[global]\n")
+        self.calls = []
+        import pwd as _pwd
+        me = _pwd.getpwuid(os.getuid())
+        for p in (mock.patch.object(helper, "SMB_CONF", smb),
+                  mock.patch.object(helper, "SHARES_CONF", os.path.join(self.tmp, "shares.conf")),
+                  mock.patch.object(helper, "EXPORTS_FILE",
+                                    os.path.join(self.tmp, "exports.d", "caracal.exports")),
+                  mock.patch.object(helper, "run", self.fake_run),
+                  mock.patch.object(helper, "_install_samba", lambda: None),
+                  mock.patch.object(helper, "_install_nfs", lambda: None),
+                  mock.patch.object(helper, "_reload_exports",
+                                    lambda: self.calls.append(("exportfs", "-ra"))),
+                  mock.patch.object(helper, "_set_samba_password", lambda u, p: None),
+                  mock.patch.object(helper, "_caller", lambda: me)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.me = me
+
+    IP_OUT = ("2: enp3s0    inet 192.168.1.20/24 brd 192.168.1.255 scope global dynamic\n"
+              "3: docker0    inet 172.17.0.1/16 brd 172.17.255.255 scope global docker0\n"
+              "4: wlp2s0    inet 10.0.5.7/16 brd 10.0.255.255 scope global\n")
+
+    def fake_run(self, *args, check=True):
+        self.calls.append(args)
+        out = self.IP_OUT if args[:2] == ("ip", "-o") else ""
+        ok = args[:2] == ("systemctl", "cat") and args[2] in ("smb.service", "nfs-server.service")
+        return subprocess.CompletedProcess(args, 0 if ok or args[0] == "ip" else 1, out, "")
+
+    def test_networks(self):
+        self.assertEqual(helper.parse_networks(self.IP_OUT), ["192.168.1.0/24", "10.0.0.0/16"])
+
+    def test_nfs_only_then_both_then_stop(self):
+        r = helper.cmd_folder_share({"name": "Photos", "path": self.folder, "access": "change",
+                                     "protocols": ["nfs"]})
+        self.assertEqual(r["clients"], ["192.168.1.0/24", "10.0.0.0/16"])
+        ex = helper.read_exports()
+        real = os.path.realpath(self.folder)
+        self.assertEqual(ex["Photos"]["path"], real)
+        with open(helper.EXPORTS_FILE) as fh:
+            text = fh.read()
+        self.assertIn('"%s" 192.168.1.0/24(rw,sync,no_subtree_check,all_squash,insecure,'
+                      'anonuid=%d,anongid=%d)' % (real, self.me.pw_uid, self.me.pw_gid), text)
+        self.assertIn(("exportfs", "-ra"), self.calls)
+        self.assertEqual(helper.read_shares(), {})
+        # the app reads the same file
+        from caracal import shareplan
+        self.assertEqual(shareplan.shared(self.folder, nfs=shareplan.nfs_shares(
+            helper.EXPORTS_FILE), smb={})[:2], ("Photos", ["nfs"]))
+        helper.cmd_folder_share({"name": "Photos", "path": self.folder, "access": "read",
+                                 "protocols": ["smb", "nfs"], "clients": "pc1 10.1.1.4",
+                                 "password": "longpassword"})
+        self.assertEqual(helper.read_exports()["Photos"]["clients"], ["pc1", "10.1.1.4"])
+        self.assertEqual(helper.read_exports()["Photos"]["access"], "read")
+        self.assertIn("Photos", helper.read_shares())
+        helper.cmd_folder_share({"name": "Photos", "path": self.folder, "protocols": ["smb"]})
+        self.assertEqual(helper.read_exports(), {})                 # NFS dropped
+        self.assertIn("Photos", helper.read_shares())
+        helper.cmd_folder_unshare({"path": self.folder})
+        self.assertEqual(helper.read_shares(), {})
+
+    def test_rejections(self):
+        for req in ({"name": "x", "path": self.folder, "protocols": []},
+                    {"name": "x", "path": self.folder, "protocols": ["ftp"]},
+                    {"name": "x", "path": self.folder, "protocols": ["nfs"], "clients": "0.0.0.0/0"},
+                    {"name": "x", "path": self.folder, "protocols": ["nfs"], "clients": "a(rw)"},
+                    {"name": "x", "path": self.folder, "protocols": ["nfs"], "clients": ["*"]}):
+            with self.assertRaises(helper.HelperError):
+                helper.cmd_folder_share(req)
