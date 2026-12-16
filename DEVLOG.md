@@ -2,6 +2,27 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-16 — v4.3: tidy up ~/SpazcatDrive2
+
+Sam: ~/SpazcatDrive2 still in home, nothing in Caracal mentions it. Screenshot showed it IS
+the working Spazcat Drive location (the 3.9 merge stopped the old ~/SpazcatDrive service,
+then the move timed out; ⧉ only fires while two mounts exist, so nothing was left to flag).
+He wants it simply renamed.
+- duplicates.tidy(locations, prefer, kept, old_mounts, extra_skip) → items: "move" (numbered
+  leaf matching the drive's name, or in ~ while locations/root=mnt; target = same folder
+  without the digits when free, "also" = /mnt/<Leaf>) and "leftover" (unmounted folders in
+  ~ or /mnt named like a drive ± digits, or recorded old mount points; empty → may rmdir).
+  remove_leftover() = rmdir only.
+- MainWindow.check_tidy runs after check_duplicates (25 s after start, and after merges/moves);
+  notifies once per path (tidy/notified); Explorer tidy_btn "⚑ Tidy up …" → tidy_up():
+  Rename / Move to /mnt/… / Choose another folder… / Keep it here (tidy/kept). Old mount
+  points recorded in tidy/old_mounts by _after_location_moved. move_location's work is now
+  _move_location_to(loc, target). Feature features/tidy_check (on).
+- Explorer: _label(loc) uses the drive name (address bar's root_map) at a drive's top
+  folder for tab text, window title and the search placeholder.
+- Sam reported a hard crash with a VPN remote folder open (4.2); asked for Help → Copy
+  support info (fault.log becomes a crash report on the next start). Not investigated yet.
+
 ## 2026-12-16 — v4.2: Caracal Notepad
 
 Sam asked for a native Notepad-like editor: tabs optional (default off), colours and

@@ -392,6 +392,13 @@ one…** disables the extra service (its unit file is kept) and moves the mount 
 you choose. A Nextcloud or ownCloud **desktop sync folder** for the same server is
 explained instead, with how to remove it in that app; Caracal never deletes synced files.
 
+**Tidy up.** If a drive ended up in a numbered folder (`~/SpazcatDrive2`, e.g. after a merge)
+or in your home folder while new drives go in `/mnt`, or an old mount folder was left
+behind, the status bar shows "⚑ Tidy up …" (and you get one notification). Click it to
+rename the drive's folder, move it, or remove an empty leftover folder; a leftover with
+files in it is only opened for you, never deleted. "Keep it" stops asking about that folder.
+Switch: Preferences → Features → Network drives.
+
 **Keep a copy on this computer (offline copies):** right-click a folder on any network drive
 → *Keep a copy on this computer*. The local copy (in `/mnt/Offline` by default, or `~/Offline` when new drives go in your home folder) works without
 the network and syncs both ways every few minutes when the drive is reachable (Preferences →

@@ -161,6 +161,10 @@ FEATURES = (
             "Drops, reconnects and how fast each drive answers (right-click → Drive health…)."),
     Feature("features/duplicate_check", "Network drives", "Tell me when a drive is mounted twice",
             "E.g. an old rclone service and Caracal both mounting the same cloud drive."),
+    Feature("features/tidy_check", "Network drives", "Point out drives in stray folders and leftover mount folders",
+            "E.g. a drive still at ~/SpazcatDrive2 after a merge, or an empty ~/SpazcatDrive "
+            "left behind. Offers to move the drive or remove the empty folder; folders with "
+            "files in them are never deleted."),
     Feature("features/wake_on_lan", "Network drives", "Wake-on-LAN before connecting",
             "For drives with “Wake this server” filled in: Caracal wakes the NAS and waits for "
             "it before connecting."),

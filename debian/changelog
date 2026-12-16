@@ -1,3 +1,12 @@
+caracal (4.3) unstable; urgency=medium
+
+  * Tidy up: drives left in a numbered folder (~/SpazcatDrive2) or outside
+    the chosen drive folder are pointed out, with Rename/Move; empty leftover
+    mount folders can be removed.
+  * Explorer windows and tabs show a drive's name at its top folder.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Wed, 16 Dec 2026 23:00:00 +0000
+
 caracal (4.2) unstable; urgency=medium
 
   * Caracal Notepad: a simple text editor (one window per file, optional

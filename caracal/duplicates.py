@@ -305,3 +305,88 @@ def rewrite_paths(settings, old, new):
         prefs = {}
     if isinstance(prefs, dict) and prefs:
         settings.setValue("explorer/folder_prefs", json.dumps({fix(k): v for k, v in prefs.items()}))
+
+
+# -- tidy up: a drive left in a stray folder, and old mount folders left behind -------------
+
+def _norm(name):
+    """"SpazcatDrive2" / "Spazcat Drive" / "spazcat-drive" -> "spazcatdrive"."""
+    return re.sub(r"[^a-z0-9]+", "", (name or "").lower()).rstrip("0123456789")
+
+
+def tidy(locations, prefer="mnt", kept=(), old_mounts=(), extra_skip=(), home=None,
+         bases=None):
+    """Things worth tidying, as [{kind, path, loc, target?, empty?}]:
+
+    kind "move": a location mounted in a numbered folder (~/SpazcatDrive2) or in the home
+    folder while new drives go in /mnt; target is where it would go.
+    kind "leftover": a folder that isn't mounted and isn't any location's, but is named
+    like one of them (SpazcatDrive, SpazcatDrive2) or is one they used to be mounted at.
+    empty says whether it may simply be removed; a folder with files in it is only shown.
+    Paths in `kept` were answered "leave it" and are never listed again."""
+    home = home or os.path.expanduser("~")
+    bases = bases or [home, "/mnt"]
+    kept = set(kept)
+    mps = {l.mount_point for l in locations}
+    skip = mps | kept | set(extra_skip)
+    out = []
+    for loc in locations:
+        mp = loc.mount_point
+        if mp in kept or not mp:
+            continue
+        parent, leaf = os.path.split(mp)
+        numbered = bool(re.search(r"\d$", leaf)) and _norm(leaf) == _norm(loc.name)
+        in_home = prefer == "mnt" and parent == home
+        if not (numbered or in_home):
+            continue
+        target = suggested_folder(loc, prefer)
+        if target == mp or not folder_free(target):
+            alt = os.path.join(parent, re.sub(r"\d+$", "", leaf))
+            target = alt if alt != mp and folder_free(alt) else ""
+        rename = ""
+        if numbered:
+            alt = os.path.join(parent, re.sub(r"\d+$", "", leaf))
+            rename = alt if folder_free(alt) else ""
+        if rename and rename != target:
+            out.append({"kind": "move", "path": mp, "loc": loc, "target": rename,
+                        "also": target})
+        elif target:
+            out.append({"kind": "move", "path": mp, "loc": loc, "target": target, "also": ""})
+    names = {_norm(l.name): l for l in locations}
+    names.update({_norm(os.path.basename(l.mount_point)): l for l in locations})
+    names.pop("", None)
+    olds = {p: None for p in old_mounts}
+    candidates = []
+    for base in bases:
+        try:
+            entries = os.listdir(base)
+        except OSError:
+            continue
+        for e in entries:
+            p = os.path.join(base, e)
+            if not e.startswith(".") and _norm(e) in names:
+                candidates.append((p, names[_norm(e)]))
+    for p in olds:
+        if os.path.isdir(p):
+            lo = next((l for l in locations if _norm(os.path.basename(p)) in
+                       (_norm(l.name), _norm(os.path.basename(l.mount_point)))), None)
+            candidates.append((p, lo))
+    seen = set()
+    for p, loc in candidates:
+        if p in seen or p in skip or any(p.startswith(s + "/") for s in skip if s):
+            continue
+        seen.add(p)
+        try:
+            if not os.path.isdir(p) or os.path.islink(p) or fsinfo.is_mounted(p):
+                continue
+            empty = not os.listdir(p)
+        except OSError:
+            continue
+        out.append({"kind": "leftover", "path": p, "loc": loc, "empty": empty})
+    return out
+
+
+def remove_leftover(path):
+    """Remove an empty leftover folder. False if it has anything in it (nothing is
+    deleted then) or is mounted."""
+    return _rmdir_if_empty(path)

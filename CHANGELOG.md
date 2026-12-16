@@ -2,6 +2,14 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [4.3] - 2026-12-16
+
+### Added
+- **Tidy up drive folders.** When a drive is left in a numbered folder like `~/SpazcatDrive2` (for example after merging a drive that was mounted twice), Caracal now points it out and offers to rename the folder to `SpazcatDrive` or move it to `/mnt`. Empty folders left behind by old mounts can be removed with one click; folders that still have files in them are only opened for you, never deleted. Look for **⚑ Tidy up** in Explorer's status bar (Preferences → Features → Network drives to turn it off).
+
+### Fixed
+- **A drive's window and tab show the drive's name** ("Spazcat Drive") instead of the folder it's mounted on ("SpazcatDrive2"), matching the address bar. The search box says "Search Spazcat Drive" too.
+
 ## [4.2] - 2026-12-16
 
 ### Added

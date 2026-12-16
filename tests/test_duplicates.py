@@ -176,3 +176,65 @@ class MoveTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TidyTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = os.path.join(self.tmp.name, "home")
+        self.mnt = os.path.join(self.tmp.name, "mnt")
+        os.makedirs(self.home)
+        os.makedirs(self.mnt)
+        p = unittest.mock.patch.object(duplicates.fsinfo, "is_mounted", lambda p: False)
+        p.start()
+        self.addCleanup(p.stop)
+        self.addCleanup(self.tmp.cleanup)
+
+    def _tidy(self, locs, **kw):
+        with unittest.mock.patch.object(duplicates, "suggested_folder",
+                                        lambda loc, prefer="mnt": os.path.join(
+                                            self.mnt if prefer == "mnt" else self.home,
+                                            "SpazcatDrive")):
+            return duplicates.tidy(locs, home=self.home, bases=[self.home, self.mnt], **kw)
+
+    def test_drive_left_in_numbered_home_folder(self):
+        mp = os.path.join(self.home, "SpazcatDrive2")
+        os.makedirs(mp)
+        loc = cloud("Spazcat Drive", "https://drive.spazcat.com/dav/", mp)
+        found = self._tidy([loc])
+        self.assertEqual([(f["kind"], f["target"], f["also"]) for f in found],
+                         [("move", os.path.join(self.home, "SpazcatDrive"),
+                           os.path.join(self.mnt, "SpazcatDrive"))])
+        self.assertEqual(self._tidy([loc], kept=[mp]), [])
+        # new drives in home: the numbered folder still gets ~/SpazcatDrive offered
+        found = self._tidy([loc], prefer="home")
+        self.assertEqual((found[0]["target"], found[0]["also"]),
+                         (os.path.join(self.home, "SpazcatDrive"), ""))
+
+    def test_leftover_folders(self):
+        mp = os.path.join(self.mnt, "SpazcatDrive")
+        os.makedirs(mp)
+        loc = cloud("Spazcat Drive", "https://drive.spazcat.com/dav/", mp)
+        empty = os.path.join(self.home, "SpazcatDrive2")
+        full = os.path.join(self.home, "SpazcatDrive")
+        other = os.path.join(self.home, "Music")
+        for d in (empty, full, other):
+            os.makedirs(d)
+        with open(os.path.join(full, "note.txt"), "w") as fh:
+            fh.write("x")
+        found = {f["path"]: f for f in self._tidy([loc])}
+        self.assertEqual(set(found), {empty, full})
+        self.assertTrue(found[empty]["empty"])
+        self.assertFalse(found[full]["empty"])
+        self.assertTrue(duplicates.remove_leftover(empty))
+        self.assertFalse(duplicates.remove_leftover(full))
+        self.assertTrue(os.path.exists(full))
+        self.assertEqual({f["path"] for f in self._tidy([loc], extra_skip=[full])}, set())
+
+    def test_recorded_old_mount_point(self):
+        mp = os.path.join(self.mnt, "SpazcatDrive")
+        os.makedirs(mp)
+        old = os.path.join(self.home, "Cloud stuff")
+        os.makedirs(old)
+        loc = cloud("Spazcat Drive", "https://drive.spazcat.com/dav/", mp)
+        self.assertEqual([f["path"] for f in self._tidy([loc], old_mounts=[old])], [old])

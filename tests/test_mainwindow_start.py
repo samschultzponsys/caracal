@@ -74,3 +74,53 @@ class StartTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TidyTest(unittest.TestCase):
+    def test_numbered_drive_folder_offered_rename(self):
+        """Sam's ~/SpazcatDrive2: Explorer shows ⚑ and offers renaming it SpazcatDrive."""
+        from caracal import duplicates, mainwindow
+        from caracal.user_mounts import Location
+        from PySide6.QtWidgets import QMessageBox
+        tmp = tempfile.mkdtemp()
+        QSettings.setPath(QSettings.NativeFormat, QSettings.UserScope, os.path.join(tmp, "cfg"))
+        mp = os.path.join(tmp, "SpazcatDrive2")
+        os.makedirs(mp)
+        loc = Location({"id": "l1", "name": "Spazcat Drive", "kind": "cloud",
+                        "mount_point": mp}, state="connected")
+        env = {"HOME": tmp, "XDG_DATA_HOME": os.path.join(tmp, "data"),
+               "XDG_CONFIG_HOME": os.path.join(tmp, "cfg"), "XDG_CACHE_HOME": os.path.join(tmp, "c")}
+        moved = []
+        shown = []
+
+        def fake_exec(box):
+            shown.append(box.text())
+            box._clicked = box.buttons()[0]       # "Rename"
+            return 0
+        with unittest.mock.patch.dict(os.environ, env), \
+                unittest.mock.patch.object(mainwindow.MainWindow, "_gather_state",
+                                           staticmethod(lambda: ([], [], [loc]))), \
+                unittest.mock.patch.object(mainwindow.MainWindow, "_check_deps", lambda self: None), \
+                unittest.mock.patch.object(duplicates.fsinfo, "is_mounted", lambda p: False), \
+                unittest.mock.patch.object(QMessageBox, "exec", fake_exec), \
+                unittest.mock.patch.object(QMessageBox, "clickedButton",
+                                           lambda box: getattr(box, "_clicked", None)), \
+                unittest.mock.patch.object(mainwindow.MainWindow, "_move_location_to",
+                                           lambda self, l, t, p=None: moved.append(t)):
+            w = mainwindow.MainWindow(start_in_tray=True)
+            w.settings.setValue("locations/root", "home")
+            w.check_tidy(notify=False)
+            for _ in range(200):
+                app.processEvents()
+                if w.tidy_items:
+                    break
+                import time
+                time.sleep(0.02)
+            self.assertEqual([i["kind"] for i in w.tidy_items], ["move"])
+            x = w.open_explorer(tmp)
+            self.assertFalse(x.tidy_btn.isHidden())
+            self.assertIn("SpazcatDrive2", x.tidy_btn.text())
+            x._tidy_clicked()
+            self.assertEqual(moved, [os.path.join(tmp, "SpazcatDrive")])
+            self.assertIn("Rename the folder", shown[0])
+            x.close()

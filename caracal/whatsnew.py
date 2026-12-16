@@ -33,6 +33,8 @@ SINCE = {
     # 4.2
     "editor/open_text": "4.2", "features/notepad_edit": "4.2", "editor/tabs": "4.2",
     "editor/color": "4.2", "editor/check": "4.2",
+    # 4.3
+    "features/tidy_check": "4.3",
 }
 
 # things that do nothing until you set them up: (since, title, what to do, action)
