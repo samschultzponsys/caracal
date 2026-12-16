@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Caracal Notepad
+GenericName=Text Editor
+Comment=Edit text files; colours and checks JSON, YAML and other config files
+Keywords=text;editor;notepad;json;yaml;config;
+Exec=caracal --edit %F
+Icon=com.spazcat.Caracal
+Terminal=false
+MimeType=text/plain;application/json;application/x-yaml;application/yaml;text/x-yaml;application/toml;application/xml;text/xml;text/markdown;text/x-log;text/csv;application/x-shellscript;text/x-python;text/x-python3;application/x-desktop;text/x-ini;
+Categories=Qt;Utility;TextEditor;
+StartupWMClass=caracal
+StartupNotify=true

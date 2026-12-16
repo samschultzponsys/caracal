@@ -4,7 +4,8 @@
 
 A Windows Explorer-style file manager and network drive tool for Linux: map SMB, NFS,
 SFTP, FTP and WebDAV locations like **Map network drive** on Windows, browse them in an
-Explorer-style window, and search them instantly.
+Explorer-style window, search them instantly, and edit config files in a Notepad that
+colours JSON and YAML and points out (and fixes) mistakes.
 
 Caracal creates persistent kernel mounts as systemd `.mount` / `.automount`
 units. It never edits `/etc/fstab`, and it shows existing fstab network mounts
@@ -98,6 +99,7 @@ install if something was removed.
 | Open/Save dialogs in other apps | `xdg-desktop-portal`, `python3-gobject` | `xdg-desktop-portal`, `python3-gi` | recommended |
 | Find servers on the network | `avahi-tools` | `avahi-utils` | recommended |
 | List SMB shares, test SMB connections | `samba-client` | `smbclient` | recommended |
+| Full YAML check in Caracal Notepad | `python3-pyyaml` | `python3-yaml` | recommended |
 | Tray icon on GNOME | `gnome-shell-extension-appindicator` | `gnome-shell-extension-appindicator` | recommended on Fedora GNOME, suggested on Debian |
 
 You also need a polkit authentication agent. Every major desktop includes one.
@@ -465,6 +467,42 @@ service (`~/.config/systemd/user/caracal-<id>.service`) and can reconnect when y
 sign in. Passwords are stored in files only you can read (rclone's obscured, 0600). SSH
 keys and the SSH agent are recommended for SFTP.
 
+## Caracal Notepad
+
+A simple text editor that works like Windows Notepad: File, Edit, Format and View
+menus, Find / Replace (Ctrl+F, Ctrl+H), Go to line (Ctrl+G), word wrap, font, zoom
+(Ctrl + wheel), Time/Date (F5), and a status bar with line and column, line endings
+(LF / CRLF, kept as the file had them) and encoding (UTF-8, UTF-8 with BOM, UTF-16,
+Windows-1252, Latin-1; kept when saving).
+
+**Opening it:** Enter or double-click on a text file in Caracal Explorer (text, JSON,
+YAML, XML, TOML, INI/config, Markdown, logs, scripts…), right-click → **Edit in Notepad**,
+**Caracal Notepad** in your app menu, or `caracal --edit FILE…`. To open text files with
+it everywhere, not just in Caracal: Notepad → Tools → **Make Caracal Notepad the default
+for text files**. Turn the Explorer behaviour off in Preferences → Features → Notepad.
+
+**Tabs** are off by default: every file gets its own window, like Notepad. Turn them on
+in View → Tabs (or Preferences → Features → Notepad) and files open as tabs in one window.
+
+**Colours and mistakes.** The kind of file is picked from its name, or from what's in it
+for `.txt` files and new documents (Format → Language to choose it yourself). JSON, YAML,
+Markdown and common code and config files are coloured. JSON, YAML, XML, TOML and Python
+are checked as you type: mistakes get a red (error) or amber (warning) underline and a dot
+next to the line, hovering shows what's wrong, and a bar at the bottom explains it with a
+**Fix** button and **Fix all**. F8 / Shift+F8 step through them. Every fix can be undone.
+
+| Mistake | Fixed automatically |
+|---|---|
+| JSON: comma after the last item, comments, single or curly quotes, names without quotes, a missing comma, `True`/`None`, `+1`/`.5`/`0x10`, a lone backslash (`"C:\Users"`), a bracket never closed | yes |
+| JSON: the same name twice | warning only |
+| YAML: tabs used for indenting, a line indented under one that already has a value, indentation that doesn't line up with anything above, `key:value` without a space, `-item` without a space, a value containing `: ` | yes |
+| YAML: the same key twice at one level; anything else PyYAML rejects | reported |
+| XML, TOML, Python syntax errors | reported |
+
+`tsconfig.json`, VS Code settings and `.jsonc` files may have comments and trailing
+commas. Tools → **Format document** re-indents JSON (values are kept exactly as written),
+and **Put JSON on one line** minifies it.
+
 ## Instant search
 
 Searching a network share normally means the file manager crawls the whole share
@@ -533,6 +571,10 @@ caracal --disconnect-all
 
 ```bash
 caracal --search "budget ext:xlsx"
+```
+
+```bash
+caracal --edit ~/config.yaml
 ```
 
 A drive can be named by its name, its local folder, or its id. Connect and

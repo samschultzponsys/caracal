@@ -2,7 +2,7 @@
 # Copyright 2026 Spazcat Enterprises
 # SPDX-License-Identifier: Apache-2.0
 """Start the real app the way a user would (main window with network drives, an Explorer
-window, its pages, Preferences, quick look, split view) and fail on any Python error.
+window, its pages, Preferences, quick look, split view, Notepad) and fail on any Python error.
 Release builds run it against the *installed* package (--installed) before publishing, so
 a version that can't start never reaches anyone. 3.8 would have been caught here."""
 
@@ -103,6 +103,22 @@ if win is not None:
         d.pages.search.setText("")
         d.reject()
     step("preferences", prefs)
+
+    def notepad():
+        from caracal.editor import window as notepad_w
+        cfg = os.path.join(tmp, "Documents", "config.json")
+        with open(cfg, "w") as fh:
+            fh.write('{"a": 1,}\n')
+        n = notepad_w.open_paths([cfg])
+        spin(600)
+        doc = n.doc()
+        if not doc.problems:
+            errors.append("notepad: the trailing comma in config.json wasn't reported")
+        doc.fix_all()
+        doc.format_document()
+        n.findbar.open(True)
+        n.close()
+    step("notepad", notepad)
     step("refresh", lambda: win.refresh())
     spin(1500)
 

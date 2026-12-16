@@ -14,6 +14,8 @@ install:
 	install -m 0644 caracal/*.py $(DATADIR)/caracal/caracal/
 	install -d $(DATADIR)/caracal/caracal/explorer
 	install -m 0644 caracal/explorer/*.py $(DATADIR)/caracal/caracal/explorer/
+	install -d $(DATADIR)/caracal/caracal/editor
+	install -m 0644 caracal/editor/*.py $(DATADIR)/caracal/caracal/editor/
 	install -m 0644 CHANGELOG.md $(DATADIR)/caracal/CHANGELOG.md
 	install -D -m 0755 bin/caracal $(DESTDIR)$(PREFIX)/bin/caracal
 	ln -sf caracal $(DESTDIR)$(PREFIX)/bin/catamount
@@ -23,6 +25,7 @@ install:
 	install -D -m 0644 data/$(APPID).policy $(DATADIR)/polkit-1/actions/$(APPID).policy
 	install -D -m 0644 data/$(APPID).desktop $(DATADIR)/applications/$(APPID).desktop
 	install -D -m 0644 data/$(APPID).Explorer.desktop $(DATADIR)/applications/$(APPID).Explorer.desktop
+	install -D -m 0644 data/$(APPID).Notepad.desktop $(DATADIR)/applications/$(APPID).Notepad.desktop
 	install -D -m 0644 data/$(APPID).metainfo.xml $(DATADIR)/metainfo/$(APPID).metainfo.xml
 	install -D -m 0644 data/icons/hicolor/scalable/apps/$(APPID).svg $(DATADIR)/icons/hicolor/scalable/apps/$(APPID).svg
 	install -D -m 0644 data/icons/hicolor/symbolic/apps/$(APPID)-symbolic.svg $(DATADIR)/icons/hicolor/symbolic/apps/$(APPID)-symbolic.svg

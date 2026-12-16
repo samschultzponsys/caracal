@@ -1,5 +1,5 @@
 Name:           caracal
-Version:        4.1
+Version:        4.2
 Release:        1
 Summary:        Map SMB and NFS network drives as persistent systemd mounts
 License:        Apache-2.0
@@ -46,6 +46,8 @@ Recommends:     rclone
 Recommends:     fuse3
 Recommends:     udisks2
 Recommends:     xdg-utils
+# Caracal Notepad: full YAML syntax check
+Recommends:     python3-pyyaml
 # Resolve .local (mDNS) server names
 Recommends:     nss-mdns
 # Browse the network and test connections (optional)
@@ -96,6 +98,7 @@ pkill -USR1 -x catamount >/dev/null 2>&1 || :
 %{_datadir}/polkit-1/actions/com.spazcat.Caracal.policy
 %{_datadir}/applications/com.spazcat.Caracal.desktop
 %{_datadir}/applications/com.spazcat.Caracal.Explorer.desktop
+%{_datadir}/applications/com.spazcat.Caracal.Notepad.desktop
 %{_metainfodir}/com.spazcat.Caracal.metainfo.xml
 %{_datadir}/icons/hicolor/scalable/apps/com.spazcat.Caracal.svg
 %{_datadir}/icons/hicolor/symbolic/apps/com.spazcat.Caracal-symbolic.svg

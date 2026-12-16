@@ -2684,7 +2684,26 @@ class ExplorerWindow(QMainWindow):
         if app is not None:
             app.launch([path])
             return
+        if features.on("editor/open_text") and self._is_text(path):
+            self.edit_file(path)
+            return
         QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    def _is_text(self, path):
+        from caracal.editor import window as notepad
+        try:
+            mt = QMimeDatabase().mimeTypeForFile(path, QMimeDatabase.MatchExtension
+                                                 if fsinfo.is_remote(path) else
+                                                 QMimeDatabase.MatchDefault)
+            return notepad.is_text_file(path, mt.name(), mt.allAncestors())
+        except Exception:
+            return False
+
+    def edit_file(self, path):
+        """Open a file in Caracal Notepad (same process, so it opens instantly)."""
+        from caracal.editor import window as notepad
+        notepad.controller = self.ctl
+        notepad.open_paths([path])
 
     def open_with(self, path):
         dlg = OpenWithDialog(path, self)
@@ -3236,7 +3255,12 @@ class ExplorerWindow(QMainWindow):
             m.addAction("Open in new tab", lambda: self.new_tab(one))
             m.addAction("Open in new window", lambda: self.ctl.open_explorer(one))
         if one and fsinfo.isfile(one):
+            if features.on("features/notepad_edit") and self._is_text(one):
+                m.addAction(_edit_icon(), "Edit in Notepad", lambda: self.edit_file(one))
             ow = m.addMenu("Open with")
+            ow.addAction(_edit_icon(), "Caracal Notepad",
+                         lambda: self.edit_file(one))
+            ow.addSeparator()
             mt = QMimeDatabase().mimeTypeForFile(one, QMimeDatabase.MatchExtension if fsinfo.is_remote(one)
                                                  else QMimeDatabase.MatchDefault)
             for app in openwith.apps_for([mt.name()] + mt.allAncestors())[:12]:
@@ -4110,6 +4134,15 @@ class ExplorerWindow(QMainWindow):
         if self._drives_changed in self.ctl.drive_listeners:
             self.ctl.drive_listeners.remove(self._drives_changed)
         super().closeEvent(event)
+
+
+def _edit_icon():
+    from PySide6.QtGui import QIcon
+    for name in ("accessories-text-editor", "text-editor", "document-edit"):
+        icon = QIcon.fromTheme(name)
+        if not icon.isNull():
+            return icon
+    return theme.get().icon("file")
 
 
 SORT_ROLE = Qt.UserRole + 1   # search results: value to sort by

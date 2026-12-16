@@ -953,6 +953,9 @@ class MainWindow(QMainWindow):
         self.search_window.open_search(query, folder)
 
     def quit(self):
+        from caracal.editor import window as notepad
+        if not notepad.close_all():       # unsaved Notepad changes: the user cancelled
+            return
         self.save_session()
         from caracal import settings_io
         settings_io.bounded(settings_io.sync_out, self.settings)
@@ -2021,7 +2024,8 @@ class MainWindow(QMainWindow):
         self.restart()
 
     def busy_with_files(self):
-        return any(w.active_ops() for w in self.explorers)
+        from caracal.editor import window as notepad
+        return any(w.active_ops() for w in self.explorers) or notepad.unsaved()
 
     def restart_for_update(self, request=""):
         """The installed files changed (package upgrade, or a newer version was launched):
@@ -2037,6 +2041,10 @@ class MainWindow(QMainWindow):
         if self.busy_with_files():
             for w in list(self.explorers):
                 w.status.setText("Caracal was updated. It restarts when file operations finish.")
+            from caracal.editor import window as notepad
+            for w in notepad.windows():
+                w.statusBar().showMessage("Caracal was updated. It restarts once your Notepad "
+                                          "changes are saved or closed.", 2500)
             QTimer.singleShot(2000, self._retry_restart)
             return
         self.restart()
@@ -2051,8 +2059,12 @@ class MainWindow(QMainWindow):
         self._restarting = True
         from PySide6.QtCore import QProcess
         from caracal.app import release_instance_lock, save_restore_state
+        from caracal.editor import window as notepad
+        request = getattr(self, "_restart_request", "")
+        if not request and notepad.open_files():      # reopen Notepad's files too
+            request = "\t".join(["edit"] + notepad.open_files())
         save_restore_state([w.restore_state() for w in self.explorers if w.isVisible()],
-                           getattr(self, "_restart_request", ""))
+                           request)
         release_instance_lock()
         launcher = "/usr/bin/caracal"
         args = ["--restore"]

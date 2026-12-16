@@ -108,6 +108,7 @@ def main(argv=None):
         return cli.main(argv)
     search = cli.search_window_args(argv)   # (query, folder) or None
     explore = cli.explorer_args(argv)       # path ("" = default start) or None
+    edit = cli.edit_args(argv)              # files for Notepad, or None
     start_in_tray = "--tray" in argv or "--explorer-service" in argv
     restore = take_restore_state() if "--restore" in argv else None
 
@@ -119,7 +120,9 @@ def main(argv=None):
     app.setQuitOnLastWindowClosed(False)  # the tray keeps us alive; MainWindow decides
 
     # Single instance: a second launch just brings the first window forward.
-    if explore is not None:
+    if edit is not None:
+        message = "\t".join(["edit"] + edit)
+    elif explore is not None:
         message = "explore\t%s" % explore
     elif search is not None:
         message = "search\t%s\t%s" % (search[1], search[0])
@@ -159,11 +162,12 @@ def main(argv=None):
     from PySide6.QtCore import QSettings, QTimer
     from caracal import settings_io
     settings_io.bounded(settings_io.sync_in, QSettings("caracal", "caracal"))
-    explorer_start = restore is None and (explore is not None or (
+    explorer_start = restore is None and edit is None and (explore is not None or (
         not start_in_tray and search is None and
         setting(QSettings("caracal", "caracal"), "explorer_mode")))
     try:
-        win = MainWindow(start_in_tray=start_in_tray or explorer_start or restore is not None,
+        win = MainWindow(start_in_tray=start_in_tray or explorer_start or restore is not None
+                         or edit is not None,
                          search=search)
     except Exception:
         text = crashlog.format_exc(*sys.exc_info())
@@ -180,6 +184,10 @@ def main(argv=None):
         win.enter_safe_mode()
     QTimer.singleShot(20000, lambda: crashlog.clear_pending() if safe else crashlog.start_ok())
     app.aboutToQuit.connect(crashlog.clear_pending)
+    from caracal.editor import window as notepad
+    notepad.controller = win
+    if edit is not None and restore is None:
+        QTimer.singleShot(0, lambda: notepad.open_paths(edit))
     if explorer_start:
         QTimer.singleShot(0, lambda: win.open_explorer(explore) if explore
                           else win.open_explorer_or_restore())
@@ -200,7 +208,9 @@ def main(argv=None):
     _apply_defaults(win)
 
     def handle(msg):
-        if msg.startswith("explore\t"):
+        if msg == "edit" or msg.startswith("edit\t"):
+            notepad.open_paths(msg.split("\t")[1:])
+        elif msg.startswith("explore\t"):
             path = msg.split("\t", 1)[1]
             win.open_explorer(path) if path else win.open_explorer_or_restore()
         elif msg.startswith("search\t"):

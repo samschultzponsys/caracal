@@ -30,6 +30,9 @@ SINCE = {
     "features/low_space": "4.0",
     # 4.1
     "features/offline_sync_on_connect": "4.1", "features/offline_nav": "4.1",
+    # 4.2
+    "editor/open_text": "4.2", "features/notepad_edit": "4.2", "editor/tabs": "4.2",
+    "editor/color": "4.2", "editor/check": "4.2",
 }
 
 # things that do nothing until you set them up: (since, title, what to do, action)

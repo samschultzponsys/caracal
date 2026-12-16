@@ -2,6 +2,47 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-16 — v4.2: Caracal Notepad
+
+Sam asked for a native Notepad-like editor: tabs optional (default off), colours and
+"offer correction" for JSON/YAML; then: errors must show, right-click to open, and Enter on
+a text file should open it.
+- caracal/editor/formats.py (no Qt): detect(name, text) → language id (from_name, else
+  sniff content); check(lang, text) → Problems (line/col/start/length, severity, fix label,
+  edits=[(start,end,new)]); fix_all re-checks up to 5 rounds; format_json re-emits tokens
+  (values byte-for-byte), indent 0 = minify. JSON has its own forgiving tokenizer/parser
+  so it reports each mistake with a fix (trailing comma, comments, ' or curly quotes,
+  unquoted names, missing comma/colon, True/None, +1/.5/0x10, bad escapes like C:\Users,
+  unclosed bracket, extra closer); json.loads is the final word when it finds nothing.
+  "jsonc" (tsconfig, VS Code settings, .jsonc/.json5) allows comments + trailing commas.
+  YAML: own line-based checker (tabs — a tab's width is guessed to line up with a level;
+  over-indent under a "key: value" line; dedent to no level → snaps to the nearest, ties
+  go shallower; key:value; -item; ": " inside a plain value → quote it; duplicate keys),
+  skips block scalars, multi-line flow and quoted values; PyYAML (optional, Recommends)
+  runs only when nothing fixable is left, with custom tags ignored. XML (expat), TOML
+  (tomllib), Python (compile) report only.
+- caracal/editor/highlight.py: JSON/YAML/Markdown highlighters; others via codeview.
+- caracal/editor/window.py: NotepadWindow (QTabWidget; tab bar hidden unless editor/tabs
+  or >1 tab), Doc (TextEdit with gutter: line numbers auto for code + red/amber dots;
+  wavy underlines via extra selections; tooltips; ProblemBar with Fix / Fix all / ‹ ›),
+  FindBar. decode()/encode() keep encoding (utf-8, -sig, utf-16, cp1252, latin-1) and EOL.
+  open_paths(): already-open → focus; tabs on → last active window; off → new window
+  (unless the near window is a pristine Untitled). Reload on focus when changed on disk.
+  is_text_file() decides Explorer's Enter/double-click (features editor/open_text).
+- Wiring: cli.edit_args (--edit/--notepad), app.py message "edit\t<paths…>" to the running
+  instance; mainwindow.quit() asks Notepad first (close_all); busy_with_files() includes
+  unsaved Notepad docs so update restarts wait; restart passes open Notepad files as the
+  restart request. Explorer: open_file → edit_file for text, right-click "Edit in Notepad"
+  + "Caracal Notepad" atop Open with. data/com.spazcat.Caracal.Notepad.desktop (visible,
+  MimeType text/plain, json, yaml…), icons.DESKTOP_IDS includes it.
+- Features (section "Notepad"): editor/open_text, features/notepad_edit, editor/tabs
+  (off), editor/color, editor/check, editor/wrap, editor/statusbar. Other keys:
+  editor/font, zoom, indent, line_numbers (auto|on|off), geometry, recent, last_dir.
+- Tests: tests/test_editor_formats.py, tests/test_editor_ui.py; smoke test opens a broken
+  config.json in Notepad, fixes and formats it.
+Open: not tried on a real desktop yet (only offscreen). YAML checker is heuristic; flow
+mappings spanning lines and multi-line plain scalars are skipped rather than checked.
+
 ## 2026-12-16 — v4.1: Give access to NFS/SMB/both + offline extras
 
 - shareplan.py (no Qt): recommend(oses) → nfs (Linux only / nothing ticked) | smb (no Linux)

@@ -26,6 +26,8 @@ Optional, used if installed (not bundled):
   encrypt the search index (AES-256-GCM).
 - **secret-tool** (libsecret / libsecret-tools) — LGPL-2.1-or-later. Run as a separate
   program to keep the index key in the desktop keyring.
+- **PyYAML** (python3-pyyaml / python3-yaml) — MIT. Imported by Caracal Notepad for a
+  full YAML syntax check on top of its own checks.
 - **7-Zip** (7zip / p7zip) — LGPL-2.1-or-later with the unRAR restriction. Run as a
   separate program for the 7-Zip menu.
 - **ffprobe** (ffmpeg) and **pdfinfo** (poppler-utils) — run as separate programs for

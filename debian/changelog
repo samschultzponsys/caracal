@@ -1,3 +1,11 @@
+caracal (4.2) unstable; urgency=medium
+
+  * Caracal Notepad: a simple text editor (one window per file, optional
+    tabs) that colours JSON, YAML and code, underlines mistakes as you type
+    and offers fixes. Opens from Explorer with Enter or Edit in Notepad.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Wed, 16 Dec 2026 21:00:00 +0000
+
 caracal (4.1) unstable; urgency=medium
 
   * Give access to: asks who will open the folder and shares it over NFS,

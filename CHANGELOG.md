@@ -2,6 +2,18 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [4.2] - 2026-12-16
+
+### Added
+- **Caracal Notepad**, a simple text editor that works like Windows Notepad (Find / Replace, Go to line, word wrap, font, zoom, Time/Date) and keeps each file's line endings and encoding.
+- **Opens from Explorer:** press Enter or double-click a text, JSON, YAML, config or log file, or right-click → **Edit in Notepad**. It's also in your app menu, and Tools → **Make Caracal Notepad the default** makes it open text files everywhere.
+- **Colours for JSON, YAML, Markdown and code**, picked from the file name or, for `.txt` files and new documents, from what's in them.
+- **Mistakes underlined as you type** in JSON, YAML, XML, TOML and Python. A bar explains each one in plain words with a **Fix** button and **Fix all**; every fix can be undone. It catches, for example, a comma after the last item, comments or single quotes in JSON, a lone backslash in a Windows path, tabs or misaligned indentation in YAML, `key:value` without a space, and the same key twice.
+- **Format document** re-indents JSON without changing any values; **Put JSON on one line** minifies it.
+- **Tabs (optional, off by default):** View → Tabs opens files as tabs in one window instead of one window each.
+
+All Notepad switches are in Preferences → Features → Notepad.
+
 ## [4.1] - 2026-12-16
 
 ### Added

@@ -19,7 +19,7 @@ class Feature:
 
 SECTIONS = ("Navigation pane", "Address bar and search", "Files and folders", "Views and previews",
             "Copying and moving", "Tools", "Split view", "Tags", "Windows and sessions", "Mouse and keyboard",
-            "Open/Save dialog", "Network drives", "Cloud drives", "Safety and updates")
+            "Open/Save dialog", "Notepad", "Network drives", "Cloud drives", "Safety and updates")
 
 FEATURES = (
     # navigation pane
@@ -133,6 +133,20 @@ FEATURES = (
     Feature("features/dialog_enter_opens", "Open/Save dialog", "Enter opens a folder (instead of choosing it)"),
     Feature("features/dialog_quick_look", "Open/Save dialog", "Quick look with Space"),
     Feature("features/dialog_recent", "Open/Save dialog", "Recent files in the dialog"),
+    # notepad
+    Feature("editor/open_text", "Notepad", "Open text files in Caracal Notepad",
+            "Enter or double-click on a text, JSON, YAML, config or log file in Explorer opens "
+            "it in Caracal Notepad. Off: your desktop's default app. (To use Notepad outside "
+            "Caracal too: Notepad → Tools → Make Caracal Notepad the default.)"),
+    Feature("features/notepad_edit", "Notepad", "“Edit in Notepad” in the right-click menu"),
+    Feature("editor/tabs", "Notepad", "Tabs (open files as tabs in one window)",
+            "Off: every file gets its own window, like Windows Notepad.", default=False),
+    Feature("editor/color", "Notepad", "Colour code JSON, YAML and other code"),
+    Feature("editor/check", "Notepad", "Point out mistakes as I type and offer fixes",
+            "JSON, YAML, XML, TOML and Python: mistakes are underlined, with a bar that says "
+            "what's wrong and a Fix button."),
+    Feature("editor/wrap", "Notepad", "Word wrap"),
+    Feature("editor/statusbar", "Notepad", "Status bar (line, column, line endings, encoding)"),
     # network drives
     Feature("features/nfs_tip", "Network drives", "Tip when a faster NFS connection is available"),
     Feature("features/mount_warnings", "Network drives", "Warn me when a network mount gets stuck"),

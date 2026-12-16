@@ -32,7 +32,7 @@ APP_ICON_CHOICES = (("caracal", "Caracal (cat-eared network folder)"),
                     ("folder-cat", "Folder with cat ears"),
                     ("theme", "From my theme (theme pack or icon theme)"),
                     ("custom", "Custom image…"))
-DESKTOP_IDS = (APP_ID, APP_ID + ".Explorer")
+DESKTOP_IDS = (APP_ID, APP_ID + ".Explorer", APP_ID + ".Notepad")
 OVERRIDE_MARK = "X-Caracal-Icon-Override=true"
 
 

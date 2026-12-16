@@ -18,6 +18,7 @@ USAGE = """Usage: caracal [OPTION]
   --connect DRIVE        Connect a drive (by name, local folder or id).
   --search QUERY         Search the local index and print matching paths.
   --explorer [FOLDER]    Open a File Explorer window.
+  --edit [FILE...]       Open files in Caracal Notepad (--notepad works too).
   --search-window [--folder DIR] [QUERY]
                          Open the instant search window.
   --disconnect DRIVE     Disconnect a drive.
@@ -43,6 +44,22 @@ def explorer_args(argv):
         from urllib.parse import unquote, urlparse
         target = unquote(urlparse(target).path)
     return os.path.abspath(os.path.expanduser(target))
+
+
+def edit_args(argv):
+    """Files to open in Notepad ([] = a blank window), or None if Notepad wasn't asked for."""
+    flag = "--edit" if "--edit" in argv else ("--notepad" if "--notepad" in argv else None)
+    if flag is None:
+        return None
+    out = []
+    for a in argv[argv.index(flag) + 1:]:
+        if a.startswith("--"):
+            continue
+        if a.startswith("file://"):
+            from urllib.parse import unquote, urlparse
+            a = unquote(urlparse(a).path)
+        out.append(os.path.abspath(os.path.expanduser(a)))
+    return out
 
 
 def search_window_args(argv):
