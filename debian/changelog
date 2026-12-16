@@ -1,3 +1,13 @@
+caracal (4.1) unstable; urgency=medium
+
+  * Give access to: asks who will open the folder and shares it over NFS,
+    SMB or both.
+  * Offline copies: default to /mnt/Offline (next to the drives), listed in
+    the navigation pane, can be moved, sync when their drive connects,
+    optional ask-where and size limit.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Wed, 16 Dec 2026 18:00:00 +0000
+
 caracal (4.0) unstable; urgency=medium
 
   * Safe start, crash reports and going back a version; releases are

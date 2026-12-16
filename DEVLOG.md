@@ -2,7 +2,7 @@
 
 Working notes for the next session. Newest first.
 
-## 2026-12-16 — after 4.0: Give access to NFS/SMB/both + offline extras
+## 2026-12-16 — v4.1: Give access to NFS/SMB/both + offline extras
 
 - shareplan.py (no Qt): recommend(oses) → nfs (Linux only / nothing ticked) | smb (no Linux)
   | both; smb_shares/nfs_shares/shared() read the helper's files; detect() = avahi-browse
@@ -22,14 +22,14 @@ Working notes for the next session. Newest first.
   sync on connect (features/offline_sync_on_connect; mainwindow._offline_reconnect every
   15 s and after refresh, reads the mount table only so automounts aren't woken),
   offline/ask_where, offline/limit_gb. The offline prefs are on the Network drives page
-  (old messages said Explorer; fixed).
+  (old messages said Explorer; fixed). Released as 4.1 with the /mnt/Offline default.
 
 ## 2026-12-16 — after 4.0: offline root follows locations/root
 
 - offline.root(settings): offline/root if set, else default_root(locations/root) →
   /mnt/Offline ("mnt", the default) or ~/Offline ("home"). keep_offline makes /mnt/Offline
   via ctl._with_folder (helper user-folder) before offline.add. Existing pairs untouched.
-  Prefs placeholder follows the loc_root combo. Unreleased.
+  Prefs placeholder follows the loc_root combo. Released in 4.1.
 
 ## 2026-12-16 — v4.0: the big one (23 items)
 

@@ -2,7 +2,7 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
-## [Unreleased]
+## [4.1] - 2026-12-16
 
 ### Added
 - **Give access to… picks NFS, SMB or both.** Tick who will open the folder (Windows PCs, Macs, Linux computers, phones), or click **Look at my network** to tick what's around. Caracal recommends NFS for Linux only (fastest), SMB for Windows, Macs and phones, or both for a mix; you can override it. NFS shares are limited to the computers you name, or your local network.
