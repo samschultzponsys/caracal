@@ -100,6 +100,11 @@ install if something was removed.
 | Find servers on the network | `avahi-tools` | `avahi-utils` | recommended |
 | List SMB shares, test SMB connections | `samba-client` | `smbclient` | recommended |
 | Full YAML check in Caracal Notepad | `python3-pyyaml` | `python3-yaml` | recommended |
+| Convert music and video (and a fallback for pictures) | `ffmpeg-free` (or RPM Fusion `ffmpeg` for H.265) | `ffmpeg` | required (installed with the package) |
+| Convert pictures (most formats) | `ImageMagick` | `imagemagick` | recommended |
+| Convert to / from JPEG XL | `libjxl-utils` | `libjxl-tools` | recommended |
+| Convert to / from HEIC | `libheif-tools` (+ RPM Fusion `libheif-freeworld` to write HEIC) | `libheif-examples`, `libheif-plugin-x265`, `libheif-plugin-libde265` | recommended |
+| Convert to / from AVIF and WebP | `libavif-tools`, `libwebp-tools` | `libavif-bin`, `webp` | recommended |
 | Tray icon on GNOME | `gnome-shell-extension-appindicator` | `gnome-shell-extension-appindicator` | recommended on Fedora GNOME, suggested on Debian |
 
 You also need a polkit authentication agent. Every major desktop includes one.
@@ -466,6 +471,43 @@ per-user mounts, so no admin password is needed. Each is a systemd user
 service (`~/.config/systemd/user/caracal-<id>.service`) and can reconnect when you
 sign in. Passwords are stored in files only you can read (rclone's obscured, 0600). SSH
 keys and the SSH agent are recommended for SFTP.
+
+### Convert pictures, music and videos
+
+Right-click files in Explorer → **Convert to** and pick a format. Several files convert at
+once, with a progress window and Cancel; the new files appear next to the originals
+(`photo.heic` → `photo.jpg`, or `photo (2).jpg` if that name is taken) and are selected
+when it's done. Ctrl+Z removes them again.
+
+- **Pictures:** JPEG, PNG, WebP, AVIF, JPEG XL, HEIC, TIFF, GIF and BMP, from any of those
+  plus camera RAW, PSD and SVG (with ImageMagick). Photos are turned upright using the
+  camera's orientation, and JPEGs keep their details (date taken, camera, location).
+  **JPEG → JPEG XL repacks the JPEG without any loss** (about 20% smaller, and it can be
+  turned back into the exact original JPEG).
+- **Music:** MP3, AAC (.m4a), Opus, Ogg Vorbis, FLAC and WAV, keeping tags and, where the
+  format allows, the cover picture.
+- **Video:** MP4 (H.264), MP4 (H.265), WebM (VP9), MKV (AV1), MKV with the same streams
+  (fast, no quality loss), animated GIF, or **sound only** in any music format.
+
+**Convert and remove original** (same menu) checks every new file before it removes the
+original: the new file must open, pictures must have the same size in pixels, and music
+and videos must have the same length (within a second or 1%) and the same sound tracks.
+With **Thorough check** (on by default) the whole new file is decoded first — every pixel
+or every frame — using a decoder that fails on damaged files. Originals go to the Trash
+(or are deleted for good, if you choose that in **More options…**). If anything doesn't
+match, the original is kept and the Details list says why.
+
+**More options…** chooses the quality (smaller files, balanced, best), a folder to save
+into, what happens to the originals, whether new files get the originals' dates, the
+thorough check, and lossless JPEG → JPEG XL. The menu's quick actions use the same
+settings.
+
+Nothing is bundled: Caracal uses the best converter installed — the format's own tool
+(`cjxl`, `avifenc`, `heif-enc`, `cwebp`), ImageMagick, FFmpeg, or Qt — and greys out a
+format (with the package to install in its tooltip) when nothing can write it. Fedora's
+own libheif can read but not write HEIC (install `libheif-freeworld` from RPM Fusion), and
+Fedora's `ffmpeg-free` has no H.265 encoder (use RPM Fusion's `ffmpeg`). Turn the menu off
+in Preferences → Features → Files and folders.
 
 ## Caracal Notepad
 

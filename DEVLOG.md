@@ -2,6 +2,48 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-16 — v4.3: Convert to (pictures, music, video) + convert and remove original
+
+Sam asked for right-click conversions (HEIC, JPEG XL, WebP… then audio and video), plus
+"convert and delete original" with verification that the conversion worked.
+- caracal/convert.py (no Qt at import): targets (IMAGE/AUDIO/VIDEO_TARGETS, keyed
+  (kind, key)), tool discovery (all lru_cached: magick/convert -list format, ffmpeg
+  -encoders, heif-enc/heif-dec --list-encoders/--list-decoders, Qt reader/writer formats),
+  availability(target) → (ok, why, install hint). Pictures: ENCODERS per format, best first
+  (cjxl, avifenc, heif-enc, cwebp → ImageMagick → FFmpeg → Qt); input is the original when
+  the encoder reads it and the JPEG isn't EXIF-rotated, else a PNG from decode_image()
+  (heif-dec/djxl/dwebp/avifdec/magick/Qt/ffmpeg). JPEG → JXL uses cjxl --lossless_jpeg=1
+  (bit-exact round trip; tested). GIF sources prefer magick/cjxl to keep animation.
+  Music/video: FFmpeg with -progress pipe:1 for the bar; audio keeps tags, cover picture
+  for mp3/m4a/flac (retries without the cover if the container refuses it). Video maps
+  0:V:0 (not cover pictures) + all audio, scales to even sizes, x264 → openh264 fallback
+  (Fedora ffmpeg-free has no x264/x265), svtav1 → aom for AV1.
+- Output: hidden ".name.caracal-part-XXXXXX.ext" next to the destination, then renamed
+  under _PLACE lock (parallel jobs can't take the same name). Dates/mode copied.
+- verify(): pictures — same pixel size (or swapped, for EXIF turns); full check uses
+  check_image(): end-marker check for JPEG/PNG/GIF + a STRICT decoder per format (djxl,
+  dwebp, heif-dec, avifdec, magick, ffmpeg -xerror; FFmpeg isn't trusted for JXL/GIF, Qt
+  only as last resort). Music/video — streams present, same audio-track count, length within
+  max(1.5 s, 1%) (3% for GIF), and full decode with ffmpeg -xerror. Keep mode: only an
+  unreadable file fails (others become notes). Remove mode: any doubt keeps the original;
+  removal goes through fileops.trash_item (or unlink if "delete for good"); if the output got
+  "name (2).ext" only because the original existed, it's renamed back.
+- caracal/explorer/convertui.py: menu (Convert to ▸ formats by section; "Convert and remove
+  original(s)" ▸ same list; More options…), confirm box for removal (Don't ask again →
+  convert/dont_ask_remove), ProgressWindow (ThreadPoolExecutor: up to 4 for pictures/music,
+  1 for video; Cancel kills the running programs; Details log; auto-closes on clean finish),
+  OptionsDialog. Settings: convert/quality, after, remove_how, full_check, keep_dates,
+  jxl_lossless, last_target, auto_close.
+- Feature switch features/convert_menu (Files and folders). Picture ▸ "Save a copy as" only
+  shows when it's off. Explorer warms the tool caches 4 s after opening.
+- Packaging: Recommends ImageMagick, libjxl-utils, libheif-tools, libavif-tools,
+  libwebp-tools (RPM); imagemagick, libjxl-tools, libheif-examples, libheif-plugin-x265,
+  libheif-plugin-libde265, libavif-bin, webp (DEB). Fedora can't write HEIC without RPM
+  Fusion's libheif-freeworld (menu greys it out with that hint).
+- Tests: tests/test_convert.py (FFmpeg tests skip without ffmpeg).
+- Open: animated GIF → WebP in remove mode keeps the original (dwebp can't decode animated
+  WebP for the strict check) — safe, could use magick/anim_dump later.
+
 ## 2026-12-16 — v4.2: Caracal Notepad
 
 Sam asked for a native Notepad-like editor: tabs optional (default off), colours and

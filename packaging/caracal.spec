@@ -1,5 +1,5 @@
 Name:           caracal
-Version:        4.2
+Version:        4.3
 Release:        1
 Summary:        Map SMB and NFS network drives as persistent systemd mounts
 License:        Apache-2.0
@@ -37,6 +37,12 @@ Requires:       /usr/bin/ffprobe
 Requires:       qt6-qtmultimedia
 # 7-Zip commands in Explorer's right-click menu (runs the 7-Zip command-line program)
 Recommends:     (7zip or p7zip-plugins)
+# Convert to (right-click): picture converters; music/video use ffmpeg (above)
+Recommends:     ImageMagick
+Recommends:     libjxl-utils
+Recommends:     libheif-tools
+Recommends:     libavif-tools
+Recommends:     libwebp-tools
 # Encrypted search index: AES via python3-cryptography, key in the keyring via secret-tool
 Recommends:     python3-cryptography
 Recommends:     libsecret

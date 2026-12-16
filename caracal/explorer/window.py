@@ -63,6 +63,18 @@ class _SearchRelay(QObject):
     finished = Signal(int, bool)
 
 
+_CONVERT_WARMED = []
+
+
+def _warm_convert():
+    """Ask the converters what they can do, once, in the background (Convert to menu)."""
+    if _CONVERT_WARMED or not features.on("features/convert_menu"):
+        return
+    _CONVERT_WARMED.append(True)
+    from caracal import convert
+    threading.Thread(target=convert.warm, daemon=True).start()
+
+
 class ExplorerWindow(QMainWindow):
     def __init__(self, ctl, location=None, embedded=False):
         super().__init__()
@@ -289,6 +301,7 @@ class ExplorerWindow(QMainWindow):
         self._vfs_timer.timeout.connect(self._poll_vfs)
         self._vfs_timer.start(15000)
         QTimer.singleShot(3000, self._poll_vfs)
+        QTimer.singleShot(4000, self, _warm_convert)
         self._free = {}               # folder -> (time, "12.3 GB free")
         self._busy_timer = QTimer(self)   # keeps "waiting for the server" text current
         self._busy_timer.setInterval(1000)
@@ -2127,9 +2140,10 @@ class ExplorerWindow(QMainWindow):
         rs = sub.addMenu("Make a smaller copy")
         for edge in pictures.SIZES:
             rs.addAction("%d px" % edge, lambda e=edge: self.picture_action("resize", pics, e))
-        cv = sub.addMenu("Save a copy as")
-        for key, label in (("jpg", "JPEG"), ("png", "PNG"), ("webp", "WebP")):
-            cv.addAction(label, lambda k=key: self.picture_action("convert", pics, k))
+        if not features.on("features/convert_menu"):   # Convert to ▸ does this and more
+            cv = sub.addMenu("Save a copy as")
+            for key, label in (("jpg", "JPEG"), ("png", "PNG"), ("webp", "WebP")):
+                cv.addAction(label, lambda k=key: self.picture_action("convert", pics, k))
 
     def picture_action(self, action, paths, arg):
         from caracal.explorer import pictures
@@ -3298,6 +3312,9 @@ class ExplorerWindow(QMainWindow):
             m.addAction(t.icon("cut"), "Move to other side", lambda: self.to_other_side("move"))
         m.addAction("Copy as path", self.copy_path)
         self._picture_menu(m, paths)
+        if features.on("features/convert_menu") and not self.in_trash():
+            from caracal.explorer import convertui
+            convertui.fill(self, m, paths)
         if one and features.on("features/smb_share") and not fsinfo.is_remote(one):
             from caracal.explorer import sharing
             if sharing.can_share(one):

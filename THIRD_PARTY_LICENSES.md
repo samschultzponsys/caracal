@@ -32,5 +32,10 @@ Optional, used if installed (not bundled):
   separate program for the 7-Zip menu.
 - **ffprobe** (ffmpeg) and **pdfinfo** (poppler-utils) — run as separate programs for
   media and PDF detail columns.
+- **Converters for Convert to** — run as separate programs, never linked or shipped:
+  FFmpeg (LGPL-2.1-or-later / GPL), ImageMagick (ImageMagick License, Apache-2.0-style),
+  libjxl tools `cjxl`/`djxl` (BSD-3-Clause), libavif tools `avifenc`/`avifdec`
+  (BSD-2-Clause), libheif tools `heif-enc`/`heif-dec` (LGPL-3.0 library, MIT tools),
+  libwebp tools `cwebp`/`dwebp` (BSD-3-Clause).
 - **ffmpegthumbnailer** (GPL-2.0-or-later) or **ffmpeg** (LGPL-2.1-or-later / GPL) — run
   as separate programs to make video thumbnails. Not linked or shipped; optional.

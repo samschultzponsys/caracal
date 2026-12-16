@@ -30,7 +30,9 @@ Replaces: catamount (<< 0.8)
 Provides: catamount
 Recommends: libnss-mdns, avahi-utils, smbclient, python3-gi, xdg-desktop-portal,
             sshfs, rclone, fuse3, udisks2, xdg-utils, 7zip | p7zip-full,
-            python3-cryptography, libsecret-tools, python3-yaml
+            python3-cryptography, libsecret-tools, python3-yaml,
+            imagemagick, libjxl-tools, libheif-examples, libheif-plugin-x265,
+            libheif-plugin-libde265, libavif-bin, webp
 Suggests: gnome-shell-extension-appindicator, python3-nautilus
 Description: Map SMB and NFS network drives as persistent systemd mounts
  Caracal works like "Map network drive" on Windows. It creates persistent

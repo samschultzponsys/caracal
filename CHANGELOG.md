@@ -2,6 +2,20 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [4.3] - 2026-12-16
+
+### Added
+- **Convert to** in Explorer's right-click menu: convert pictures, music and videos to other formats, several at once, with a progress window and Cancel.
+  - **Pictures:** JPEG, PNG, WebP, AVIF, **JPEG XL**, **HEIC**, TIFF, GIF, BMP — from those plus camera RAW, PSD and SVG. Photos are turned upright and JPEGs keep their details. JPEG → JPEG XL repacks the photo **without any loss**.
+  - **Music:** MP3, AAC (.m4a), Opus, Ogg Vorbis, FLAC, WAV, keeping tags and cover pictures.
+  - **Video:** MP4 (H.264), MP4 (H.265), WebM (VP9), MKV (AV1), MKV with the same streams (fast, lossless), animated GIF, or just the sound.
+- **Convert and remove original:** the original goes to the Trash only after the new file has been opened and checked against it — same size in pixels for pictures, same length and sound tracks for music and video, and (Thorough check, on by default) every pixel or frame decoded. If anything doesn't match, the original stays and Details says why.
+- **More options…** for quality, where to save, what to do with the originals (keep, Trash, or delete for good), and keeping the originals' dates.
+- Formats your system can't write are greyed out, with the package to install in the tooltip. Turn the menu off in Preferences → Features → Files and folders.
+
+### Changed
+- Picture → "Save a copy as" is replaced by Convert to (it returns if you turn Convert to off).
+
 ## [4.2] - 2026-12-16
 
 ### Added
