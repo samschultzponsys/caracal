@@ -138,3 +138,21 @@ class SyncTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RootTest(unittest.TestCase):
+    """Offline copies sit next to the drives: /mnt/Offline, or ~/Offline with home drives."""
+
+    class S(dict):
+        def value(self, k, default=None):
+            return self.get(k, default)
+
+    def test_follows_drive_folder(self):
+        self.assertEqual(offline.root(self.S()), "/mnt/Offline")
+        self.assertEqual(offline.root(self.S({"locations/root": "mnt"})), "/mnt/Offline")
+        self.assertEqual(offline.root(self.S({"locations/root": "home"})),
+                         os.path.expanduser("~/Offline"))
+
+    def test_preference_wins(self):
+        s = self.S({"locations/root": "mnt", "offline/root": "~/Copies"})
+        self.assertEqual(offline.root(s), os.path.expanduser("~/Copies"))

@@ -2,6 +2,13 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-16 — after 4.0: offline root follows locations/root
+
+- offline.root(settings): offline/root if set, else default_root(locations/root) →
+  /mnt/Offline ("mnt", the default) or ~/Offline ("home"). keep_offline makes /mnt/Offline
+  via ctl._with_folder (helper user-folder) before offline.add. Existing pairs untouched.
+  Prefs placeholder follows the loc_root combo. Unreleased.
+
 ## 2026-12-16 — v4.0: the big one (23 items)
 
 Defaults agreed with Sam: everything new is ON except things that need setting up first

@@ -3371,7 +3371,7 @@ class ExplorerWindow(QMainWindow):
 
     def keep_offline(self, folder, checked=False):
         from caracal import offline
-        root = self.settings.value("offline/root", "") or offline.default_root()
+        root = offline.root(self.settings)
         if not checked and features.on("features/offline_size_check"):
             name = os.path.basename(folder.rstrip("/"))
             self.status.setText("Checking how big %s is…" % name)
@@ -3399,6 +3399,24 @@ class ExplorerWindow(QMainWindow):
                     return
                 self.keep_offline(folder, checked=True)
             run_async(self, lambda: offline.room_for(folder, root), done)
+            return
+        if root.startswith(("/mnt/", "/media/")) and not (os.path.isdir(root)
+                                                          and os.access(root, os.W_OK)):
+            # /mnt is root's: the helper makes /mnt/Offline yours first (one password prompt)
+            if not os.path.isdir(os.path.dirname(root.rstrip("/"))) or \
+                    root.rstrip("/").count("/") != 2:
+                QMessageBox.warning(self, "Offline copy", "Caracal can't write to %s. Choose another "
+                                    "place for offline copies (Preferences → Explorer)."
+                                    % root)
+                return
+            self.ctl._with_folder(root.rstrip("/"), lambda: self._keep_offline_in(folder, root),
+                                  parent=self)
+            return
+        self._keep_offline_in(folder, root)
+
+    def _keep_offline_in(self, folder, root):
+        from caracal import offline
+        if not shiboken6.isValid(self):
             return
         pair = offline.add(self.settings, folder, root=root)
         self.status.setText("Copying %s to %s…" % (os.path.basename(folder), pair["local"]))

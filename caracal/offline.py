@@ -35,8 +35,21 @@ def state_dir():
     return os.path.join(base, "caracal", "offline")
 
 
-def default_root():
-    return os.path.expanduser("~/Offline")
+def default_root(where="mnt"):
+    """Where offline copies go unless Preferences says otherwise: next to the online drives
+    (Preferences → Network drives → "Put new … drives in"), so /mnt/SpazcatDrive's copies
+    land in /mnt/Offline, and ~/SpazcatDrive's in ~/Offline."""
+    if where == "home":
+        return os.path.expanduser("~/Offline")
+    return "/mnt/Offline"
+
+
+def root(settings):
+    """The folder new offline copies go in: the Preferences value, else default_root()."""
+    chosen = str(settings.value("offline/root", "") or "").strip()
+    if chosen:
+        return os.path.expanduser(chosen)
+    return default_root(str(settings.value("locations/root", "mnt") or "mnt"))
 
 
 # -- registry -------------------------------------------------------------------------------

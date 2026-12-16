@@ -682,7 +682,14 @@ class PreferencesDialog(QDialog):
     def _offline_root(self):
         from caracal import offline
         self.off_root = QLineEdit(str(self.settings.value("offline/root", "") or ""))
-        self.off_root.setPlaceholderText(offline.default_root())
+        self.off_root.setPlaceholderText(offline.default_root(
+            str(self.settings.value("locations/root", "mnt") or "mnt")))
+        self.off_root.setToolTip("Leave empty to keep offline copies next to your drives: "
+                                 "/mnt/Offline, or ~/Offline when new drives go in your home "
+                                 "folder (Network drives page).")
+        self.loc_root.currentIndexChanged.connect(
+            lambda _i: self.off_root.setPlaceholderText(
+                offline.default_root(self.loc_root.currentData())))
         return self.off_root
 
     def _offline_interval(self):

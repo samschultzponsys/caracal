@@ -2,6 +2,11 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [Unreleased]
+
+### Changed
+- **Offline copies go next to your drives.** New offline copies default to `/mnt/Offline` (Caracal asks for your password once to create it), or to `~/Offline` if new drives go in your home folder (Preferences → Network drives). A folder you chose in Preferences → Explorer still wins, and existing offline copies stay where they are.
+
 ## [4.0] - 2026-12-16
 
 Every new feature has a switch in **Preferences → Features**, and a **What's new** page (shown once after updating, and in Help) lists what's on, what's off, and what needs setting up.

@@ -382,7 +382,7 @@ you choose. A Nextcloud or ownCloud **desktop sync folder** for the same server 
 explained instead, with how to remove it in that app; Caracal never deletes synced files.
 
 **Keep a copy on this computer (offline copies):** right-click a folder on any network drive
-→ *Keep a copy on this computer*. The local copy (in `~/Offline` by default) works without
+→ *Keep a copy on this computer*. The local copy (in `/mnt/Offline` by default, or `~/Offline` when new drives go in your home folder) works without
 the network and syncs both ways every few minutes when the drive is reachable (Preferences →
 Network drives). Files changed on both sides are kept as "(conflict from this computer …)"
 copies; files deleted on one side go to the Trash on the other. If a whole side suddenly
