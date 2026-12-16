@@ -20,6 +20,8 @@ He wants it simply renamed.
   _move_location_to(loc, target). Feature features/tidy_check (on).
 - Explorer: _label(loc) uses the drive name (address bar's root_map) at a drive's top
   folder for tab text, window title and the search placeholder.
+- Release build images now come from quay.io/fedora/fedora:42 and
+  public.ecr.aws/docker/library/debian:trixie (Docker Hub answered 429 to the runner twice).
 - Sam reported a hard crash with a VPN remote folder open (4.2); asked for Help → Copy
   support info (fault.log becomes a crash report on the next start). Not investigated yet.
 
