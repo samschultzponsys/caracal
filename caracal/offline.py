@@ -92,6 +92,111 @@ def remove(settings, item_id, delete_state=True):
             pass
 
 
+def plan_move(settings, item_id, new_parent):
+    """(old local folder, new local folder) for moving an offline copy into new_parent.
+    Raises OSError when it can't go there."""
+    item = next((d for d in load(settings) if d["id"] == item_id), None)
+    if item is None:
+        raise OSError("That offline copy no longer exists.")
+    new_parent = os.path.abspath(os.path.expanduser(new_parent)).rstrip("/") or "/"
+    old = item["local"]
+    if new_parent == os.path.dirname(old):
+        return old, old
+    if new_parent == old or new_parent.startswith(old + "/"):
+        raise OSError("Can't move a folder into itself.")
+    base = os.path.basename(old) or "Offline"
+    dest, n = os.path.join(new_parent, base), 2
+    while os.path.exists(dest):
+        dest = os.path.join(new_parent, "%s (%d)" % (base, n))
+        n += 1
+    return old, dest
+
+
+def move_files(old, dest):
+    """Move the folder (across disks too). Safe to run off the GUI thread."""
+    if old == dest:
+        return
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    if os.path.isdir(old):
+        shutil.move(old, dest)
+
+
+def set_local(settings, item_id, dest):
+    items = load(settings)
+    for d in items:
+        if d["id"] == item_id:
+            d["local"] = dest.rstrip("/")
+    _store(settings, items)
+
+
+def move(settings, item_id, new_parent):
+    """Move an offline copy's folder to new_parent/<its name> and keep syncing it there.
+    The manifest is keyed by id and holds relative paths, so nothing else changes."""
+    old, dest = plan_move(settings, item_id, new_parent)
+    move_files(old, dest)
+    set_local(settings, item_id, dest)
+    return dest
+
+
+def folder_size(path, should_stop=lambda: False):
+    total = 0
+    for dirpath, dirs, files in os.walk(path):
+        if should_stop():
+            break
+        for f in files:
+            try:
+                total += os.lstat(os.path.join(dirpath, f)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def used(settings, should_stop=lambda: False):
+    """Bytes taken by all offline copies on this computer."""
+    return sum(folder_size(d["local"], should_stop) for d in load(settings)
+               if os.path.isdir(d["local"]))
+
+
+def limit_bytes(settings):
+    """The optional cap on offline copies (Preferences → Network drives), 0 for none."""
+    try:
+        gb = float(settings.value("offline/limit_gb", 0) or 0)
+    except (TypeError, ValueError):
+        gb = 0
+    return int(gb * 1024 ** 3) if gb > 0 else 0
+
+
+def over_limit(used_now, adding, limit):
+    """True when keeping `adding` more bytes would go past a non-zero limit."""
+    return bool(limit) and used_now + adding > limit
+
+
+def mount_of(remote, mount_points):
+    """The longest known mount point that holds `remote`, or None."""
+    best = None
+    for mp in mount_points:
+        mp = (mp or "").rstrip("/")
+        if mp and (remote == mp or remote.startswith(mp + "/")) and \
+                (best is None or len(mp) > len(best)):
+            best = mp
+    return best
+
+
+def newly_reachable(items, mount_points, is_mounted, before):
+    """Offline copies whose drive just connected. `before` is {id: bool} from the last
+    check and is updated in place; an item seen for the first time doesn't count."""
+    out = []
+    for it in items:
+        mp = mount_of(it["remote"], mount_points)
+        if mp is None:
+            continue
+        up = bool(is_mounted(mp))
+        if up and before.get(it["id"]) is False:
+            out.append(it)
+        before[it["id"]] = up
+    return out
+
+
 def find(settings, path):
     """The pair whose local or remote folder contains path, or None."""
     for d in load(settings):

@@ -106,6 +106,17 @@ TRASH = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.l
                      "Trash", "files")
 
 
+def offline_when(synced):
+    """"Last synced 14:05" / "Last synced 3 Dec 14:05" / "Not synced yet"."""
+    import time
+    if not synced:
+        return "Not synced yet"
+    lt = time.localtime(synced)
+    if time.strftime("%Y-%m-%d", lt) == time.strftime("%Y-%m-%d"):
+        return "Last synced " + time.strftime("%H:%M", lt)
+    return "Last synced " + time.strftime("%-d %b %H:%M", lt)
+
+
 class NavPane(QTreeView):
     navigate = Signal(str)
     context = Signal(str, object)   # location, global pos
@@ -144,6 +155,7 @@ class NavPane(QTreeView):
         self.setItemDelegate(PinDelegate(self))
         self.root_map = {}
         self.tags = []          # [(name, "#colour" or None)] tags in use, for the Tags section
+        self.offline = []       # [(local, remote, last synced or None)] offline copies
 
     # -- building ----------------------------------------------------------------
 
@@ -277,8 +289,10 @@ class NavPane(QTreeView):
         win10 = self.style == "win10"
         out = [(self.label("quick" if win10 else "home"), "caracal:home"),
                ("    Recent files", "caracal:recent"),
-               ("Tags", "caracal:tags"),
-               (self.label("thispc"), "caracal:thispc")]
+               ("Tags", "caracal:tags")]
+        if self.offline:
+            out.append(("Offline copies", "caracal:offline"))
+        out.append((self.label("thispc"), "caracal:thispc"))
         for name, path, _icon in places.user_dirs():
             out.append(("    " + name, path))
         out.append(("    " + self.label("homefolder"), os.path.expanduser("~")))
@@ -336,6 +350,18 @@ class NavPane(QTreeView):
                 it.setToolTip("Everything tagged “%s”" % name)
                 tg.appendRow(it)
             sections.append([tg])
+        off_item = None
+        if self.offline and features.on("features/offline_nav") and \
+                "caracal:offline" not in self.hidden:
+            off_item = self._item("Offline copies", "downloads", "caracal:offline")
+            if theme.get().icon("downloads").isNull():
+                off_item.setIcon(theme.get().icon("folder"))
+            for local, remote, synced in self.offline:
+                it = self._item(os.path.basename(local.rstrip("/")) or local, "folder", local,
+                                lazy=local)
+                it.setToolTip("%s\nCopy of %s\n%s" % (local, remote, offline_when(synced)))
+                off_item.appendRow(it)
+            sections.append([off_item])
         if not win10:
             sections.append([it for it in self._folder_items() if it.data(LOC) not in self.hidden])
         pc = self._item(self.label("thispc"), "this-pc", "caracal:thispc")
@@ -373,7 +399,8 @@ class NavPane(QTreeView):
                 root.appendRow(it)
         tg_item = next((root.child(r) for r in range(root.rowCount())
                         if root.child(r).data(LOC) == "caracal:tags"), None)
-        for item, want in ((top, True), (pc, True), (net, not win10), (tg_item, True)):
+        for item, want in ((top, True), (pc, True), (net, not win10), (tg_item, True),
+                           (off_item, True)):
             if item is None:
                 continue
             idx = self.model_.indexFromItem(item)

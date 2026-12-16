@@ -123,6 +123,8 @@ class MainWindow(QMainWindow):
         self._health_last = {}
         self._offline_running = False
         self._offline_last = 0.0
+        self._offline_up = {}          # offline copy id → was its drive mounted last check
+        self._offline_due = set()      # copies whose drive just connected, waiting to sync
         self.index = IndexManager(self.settings, self)
         self.search_window = None
         self.updates = UpdateClient(self)
@@ -189,6 +191,9 @@ class MainWindow(QMainWindow):
         self._offline_timer = QTimer(self)
         self._offline_timer.timeout.connect(lambda: self.sync_offline())
         self._offline_timer.start(60000)          # checks each pair's interval itself
+        self._reconnect_timer = QTimer(self)
+        self._reconnect_timer.timeout.connect(self._offline_reconnect)
+        self._reconnect_timer.start(15000)
 
         if start_in_tray or search is not None:
             self._wait_for_tray(tries=15 if search is None else 1)
@@ -778,12 +783,35 @@ class MainWindow(QMainWindow):
                 self.notify("Offline copies — " + "; ".join(msgs), warning=True, timeout=10000)
             touched = [it["local"] for it, res, _why in results or [] if res]
             for w in list(self.explorers):
+                if hasattr(w, "refresh_offline_nav"):
+                    w.refresh_offline_nav()
                 here = w.current_location()
                 if any(here == p or here.startswith(p + "/") for p in touched):
                     w.refresh()
             if done_cb:
                 done_cb(results, err)
+            if self._offline_due:                  # a drive connected while this ran
+                QTimer.singleShot(0, self._offline_reconnect)
         run_async(self, work, done, busy=False)
+
+    def _offline_reconnect(self):
+        """Sync an offline copy as soon as its drive connects (reads the mount table only, so
+        it never wakes an automount)."""
+        from caracal import features, fsinfo, offline
+        if not hasattr(self, "_offline_due"):       # refresh() during __init__
+            return
+        if not features.on("features/offline_copies", self.settings) or \
+                not features.on("features/offline_sync_on_connect", self.settings):
+            return
+        items = offline.load(self.settings)
+        if not items:
+            return
+        mps = [d.mount_point for d in self.drives] + \
+            [l_.mount_point for l_ in getattr(self, "locations", [])]
+        for it in offline.newly_reachable(items, mps, fsinfo.is_mounted, self._offline_up):
+            self._offline_due.add(it["id"])
+        if self._offline_due and not self._offline_running:
+            self.sync_offline(only=self._offline_due.pop(), force=True)
 
     def show_health(self, drive, parent=None):
         from caracal.explorer.dialogs import HealthDialog
@@ -1237,6 +1265,7 @@ class MainWindow(QMainWindow):
         self._refresh_usage()
         self._update_actions()
         self._notify_changes()
+        self._offline_reconnect()
         if self.tray is None and self.isVisible() and self.tray_wanted():
             self._update_tray()  # e.g. the tray host appeared after we started
         self._update_tray_status()

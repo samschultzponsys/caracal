@@ -4,8 +4,16 @@ All notable user-facing changes to Caracal (called CataMount before 0.7).
 
 ## [Unreleased]
 
+### Added
+- **Give access to… picks NFS, SMB or both.** Tick who will open the folder (Windows PCs, Macs, Linux computers, phones), or click **Look at my network** to tick what's around. Caracal recommends NFS for Linux only (fastest), SMB for Windows, Macs and phones, or both for a mix; you can override it. NFS shares are limited to the computers you name, or your local network.
+- **Offline copies in the navigation pane.** A new **Offline copies** section lists every copy with when it last synced; right-click for Sync now, Move, or Stop.
+- **Move an offline copy** to another folder (right-click → Move offline copy…); it keeps syncing from there.
+- **Offline copies sync as soon as their drive connects**, instead of waiting for the next timed sync.
+- **Ask where to put each offline copy** (Preferences → Network drives → Offline copies; off by default).
+- **A size limit for offline copies** (same place; none by default). Caracal asks before a new copy would go past it.
+
 ### Changed
-- **Offline copies go next to your drives.** New offline copies default to `/mnt/Offline` (Caracal asks for your password once to create it), or to `~/Offline` if new drives go in your home folder (Preferences → Network drives). A folder you chose in Preferences → Explorer still wins, and existing offline copies stay where they are.
+- **Offline copies go next to your drives.** New offline copies default to `/mnt/Offline` (Caracal asks for your password once to create it), or to `~/Offline` if new drives go in your home folder (Preferences → Network drives). A folder you chose in Preferences → Network drives still wins, and existing offline copies stay where they are.
 
 ## [4.0] - 2026-12-16
 

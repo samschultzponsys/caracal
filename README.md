@@ -284,9 +284,18 @@ in the tray menu and under Network in Explorer.
   mirror keeps one exact copy. A job waits until its target drive is connected.
 - **Picture actions:** right-click pictures → Rotate left/right, Resize…, Convert to
   JPEG/PNG/WebP (JPEG keeps its EXIF data).
-- **Give access to… (off until set up):** shares a folder over SMB from this computer.
-  The helper installs Samba if needed, writes `/etc/samba/caracal-shares.conf` (one
-  `include` line in smb.conf), sets a Samba password, opens the firewall and sets SELinux.
+- **Give access to… (off until set up):** shares a folder from this computer. Tick who will
+  open it — Windows PCs, Macs, Linux computers, phones — or click **Look at my network** to
+  tick what's around (Windows via WS-Discovery; Macs, iPhones and Linux via mDNS; Android
+  doesn't announce itself). Caracal then picks **NFS** for Linux only (fastest, built in),
+  **SMB** for Windows, Macs and phones, or **both** for a mix; you can override it.
+  - SMB: the helper installs Samba if needed, writes `/etc/samba/caracal-shares.conf` (one
+    `include` line in smb.conf), sets a Samba password, opens the firewall and sets SELinux.
+  - NFS: the helper installs the NFS server if needed and writes
+    `/etc/exports.d/caracal.exports` (never `/etc/exports`). NFS has no passwords, so the
+    folder is only offered to the computers you list, or your local network(s); whatever
+    they write is saved as you.
+  - If this computer runs an SSH server, Macs and Linux can also use `sftp://`.
 - **High contrast theme:** View → Theme → High contrast (also Preferences → Appearance);
   every control has an accessible name for screen readers.
 - **Light/dark just for Explorer:** View → Theme.
@@ -387,6 +396,11 @@ the network and syncs both ways every few minutes when the drive is reachable (P
 Network drives). Files changed on both sides are kept as "(conflict from this computer …)"
 copies; files deleted on one side go to the Trash on the other. If a whole side suddenly
 looks empty, the sync stops instead of deleting.
+Every copy is listed under **Offline copies** in the navigation pane (hover for when it last
+synced; right-click → Sync now, Move offline copy…, Stop keeping a copy). A copy syncs as
+soon as its drive connects, not just on the timer. Preferences → Network drives → Offline
+copies can ask where to put each new copy, and set a size limit: Caracal asks before a new
+copy would take offline copies past it.
 
 **Drive health:** right-click a drive → *Drive health…* for its drops, reconnects and
 response times over the last weeks, and a speed test.

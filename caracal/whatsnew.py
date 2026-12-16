@@ -28,11 +28,18 @@ SINCE = {
     "features/network_aware": "4.0", "features/private_folder": "4.0",
     "features/smb_share": "4.0", "features/picture_actions": "4.0",
     "features/low_space": "4.0",
+    # 4.1
+    "features/offline_sync_on_connect": "4.1", "features/offline_nav": "4.1",
 }
 
 # things that do nothing until you set them up: (since, title, what to do, action)
 # action: "backups", "prefs:<page>:<search>", or "" (instructions only)
 SETUP = (
+    ("4.1", "A size limit for offline copies", "Preferences → Network drives → Offline copies: "
+     "set “Limit offline copies to” and Caracal warns before going over it.",
+     "prefs:Network drives:offline"),
+    ("4.1", "Choose a folder for each offline copy", "Preferences → Network drives → "
+     "Offline copies → “Ask where to put each offline copy”.", "prefs:Network drives:offline"),
     ("4.0", "Scheduled backups", "File → Backups…, or right-click a folder → Back up this "
      "folder…. Choose where, how often and how many dated copies to keep.", "backups"),
     ("4.0", "Wake-on-LAN for a NAS", "Edit a network drive and fill in “Wake this server” "
@@ -42,7 +49,8 @@ SETUP = (
     ("4.0", "Encrypted private folder", "Right-click a cloud drive → Add a private (encrypted) "
      "folder…. Files are encrypted on this computer before they upload.", ""),
     ("4.0", "Share a folder over the network", "Right-click a folder → Give access to…. "
-     "Needs Samba; Caracal offers to install it.", ""),
+     "Tick who will open it (Windows, Macs, Linux, phones) and Caracal picks NFS, SMB or "
+     "both, and installs what's needed.", ""),
     ("4.0", "High-contrast theme", "Preferences → Appearance → Theme.",
      "prefs:Appearance:contrast"),
     ("3.8", "Your own keyboard shortcuts", "Preferences → Keyboard shortcuts.",

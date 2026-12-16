@@ -2,6 +2,28 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-16 — after 4.0: Give access to NFS/SMB/both + offline extras
+
+- shareplan.py (no Qt): recommend(oses) → nfs (Linux only / nothing ticked) | smb (no Linux)
+  | both; smb_shares/nfs_shares/shared() read the helper's files; detect() = avahi-browse
+  (_device-info model=Mac…/iPhone, _companion-link/_airplay/_raop, _workstation/_sftp-ssh)
+  + discovery.discover_wsd for Windows; sftp_available().
+- Helper folder-share {path,name,protocols,access,guest,password?,clients?} does SMB and/or
+  NFS in one pkexec call and drops the protocol not chosen; folder-unshare {path} drops both.
+  NFS: /etc/exports.d/caracal.exports, a "# caracal-share {json}" line before each export,
+  options rw|ro,sync,no_subtree_check,all_squash,insecure,anonuid/anongid=owner; clients
+  default to local IPv4 networks from `ip -o -4 addr show scope global` (docker/virbr/br-/
+  veth/podman skipped), /0 and wildcards refused. firewall-cmd nfs+mountd+rpc-bind, ufw
+  2049+111, SELinux nfs_export_all_rw/ro, exportfs -ra. smb-share/smb-unshare still exist.
+  Not tested against a real NFS server or Samba yet.
+- ShareDialog: _fit() works around Qt under-sizing dialogs with word-wrapped labels.
+- Offline: nav section (features/offline_nav, NavPane.offline, page caracal:offline),
+  plan_move/move_files/set_local (files moved off-thread, QSettings only on the GUI thread),
+  sync on connect (features/offline_sync_on_connect; mainwindow._offline_reconnect every
+  15 s and after refresh, reads the mount table only so automounts aren't woken),
+  offline/ask_where, offline/limit_gb. The offline prefs are on the Network drives page
+  (old messages said Explorer; fixed).
+
 ## 2026-12-16 — after 4.0: offline root follows locations/root
 
 - offline.root(settings): offline/root if set, else default_root(locations/root) →

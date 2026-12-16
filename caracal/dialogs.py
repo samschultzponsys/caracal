@@ -692,6 +692,21 @@ class PreferencesDialog(QDialog):
                 offline.default_root(self.loc_root.currentData())))
         return self.off_root
 
+    def _offline_extras(self):
+        self.off_ask = QCheckBox("Ask where to put each offline copy")
+        self.off_ask.setChecked(str(self.settings.value("offline/ask_where", "false")).lower()
+                                in ("true", "1"))
+        self.off_limit = QSpinBox()
+        self.off_limit.setRange(0, 100000)
+        self.off_limit.setSuffix(" GB")
+        self.off_limit.setSpecialValueText("No limit")
+        self.off_limit.setToolTip("Caracal asks before keeping a folder that would take offline "
+                                  "copies past this.")
+        try:
+            self.off_limit.setValue(int(float(self.settings.value("offline/limit_gb", 0) or 0)))
+        except (TypeError, ValueError):
+            self.off_limit.setValue(0)
+
     def _offline_interval(self):
         self.off_every = QSpinBox()
         self.off_every.setRange(1, 24 * 60)
@@ -1011,6 +1026,7 @@ class PreferencesDialog(QDialog):
             g("Search box", [(None, self.x_live_search)]),
             g("Search index", [(None, self._idx_box)]),
         ])
+        self._offline_extras()
         self.loc_root = _combo((("mnt", "/mnt (e.g. /mnt/SpazcatDrive)"),
                                 ("home", "My home folder (e.g. ~/SpazcatDrive)")),
                                str(self.settings.value("locations/root", "mnt") or "mnt"))
@@ -1022,7 +1038,9 @@ class PreferencesDialog(QDialog):
                              (None, self.automount), (None, self.start_at_boot),
                              ("Default idle disconnect:", self.idle)]),
             g("Offline copies", [("Keep offline copies in:", self._offline_root()),
-                                 ("Sync them every:", self._offline_interval())],
+                                 (None, self.off_ask),
+                                 ("Sync them every:", self._offline_interval()),
+                                 ("Limit offline copies to:", self.off_limit)],
               "Right-click a folder on a network drive → Keep a copy on this computer."),
             g("When a drive fails", [("If a drive can't connect:", self.w_on_fail),
                                      ("Retry failed drives every:", self.w_retry),
@@ -1194,6 +1212,8 @@ class PreferencesDialog(QDialog):
         s.setValue("lowspace/percent", self.low_space.value())
         s.setValue("offline/root", self.off_root.text().strip())
         s.setValue("offline/interval", self.off_every.value())
+        s.setValue("offline/ask_where", self.off_ask.isChecked())
+        s.setValue("offline/limit_gb", self.off_limit.value())
         from caracal import prefs_ui
         prefs_ui.save_features(s, self.feature_boxes)
         self.backup.save()

@@ -17,7 +17,7 @@ from PySide6.QtCore import (QItemSelectionModel, QModelIndex, QMimeData, QMimeDa
                             Qt, QTimer, QUrl, Signal)
 from PySide6.QtGui import QAction, QColor, QDesktopServices, QKeySequence, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QFrame, QHBoxLayout, QHeaderView, QLabel,
+    QAbstractItemView, QApplication, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel,
     QLineEdit, QListView, QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton, QSplitter, QStackedWidget, QTabBar,
     QToolButton, QTreeView, QVBoxLayout, QWidget,
 )
@@ -1576,6 +1576,16 @@ class ExplorerWindow(QMainWindow):
             sections = [("Quick access", pinned + [t_ for t_ in folders
                                                    if t_.key not in self.nav.pinned]),
                         ("Frequent folders", frequent), ("Recent files", recent)]
+        elif loc == "caracal:offline":
+            from caracal import offline
+            from caracal.explorer.navpane import offline_when
+            items = [Tile(d["local"], theme.get().icon("folder"),
+                          os.path.basename(d["local"].rstrip("/")) or d["local"],
+                          "%s · from %s" % (offline_when(offline.last_synced(d)), d["remote"]))
+                     for d in offline.load(self.settings)]
+            sections = [("Offline copies", items)] if items else [(
+                "No offline copies yet — right-click a folder on a network drive → Keep a copy "
+                "on this computer", [])]
         elif loc == "caracal:recent":
             items = [Tile(p, theme.file_info_icon(p), os.path.basename(p),
                           "%s · %s" % (os.path.dirname(p).replace(os.path.expanduser("~"), "~"),
@@ -1727,15 +1737,32 @@ class ExplorerWindow(QMainWindow):
         pinned = self._load_pins()
         from caracal.explorer import savedsearch
         searches = savedsearch.load(self.settings)
-        if sig != self._net_sig or pinned != self.nav.pinned or \
+        off = self._offline_nav_items()
+        if sig != self._net_sig or pinned != self.nav.pinned or off != self.nav.offline or \
                 searches != getattr(self.nav, "saved_searches", None):
             self._net_sig = sig
             self.nav.pinned = pinned
+            self.nav.offline = off
             self.nav.saved_searches = searches
             self._rebuild_nav()
             loc = self.current_location()
             if loc in ("caracal:thispc", "caracal:network") and not self.searching:
                 self._show_page(loc)
+
+    def _offline_nav_items(self):
+        from caracal import offline
+        if not features.on("features/offline_copies") or not features.on("features/offline_nav"):
+            return []
+        return [(d["local"], d["remote"], offline.last_synced(d))
+                for d in offline.load(self.settings)]
+
+    def refresh_offline_nav(self):
+        off = self._offline_nav_items()
+        if off != self.nav.offline:
+            self.nav.offline = off
+            self._rebuild_nav()
+        if self.current_location() == "caracal:offline" and not self.searching:
+            self._show_page("caracal:offline")
 
     def _nav_menu(self, loc, pos):
         t = theme.get()
@@ -1751,6 +1778,12 @@ class ExplorerWindow(QMainWindow):
                 m.addAction(t.icon("pin"), "Pin to Quick access", lambda: self.pin(loc))
             self._index_menu(m, loc)
             m.addAction(t.icon("terminal"), "Open in terminal", lambda: self.open_terminal(loc))
+            if features.on("features/offline_copies"):
+                from caracal import offline
+                pair = offline.find(self.settings, loc)
+                if pair is not None and pair["local"] == loc:
+                    m.addSeparator()
+                    self._offline_menu(m, loc)
             for v in places.mounted_volumes():
                 if v.path == loc and v.removable:
                     m.addAction(t.icon("eject"), "Eject", lambda p=loc: self.eject(p))
@@ -1764,10 +1797,14 @@ class ExplorerWindow(QMainWindow):
             mp = self._net_mount_point(loc)
             if mp and fsinfo.is_mounted(mp):
                 self._index_menu(m, mp)
-        elif loc in ("caracal:home", "caracal:thispc", "caracal:network", "caracal:tags") \
-                or loc.startswith("caracal:tag:"):
+        elif loc in ("caracal:home", "caracal:thispc", "caracal:network", "caracal:tags",
+                     "caracal:offline") or loc.startswith("caracal:tag:"):
             m.addAction(t.icon("open"), "Open", lambda: self.go(loc))
             m.addAction("Open in new tab", lambda: self.new_tab(loc))
+            if loc == "caracal:offline":
+                m.addAction(t.icon("refresh"), "Sync all offline copies now",
+                            lambda: self.ctl.sync_offline(
+                                force=True, done_cb=lambda *_a: self.refresh_offline_nav()))
         # Hide this item
         hide_key = "trash" if loc in (TRASH, "trash:") else loc
         hideable = {e[1] for e in self.nav.entries()}
@@ -3362,6 +3399,7 @@ class ExplorerWindow(QMainWindow):
             other = pair["local"] if folder.startswith(pair["remote"]) else pair["remote"]
             m.addAction("Go to the %s" % ("offline copy" if other == pair["local"] else
                                          "network folder"), lambda: self.go(other))
+            m.addAction("Move offline copy…", lambda: self.move_offline(pair))
             m.addAction("Stop keeping a copy on this computer…",
                         lambda: self.stop_offline(pair))
         elif fsinfo.is_remote(folder):
@@ -3369,50 +3407,80 @@ class ExplorerWindow(QMainWindow):
                         else theme.get().icon("folder"), "Keep a copy on this computer",
                         lambda: self.keep_offline(folder))
 
-    def keep_offline(self, folder, checked=False):
+    def keep_offline(self, folder, checked=False, root=None):
         from caracal import offline
-        root = offline.root(self.settings)
-        if not checked and features.on("features/offline_size_check"):
+        if root is None:
+            root = offline.root(self.settings)
+            if str(self.settings.value("offline/ask_where", "false")).lower() in ("true", "1"):
+                chosen = QFileDialog.getExistingDirectory(
+                    self, "Where should the offline copy of %s go?"
+                    % os.path.basename(folder.rstrip("/")),
+                    root if os.path.isdir(root) else os.path.expanduser("~"))
+                if not chosen:
+                    return
+                root = chosen
+        limit = offline.limit_bytes(self.settings)
+        if not checked and (features.on("features/offline_size_check") or limit):
             name = os.path.basename(folder.rstrip("/"))
             self.status.setText("Checking how big %s is…" % name)
+            pairs = offline.load(self.settings) if limit else []
+
+            def work():
+                size, free = offline.room_for(folder, root)
+                used = sum(offline.folder_size(d["local"]) for d in pairs
+                           if os.path.isdir(d["local"]))
+                return size, free, used
 
             def done(res, err):
                 if not shiboken6.isValid(self):
                     return
                 if err or not res:
-                    return self.keep_offline(folder, checked=True)
-                size, free = res
-                verdict = offline.room_verdict(size, free)
-                if verdict == "no":
+                    return self.keep_offline(folder, checked=True, root=root)
+                size, free, used = res
+                if features.on("features/offline_size_check"):
+                    verdict = offline.room_verdict(size, free)
+                    if verdict == "no":
+                        self.status.setText("")
+                        QMessageBox.warning(
+                            self, "Offline copy",
+                            "%s holds %s, but there's only %s free on this computer. Free up "
+                            "space or choose another place for offline copies (Preferences → "
+                            "Explorer)." % (name, format_size(size), format_size(free)))
+                        return
+                    if verdict == "ask" and QMessageBox.question(
+                            self, "Offline copy", "%s holds %s, more than half of the %s free "
+                            "on this computer. Keep a copy anyway?" % (
+                                name, format_size(size), format_size(free))) != QMessageBox.Yes:
+                        self.status.setText("")
+                        return
+                if offline.over_limit(used, size, limit) and QMessageBox.question(
+                        self, "Offline copy", "%s holds %s. With it, offline copies would take "
+                        "%s — over your limit of %s (Preferences → Network drives). Keep a copy "
+                        "anyway?" % (name, format_size(size), format_size(used + size),
+                                     format_size(limit))) != QMessageBox.Yes:
                     self.status.setText("")
-                    QMessageBox.warning(self, "Offline copy",
-                                        "%s holds %s, but there's only %s free on this computer. "
-                                        "Free up space or choose another place for offline copies "
-                                        "(Preferences → Explorer)." % (name, format_size(size),
-                                                                        format_size(free)))
                     return
-                if verdict == "ask" and QMessageBox.question(
-                        self, "Offline copy", "%s holds %s, more than half of the %s free on "
-                        "this computer. Keep a copy anyway?" % (name, format_size(size),
-                                                               format_size(free))) != QMessageBox.Yes:
-                    self.status.setText("")
-                    return
-                self.keep_offline(folder, checked=True)
-            run_async(self, lambda: offline.room_for(folder, root), done)
+                self.keep_offline(folder, checked=True, root=root)
+            run_async(self, work, done)
             return
-        if root.startswith(("/mnt/", "/media/")) and not (os.path.isdir(root)
-                                                          and os.access(root, os.W_OK)):
-            # /mnt is root's: the helper makes /mnt/Offline yours first (one password prompt)
-            if not os.path.isdir(os.path.dirname(root.rstrip("/"))) or \
-                    root.rstrip("/").count("/") != 2:
-                QMessageBox.warning(self, "Offline copy", "Caracal can't write to %s. Choose another "
-                                    "place for offline copies (Preferences → Explorer)."
-                                    % root)
-                return
-            self.ctl._with_folder(root.rstrip("/"), lambda: self._keep_offline_in(folder, root),
-                                  parent=self)
+        if not self._offline_root_ready(root, lambda: self._keep_offline_in(folder, root)):
             return
         self._keep_offline_in(folder, root)
+
+    def _offline_root_ready(self, root, then):
+        """True if root can be written now; otherwise asks the helper to make /mnt/<name>
+        (one password prompt) and calls `then` afterwards, or explains, and returns False."""
+        root = root.rstrip("/")
+        if not root.startswith(("/mnt/", "/media/")) or \
+                (os.path.isdir(root) and os.access(root, os.W_OK)):
+            return True
+        if not os.path.isdir(os.path.dirname(root)) or root.count("/") != 2:
+            QMessageBox.warning(self, "Offline copy", "Caracal can't write to %s. Choose "
+                                "another place for offline copies (Preferences → Network drives)."
+                                % root)
+            return False
+        self.ctl._with_folder(root, then, parent=self)
+        return False
 
     def _keep_offline_in(self, folder, root):
         from caracal import offline
@@ -3420,10 +3488,55 @@ class ExplorerWindow(QMainWindow):
             return
         pair = offline.add(self.settings, folder, root=root)
         self.status.setText("Copying %s to %s…" % (os.path.basename(folder), pair["local"]))
-        if pair["local"] not in self.nav.pinned:
+        if not features.on("features/offline_nav") and pair["local"] not in self.nav.pinned:
             self.pin(pair["local"])
+        self.refresh_offline_nav()
         self.ctl.sync_offline(only=pair["id"], force=True,
                               done_cb=lambda *_a: self._offline_synced(pair))
+
+    def move_offline(self, pair):
+        from caracal import offline
+        where = QFileDialog.getExistingDirectory(
+            self, "Move the offline copy of %s to…" % os.path.basename(pair["remote"]),
+            os.path.dirname(pair["local"]))
+        if not where or where.rstrip("/") == os.path.dirname(pair["local"]):
+            return
+        if not self._offline_root_ready(where, lambda: self._move_offline_to(pair, where)):
+            return
+        self._move_offline_to(pair, where)
+
+    def _move_offline_to(self, pair, where):
+        from caracal import offline
+        if self.ctl._offline_running:
+            QMessageBox.information(self, "Offline copy", "An offline copy is syncing; try "
+                                    "again in a moment.")
+            return
+        try:
+            old, new = offline.plan_move(self.settings, pair["id"], where)
+        except OSError as exc:
+            QMessageBox.warning(self, "Offline copy", str(exc))
+            return
+        self.status.setText("Moving %s to %s…" % (old, where))
+
+        def done(_r, err):
+            if not shiboken6.isValid(self):
+                return
+            if err:
+                self.status.setText("")
+                QMessageBox.warning(self, "Offline copy", "Couldn't move %s:\n%s" % (old, err))
+                if not os.path.isdir(old) and os.path.isdir(new):
+                    offline.set_local(self.settings, pair["id"], new)   # moved after all
+                return
+            offline.set_local(self.settings, pair["id"], new)
+            if old in self.nav.pinned:
+                self.unpin(old)
+                self.pin(new)
+            here = self.current_location()
+            if here == old or here.startswith(old + "/"):
+                self.go(new + here[len(old):])
+            self.status.setText("Offline copy moved to %s" % new)
+            self.refresh_offline_nav()
+        run_async(self, lambda: offline.move_files(old, new), done)
 
     def _offline_synced(self, pair):
         from caracal import offline
@@ -3434,6 +3547,7 @@ class ExplorerWindow(QMainWindow):
             "couldn't sync (is the drive connected?)"))
         if self.current_location() in (pair["local"], pair["remote"]):
             self.refresh()
+        self.refresh_offline_nav()
 
     def stop_offline(self, pair):
         from caracal import offline
@@ -3445,6 +3559,7 @@ class ExplorerWindow(QMainWindow):
         offline.remove(self.settings, pair["id"])
         if pair["local"] in self.nav.pinned:
             self.unpin(pair["local"])
+        self.refresh_offline_nav()
 
     def _sevenzip_menu(self, m, paths):
         where = self.settings.value("explorer/sevenzip_menu", "submenu") or "submenu"

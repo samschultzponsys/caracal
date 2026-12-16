@@ -39,7 +39,8 @@ class _Pseudo(dict):
 
 PSEUDO = _Pseudo({"caracal:home": ("Home", "home"), "caracal:thispc": ("This PC", "this-pc"),
                   "caracal:network": ("Network", "network"), "caracal:search": ("Search", "search"),
-                  "caracal:recent": ("Recent files", "recent"), "caracal:tags": ("Tags", "tag")})
+                  "caracal:recent": ("Recent files", "recent"), "caracal:tags": ("Tags", "tag"),
+                  "caracal:offline": ("Offline copies", "downloads")})
 
 
 LABEL_OVERRIDES = {}   # pseudo location -> user's name (e.g. "This PC" for home)

@@ -156,3 +156,57 @@ class RootTest(unittest.TestCase):
     def test_preference_wins(self):
         s = self.S({"locations/root": "mnt", "offline/root": "~/Copies"})
         self.assertEqual(offline.root(s), os.path.expanduser("~/Copies"))
+
+
+class ExtrasTest(unittest.TestCase):
+    class S(dict):
+        def value(self, k, default=None):
+            return self.get(k, default)
+
+        def setValue(self, k, v):
+            self[k] = v
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_move(self):
+        s = self.S()
+        local = os.path.join(self.tmp.name, "a", "Projects")
+        os.makedirs(local)
+        with open(os.path.join(local, "f.txt"), "w") as fh:
+            fh.write("x")
+        it = offline.add(s, "/mnt/nas/Projects", local=local)
+        dest = offline.move(s, it["id"], os.path.join(self.tmp.name, "b"))
+        self.assertEqual(dest, os.path.join(self.tmp.name, "b", "Projects"))
+        self.assertTrue(os.path.isfile(os.path.join(dest, "f.txt")))
+        self.assertFalse(os.path.exists(local))
+        self.assertEqual(offline.load(s)[0]["local"], dest)
+        # same folder → nothing; into itself → refused; a name already there → (2)
+        self.assertEqual(offline.move(s, it["id"], os.path.join(self.tmp.name, "b")), dest)
+        with self.assertRaises(OSError):
+            offline.move(s, it["id"], os.path.join(dest, "inside"))
+        os.makedirs(os.path.join(self.tmp.name, "c", "Projects"))
+        self.assertEqual(offline.move(s, it["id"], os.path.join(self.tmp.name, "c")),
+                         os.path.join(self.tmp.name, "c", "Projects (2)"))
+
+    def test_limit(self):
+        self.assertEqual(offline.limit_bytes(self.S()), 0)
+        self.assertEqual(offline.limit_bytes(self.S({"offline/limit_gb": "2"})), 2 * 1024 ** 3)
+        self.assertFalse(offline.over_limit(10, 10, 0))
+        self.assertFalse(offline.over_limit(10, 10, 20))
+        self.assertTrue(offline.over_limit(10, 11, 20))
+
+    def test_newly_reachable(self):
+        items = [{"id": "a", "remote": "/mnt/nas/Projects", "local": "/x"},
+                 {"id": "b", "remote": "/home/me/elsewhere", "local": "/y"}]
+        mounted = set()
+        before = {}
+        mps = ["/mnt/nas", "/mnt/nas2", ""]
+        self.assertEqual(offline.newly_reachable(items, mps, mounted.__contains__, before), [])
+        self.assertEqual(before, {"a": False})          # b has no known drive
+        mounted.add("/mnt/nas")
+        self.assertEqual([i["id"] for i in offline.newly_reachable(
+            items, mps, mounted.__contains__, before)], ["a"])
+        self.assertEqual(offline.newly_reachable(items, mps, mounted.__contains__, before), [])
+        self.assertEqual(offline.mount_of("/mnt/nas2/x", mps), "/mnt/nas2")

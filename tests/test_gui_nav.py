@@ -531,6 +531,43 @@ class RecentPageTest(unittest.TestCase):
         w.close()
 
 
+class OfflineNavTest(unittest.TestCase):
+    def test_section_page_and_move(self):
+        from caracal import offline
+        from caracal.explorer.window import ExplorerWindow
+        root = tempfile.mkdtemp(dir=_TMP.name)
+        remote = os.path.join(root, "share", "Projects")
+        local = os.path.join(root, "copies", "Projects")
+        os.makedirs(remote)
+        os.makedirs(local)
+        _fake_drive(root)
+        ctl = _Ctl()
+        ctl._offline_running = False
+        w = ExplorerWindow(ctl, root)
+        w.show()
+        pair = offline.add(w.settings, remote, local=local)
+        self.addCleanup(offline.remove, w.settings, pair["id"])
+        w.refresh_offline_nav()
+        self.assertIsNotNone(_find(w.nav, "caracal:offline"))
+        self.assertIsNotNone(_find(w.nav, local))
+        shown = []
+        orig = w.tiles.set_sections
+        w.tiles.set_sections = lambda secs, **kw: (shown.extend(secs), orig(secs, **kw))
+        w.go("caracal:offline")
+        self.assertEqual(shown[0][0], "Offline copies")
+        self.assertEqual([t.key for t in shown[0][1]], [local])
+        from PySide6.QtWidgets import QLabel
+        self.assertTrue(any("Not synced yet" in lb.text()
+                            for lb in shown[0][1][0].findChildren(QLabel)))
+        dest_parent = os.path.join(root, "elsewhere")
+        w._move_offline_to(pair, dest_parent)
+        moved = os.path.join(dest_parent, "Projects")
+        self.assertTrue(wait(lambda: offline.load(w.settings)[0]["local"] == moved))
+        self.assertTrue(os.path.isdir(moved))
+        self.assertTrue(wait(lambda: _find(w.nav, moved) is not None))
+        w.close()
+
+
 class SessionTest(unittest.TestCase):
     def test_save_and_restore_windows(self):
         from caracal.explorer.window import ExplorerWindow
