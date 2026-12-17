@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 if importlib.util.find_spec("PySide6") is None:
     raise unittest.SkipTest("PySide6 not installed")
@@ -526,3 +527,41 @@ class EngineOrderTests(unittest.TestCase):
             z.writestr("xl/worksheets/sheet1.xml", '<ws><c><v>0</v></c><headerFooter>'
                        '<oddHeader>&amp;C&amp;"Times New Roman,Regular"</oddHeader></headerFooter></ws>')
         self.assertEqual(convert.document_text(p).split(), ["Apples"])
+
+
+class NeedsTests(unittest.TestCase):
+    """What Caracal offers to install when a conversion can't run."""
+
+    def setUp(self):
+        convert.forget_tools()
+        self.addCleanup(convert.forget_tools)
+
+    def nothing(self, fedora=True):
+        return [mock.patch.object(convert, "which", lambda t: None),
+                mock.patch.object(convert, "craft", lambda n: None),
+                mock.patch.object(convert, "_fedora", lambda: fedora),
+                mock.patch("caracal.deps.is_fedora_like", lambda: fedora)]
+
+    def needs(self, kind, key, srcs, fedora=True):
+        t = next(t for t in convert.ALL_TARGETS if t.kind == kind and t.key == key)
+        ps = self.nothing(fedora)
+        for p in ps:
+            p.start()
+        try:
+            return convert.needs(t, srcs)
+        finally:
+            for p in ps:
+                p.stop()
+
+    def test_media(self):
+        self.assertEqual(self.needs("video", "mp4", ["/x/a.mov"]), ["ffmpeg"])
+        self.assertEqual(self.needs("audio", "mp3", ["/x/a.flac"]), ["ffmpeg"])
+
+    def test_documents_take_the_smallest_tool(self):
+        self.assertEqual(self.needs("document", "docx", ["/x/a.md"]), ["pandoc"])
+        self.assertEqual(self.needs("ebook", "azw3", ["/x/a.epub"]), ["calibre"])
+        self.assertEqual(self.needs("spreadsheet", "xlsx", ["/x/a.ods"]), ["libreoffice-calc"])
+
+    def test_heic_on_fedora_needs_rpm_fusion(self):
+        self.assertEqual(self.needs("image", "heic", ["/x/a.png"], fedora=True), [])
+        self.assertEqual(self.needs("image", "heic", ["/x/a.png"], fedora=False), ["heif"])

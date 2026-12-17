@@ -56,6 +56,11 @@ FEATURES = (
             "HEIC, JPEG XL, WebP, AVIF, MP3, Opus, MP4, WebM, PDF pages, Word/Excel/PowerPoint, "
             "EPUB/Kindle and more, plus Combine into one PDF, using the converters installed on your system. Includes “Convert and remove original”, which only "
             "removes the original once the new file has been checked."),
+    Feature("features/convert_install", "Files and folders",
+            "Offer to install a missing converter when a conversion needs one",
+            "E.g. FFmpeg for videos or Pandoc for documents: Convert to shows “install … first”, "
+            "and Caracal installs it with dnf/apt (asks for your password) or winget on Windows. "
+            "Off: those conversions are just greyed out."),
     # views and previews
     Feature("features/thumbnails", "Views and previews", "Picture thumbnails",
             "Off: plain file icons in the icon views."),

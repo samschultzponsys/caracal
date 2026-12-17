@@ -2,6 +2,11 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [5.3] - 2026-12-17
+
+### Added
+- **Convert to installs what's missing.** When a conversion needs a program you don't have, Convert to says "install … first" instead of greying it out. Click it, enter your password, and Caracal installs it (FFmpeg for music and video, ImageMagick or the JPEG XL / AVIF / HEIC / WebP tools for pictures, Poppler for PDFs, Pandoc for documents, Calibre for e-books, LibreOffice Calc/Impress for spreadsheets and presentations) with dnf or apt, then carries on with the conversion. It always picks the smallest package that can do the job. On Windows it uses winget (FFmpeg, ImageMagick, Pandoc, Calibre, LibreOffice). Switch it off in Preferences → Features → Files and folders.
+
 ## [5.2] - 2026-12-17
 
 ### Added

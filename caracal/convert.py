@@ -1969,3 +1969,129 @@ def check_same_words(src, out, kind, job):
     if total and miss > MAX_MISSING and miss * total > 3:     # a title or two in a tiny file
         raise ConvertError("The new file is missing %d%% of the original's words." % round(miss * 100))
     return total
+
+
+# -- installing what a conversion needs -------------------------------------------------------
+
+# converter -> (what it's called, tools it provides, winget id or None). The names match the
+# helper's CONVERTER_PACKAGES, which decides the actual packages.
+CONVERTERS = {
+    "imagemagick": ("ImageMagick", ("magick",), "ImageMagick.ImageMagick"),
+    "jpegxl": ("JPEG XL tools", ("cjxl", "djxl"), None),
+    "avif": ("AVIF tools", ("avifenc", "avifdec"), None),
+    "heif": ("HEIC tools", ("heif-enc", "heif-dec"), None),
+    "webp": ("WebP tools", ("cwebp", "dwebp"), None),
+    "ffmpeg": ("FFmpeg", ("ffmpeg",), "Gyan.FFmpeg"),
+    "poppler": ("Poppler PDF tools", ("pdftoppm", "pdftotext", "pdfseparate", "pdfunite"), None),
+    "pandoc": ("Pandoc", ("pandoc",), "JohnMacFarlane.Pandoc"),
+    "calibre": ("Calibre", ("ebook-convert",), "calibre.calibre"),
+    "libreoffice-writer": ("LibreOffice Writer", ("soffice",), "TheDocumentFoundation.LibreOffice"),
+    "libreoffice-calc": ("LibreOffice Calc", ("soffice",), "TheDocumentFoundation.LibreOffice"),
+    "libreoffice-impress": ("LibreOffice Impress", ("soffice",), "TheDocumentFoundation.LibreOffice"),
+}
+_IMAGE_TOOL_CONVERTER = {"cjxl": "jpegxl", "djxl": "jpegxl", "avifenc": "avif", "avifdec": "avif",
+                         "heif-enc": "heif", "heif-dec": "heif", "cwebp": "webp", "dwebp": "webp",
+                         "magick": "imagemagick", "ffmpeg": "ffmpeg"}
+
+
+def _fedora():
+    from caracal import deps
+    return deps.is_fedora_like()
+
+
+def needs(target, sources=()):
+    """Converters to install so target works for these files: [] when it already works or
+    when nothing can be installed automatically (e.g. HEIC writing on Fedora needs RPM Fusion)."""
+    ok, _why, _hint = availability(target, sources)
+    if ok:
+        return []
+    win = os.name == "nt"
+
+    def usable(names):
+        return [n for n in names if not win or CONVERTERS[n][2]]
+    if target.kind in ("audio", "video"):
+        return usable(["ffmpeg"]) if not which("ffmpeg") else []
+    if target.kind == "image":
+        if target.format == "heic" and _fedora():
+            return []          # Fedora's libheif can't write HEIC; that's libheif-freeworld
+        want = []
+        tools = ENCODERS[target.format]
+        if not any(_encoder_ok(t, target.format) for t, _ in tools):
+            for t, _ in tools:
+                c = _IMAGE_TOOL_CONVERTER.get(t.split(":")[0])
+                if c and usable([c]):
+                    want.append(c)
+                    break
+        for src in sources:
+            e = _norm(ext_of(src))
+            if kind_of(src) == "image" and not can_read_image(e):
+                if e == "heic" and _fedora():
+                    continue   # Fedora's libheif can't read HEIC either (libheif-freeworld)
+                for t in DECODERS.get(e, ("magick",)):
+                    c = _IMAGE_TOOL_CONVERTER.get(t)
+                    if c and usable([c]):
+                        if c not in want:
+                            want.append(c)
+                        break
+        return want
+    if target.kind == "pdf" and target.key != "docx":
+        return usable(["poppler"])
+    # documents, e-books, spreadsheets, presentations: the smallest converter that can do it
+    src_exts = {ext_of(s_) for s_ in sources if kind_of(s_) in target.sources} or {None}
+    kind = target.kind if target.kind != "pdf" else "document"
+    lo = {"spreadsheet": "libreoffice-calc", "presentation": "libreoffice-impress"}.get(
+        kind, "libreoffice-writer")
+    for conv, engine, outs, ins in (("pandoc", "pandoc", PANDOC_OUT, PANDOC_IN),
+                                    ("calibre", "calibre", CALIBRE_OUT, CALIBRE_IN),
+                                    (lo, "libreoffice", LIBREOFFICE_OUT, LIBREOFFICE_IN)):
+        if engine in ("pandoc", "calibre") and kind not in ("document", "ebook"):
+            continue
+        if engine == "calibre" and kind != "ebook" and target.ext not in ("epub", "azw3", "mobi"):
+            continue           # Calibre is big: only when it's the e-book tool
+        if target.ext in outs and all(e is None or e in ins for e in src_exts) and usable([conv]):
+            return [conv]
+    return []
+
+
+def describe(converters):
+    return ", ".join(CONVERTERS[c][0] for c in converters)
+
+
+def forget_tools():
+    """Look for programs afresh (after installing some)."""
+    for fn in (which, magick_formats, ffmpeg_encoders, _heif_codecs, craft, qt_formats):
+        fn.cache_clear()
+    if os.name == "nt":
+        _refresh_windows_path()
+
+
+def _refresh_windows_path():
+    """winget adds programs to PATH for new processes only: read it again from the registry."""
+    try:
+        import winreg
+    except ImportError:
+        return
+    parts = []
+    for root, key in ((winreg.HKEY_LOCAL_MACHINE,
+                       r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+                      (winreg.HKEY_CURRENT_USER, "Environment")):
+        try:
+            with winreg.OpenKey(root, key) as k:
+                parts.append(os.path.expandvars(winreg.QueryValueEx(k, "Path")[0]))
+        except OSError:
+            continue
+    if parts:
+        os.environ["PATH"] = os.pathsep.join(parts + [os.environ.get("PATH", "")])
+
+
+def winget_install(converters, job):
+    """Windows: install with winget (it asks for permission itself when it needs to)."""
+    exe = shutil.which("winget")
+    if not exe:
+        raise ConvertError("winget isn't available: install the programs yourself.")
+    for c in converters:
+        wid = CONVERTERS[c][2]
+        if wid:
+            job.run([exe, "install", "--id", wid, "-e", "--silent", "--accept-package-agreements",
+                     "--accept-source-agreements"], timeout=3600)
+    forget_tools()

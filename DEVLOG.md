@@ -3,6 +3,28 @@
 Working notes for the next session. Newest first.
 
 
+## 2026-12-17 — v5.3: install missing converters from Convert to
+
+Sam asked for dependencies to be downloaded as needed for a conversion.
+- helper: `install-converters` {"converters": [...]} — names must be in CONVERTER_PACKAGES
+  (allowlist name -> (fedora pkgs, debian pkgs)); dnf install -y / apt-get install -y
+  (retries after apt-get update on "Unable to locate"). Never installs anything else.
+- convert.needs(target, sources) -> converter names (smallest that works: pandoc before
+  LibreOffice for documents, calibre only for e-book targets, LO calc/impress per kind,
+  first encoder package for pictures plus decoders for unreadable sources). Returns [] when
+  nothing installable helps: HEIC write/read on Fedora (needs RPM Fusion libheif-freeworld),
+  FFmpeg present but without an encoder (H.265 on Fedora), or on Windows for converters
+  without a winget id (CONVERTERS[name][2]).
+- convert.forget_tools() clears the lru caches (which, magick_formats, ffmpeg_encoders,
+  _heif_codecs, craft, qt_formats) and on Windows re-reads PATH from the registry.
+  winget_install() runs `winget install --id X -e --silent --accept-*`.
+- convertui: menu items show "install X first…" -> install_then() asks, InstallWindow
+  (busy bar; helper via pkexec or winget thread) -> forget_tools -> start(). Options dialog
+  lists such formats as "(installs X)". Feature toggle features/convert_install (on, 5.3).
+- Tests: test_helper InstallConvertersTests, test_convert NeedsTests.
+Open: no progress output from dnf/apt (just a busy bar); not tested against a real
+package install in CI.
+
 ## 2026-12-17 — v5.2: Windows index encryption (DPAPI)
 
 Sam asked for index encryption on Windows with DPAPI.

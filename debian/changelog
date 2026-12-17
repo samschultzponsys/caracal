@@ -1,3 +1,11 @@
+caracal (5.3) unstable; urgency=medium
+
+  * Convert to offers to install a missing converter (FFmpeg, ImageMagick,
+    JPEG XL/AVIF/HEIC/WebP tools, Poppler, Pandoc, Calibre or LibreOffice)
+    through the helper, then carries on with the conversion.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Fri, 18 Dec 2026 02:00:00 +0000
+
 caracal (5.2) unstable; urgency=medium
 
   * Windows only: the search index is encrypted, with its key protected by

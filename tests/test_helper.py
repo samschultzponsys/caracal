@@ -373,6 +373,36 @@ class InstallUpdateTests(unittest.TestCase):
 
 
 
+class InstallConvertersTests(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        p = mock.patch.object(helper, "run", self.fake_run)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def fake_run(self, *args, check=True):
+        self.calls.append(args)
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    def test_only_known_converters(self):
+        for bad in (None, [], ["ffmpeg; rm -rf /"], ["bash"], "ffmpeg", [1]):
+            with self.assertRaises(helper.HelperError):
+                helper.cmd_install_converters({"converters": bad})
+        self.assertEqual(self.calls, [])
+
+    def test_fedora_packages(self):
+        with mock.patch.object(helper.shutil, "which", lambda t: "/usr/bin/dnf" if t == "dnf" else None):
+            r = helper.cmd_install_converters({"converters": ["ffmpeg", "pandoc"]})
+        self.assertEqual(self.calls, [("dnf", "install", "-y", "ffmpeg-free", "pandoc")])
+        self.assertEqual(r["installed"], ["ffmpeg-free", "pandoc"])
+
+    def test_debian_packages(self):
+        with mock.patch.object(helper.shutil, "which", lambda t: "/usr/bin/apt-get" if t == "apt-get" else None):
+            helper.cmd_install_converters({"converters": ["heif"]})
+        self.assertEqual(self.calls[0][-4:], ("-y", "libheif-examples", "libheif-plugin-x265",
+                                              "libheif-plugin-libde265"))
+
+
 class SmbShareTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()

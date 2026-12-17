@@ -1705,7 +1705,55 @@ def cmd_folder_unshare(req):
     return {}
 
 
+# Converters "Convert to" may install. The app sends only these names; the packages are
+# decided here, so the helper never installs a package name it was handed.
+# name -> (Fedora packages, Debian/Ubuntu packages)
+CONVERTER_PACKAGES = {
+    "imagemagick": (["ImageMagick"], ["imagemagick"]),
+    "jpegxl": (["libjxl-utils"], ["libjxl-tools"]),
+    "avif": (["libavif-tools"], ["libavif-bin"]),
+    "heif": (["libheif-tools"], ["libheif-examples", "libheif-plugin-x265",
+                                 "libheif-plugin-libde265"]),
+    "webp": (["libwebp-tools"], ["webp"]),
+    "ffmpeg": (["ffmpeg-free"], ["ffmpeg"]),
+    "poppler": (["poppler-utils"], ["poppler-utils"]),
+    "pandoc": (["pandoc"], ["pandoc"]),
+    "calibre": (["calibre"], ["calibre"]),
+    "libreoffice-writer": (["libreoffice-writer"], ["libreoffice-writer"]),
+    "libreoffice-calc": (["libreoffice-calc"], ["libreoffice-calc"]),
+    "libreoffice-impress": (["libreoffice-impress"], ["libreoffice-impress"]),
+}
+
+
+def cmd_install_converters(req):
+    names = req.get("converters")
+    if not isinstance(names, list) or not names or len(names) > len(CONVERTER_PACKAGES) or \
+            any(not isinstance(n, str) or n not in CONVERTER_PACKAGES for n in names):
+        raise HelperError("Unknown converter.")
+    fedora = bool(shutil.which("dnf"))
+    if not fedora and not shutil.which("apt-get"):
+        raise HelperError("No dnf or apt-get here: install the packages yourself.")
+    pkgs = []
+    for n in names:
+        for pkg in CONVERTER_PACKAGES[n][0 if fedora else 1]:
+            if pkg not in pkgs:
+                pkgs.append(pkg)
+    if fedora:
+        proc = run("dnf", "install", "-y", *pkgs, check=False)
+    else:
+        apt = ("env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y")
+        proc = run(*apt, *pkgs, check=False)
+        if proc.returncode != 0 and "Unable to locate" in (proc.stdout + proc.stderr):
+            run("apt-get", "update", check=False)          # the package lists were old
+            proc = run(*apt, *pkgs, check=False)
+    if proc.returncode != 0:
+        raise HelperError("Couldn't install %s:\n%s" % (", ".join(pkgs), "\n".join(
+            (proc.stdout + proc.stderr).strip().splitlines()[-8:])))
+    return {"installed": pkgs}
+
+
 COMMANDS = {
+    "install-converters": cmd_install_converters,
     "apply": cmd_apply,
     "connect": cmd_connect,
     "disconnect": cmd_disconnect,

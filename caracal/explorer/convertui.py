@@ -121,10 +121,18 @@ def _fill_targets(win, m, paths, remove):
             todo, _skip = convert.plan(paths, t)
             ok, why, hint = convert.availability(t, todo)
             text = t.label + ("  —  " + t.note if t.note else "")
-            a = m.addAction(text, lambda tt=t: start(win, paths, tt, remove))
+            get = installable(t, todo) if todo and not ok else []
+            if get:
+                a = m.addAction(text, lambda tt=t, g=get: install_then(
+                    win, g, lambda: start(win, paths, tt, remove)))
+            else:
+                a = m.addAction(text, lambda tt=t: start(win, paths, tt, remove))
             if not todo:
                 a.setEnabled(False)
                 a.setToolTip("Already %s." % t.label)
+            elif get:
+                a.setText(t.label + "  —  install %s first…" % convert.describe(get))
+                a.setToolTip(why + "\nCaracal can install it for you now.")
             elif not ok:
                 a.setEnabled(False)
                 a.setText(t.label + "  —  not available")
@@ -433,7 +441,11 @@ class OptionsDialog(QDialog):
                 todo, _ = convert.plan(paths, t)
                 ok, why, hint = convert.availability(t, todo)
                 label = "%s: %s" % (title, t.label) if len(_sections(paths)) > 1 else t.label
-                if not ok:
+                get = installable(t, todo) if todo and not ok else []
+                if get:
+                    label += " (installs %s)" % convert.describe(get)
+                    ok = True
+                elif not ok:
                     label += " (not available)"
                 elif not todo:
                     label += " (already)"
@@ -598,7 +610,113 @@ def options_dialog(win, paths):
     if opts.out_dir and not os.path.isdir(opts.out_dir):
         QMessageBox.warning(win, "Convert", "“%s” isn't a folder." % opts.out_dir)
         return None
-    return start(win, paths, dlg.target(), opts.remove_original, opts)
+    target = dlg.target()
+    todo, _ = convert.plan(paths, target)
+    get = installable(target, todo)
+    if get:
+        return install_then(win, get, lambda: start(win, paths, target, opts.remove_original, opts))
+    return start(win, paths, target, opts.remove_original, opts)
+
+
+# -- installing missing converters --------------------------------------------------------
+
+def installable(target, todo):
+    """Converters Caracal could install so target works (empty when the feature is off)."""
+    from caracal import features
+    if not features.on("features/convert_install"):
+        return []
+    if os.name != "nt" and not os.path.exists(_helper_path()):
+        return []
+    return convert.needs(target, todo)
+
+
+def _helper_path():
+    from caracal import helper_client
+    return helper_client.HELPER
+
+
+def install_then(win, converters, then):
+    """Ask, install the converters (polkit password on Linux, winget on Windows), then go on."""
+    what = convert.describe(converters)
+    how = ("winget will download and install it." if os.name == "nt" else
+           "It's installed with your system's package manager (%s), so you'll be asked for your "
+           "password." % ("dnf" if _fedora() else "apt"))
+    if QMessageBox.question(win, "Install %s?" % what,
+                            "This conversion needs %s, which isn't installed.\n\n%s\n\n"
+                            "Install it now and then convert?" % (what, how),
+                            QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Yes) \
+            != QMessageBox.Yes:
+        return None
+    dlg = InstallWindow(win, converters, then)
+    dlg.show()
+    dlg.begin()
+    return dlg
+
+
+def _fedora():
+    from caracal import deps
+    return deps.is_fedora_like()
+
+
+class InstallWindow(QDialog):
+    _done = Signal(bool, str)
+
+    def __init__(self, win, converters, then):
+        super().__init__(win)
+        self.win, self.converters, self.then = win, list(converters), then
+        self.setWindowTitle("Installing %s" % convert.describe(converters))
+        self.setMinimumWidth(420)
+        lay = QVBoxLayout(self)
+        self.label = QLabel("Installing %s… This can take a few minutes."
+                            % convert.describe(converters))
+        self.label.setWordWrap(True)
+        lay.addWidget(self.label)
+        bar = QProgressBar()
+        bar.setRange(0, 0)
+        lay.addWidget(bar)
+        self._done.connect(self._finished)
+        self._helper = None
+
+    def begin(self):
+        if os.name == "nt":
+            def run():
+                job = convert.Job()
+                try:
+                    convert.winget_install(self.converters, job)
+                    self._done.emit(True, "")
+                except Exception as e:     # noqa: BLE001 - shown to the user
+                    self._done.emit(False, str(e))
+                finally:
+                    job.close()
+            threading.Thread(target=run, daemon=True).start()
+            return
+        from caracal.helper_client import HelperClient
+        self._helper = HelperClient(self)
+        self._helper.finished.connect(lambda ok, err, _data: self._done.emit(ok, err))
+        self._helper.run("install-converters", {"converters": self.converters})
+
+    def closeEvent(self, ev):
+        if self.isVisible() and self.label.isEnabled():
+            ev.ignore()          # wait for the package manager; it can't be stopped halfway
+            return
+        super().closeEvent(ev)
+
+    def _finished(self, ok, err):
+        self.label.setEnabled(False)
+        self.close()
+        convert.forget_tools()
+        if not ok:
+            QMessageBox.warning(self.win, "Couldn't install %s" % convert.describe(self.converters),
+                                err or "The installation didn't finish.")
+            return
+        still = [c for c in self.converters
+                 if not any(convert.which(t) for t in convert.CONVERTERS[c][1])]
+        if still:
+            QMessageBox.warning(self.win, "Convert",
+                                "%s was installed, but Caracal still can't find it. Try again "
+                                "after restarting Caracal." % convert.describe(still))
+            return
+        self.then()
 
 
 # -- combine into one PDF -----------------------------------------------------------------

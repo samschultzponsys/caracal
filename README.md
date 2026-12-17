@@ -155,7 +155,7 @@ pointing at the new version, and starts Caracal again.
 | In-app updates | `dnf` / `apt` through the helper | the installer, run quietly |
 | Going back to the previous version | ✓ | — (run an older setup from Releases) |
 | PDF thumbnails and text search, video/photo details | ✓ (poppler, ffprobe, exiftool) | when those tools are installed and on `PATH` |
-| Convert to (pictures, music, video, PDFs, documents, e-books) | ✓ | ✓ with the converters installed and on `PATH` (FFmpeg, ImageMagick, Pandoc, LibreOffice, Calibre, WordCraft; `winget` names shown when one is missing) |
+| Convert to (pictures, music, video, PDFs, documents, e-books) | ✓ | ✓ with the converters installed and on `PATH` (FFmpeg, ImageMagick, Pandoc, LibreOffice, Calibre, WordCraft; offers to install a missing one with `winget`) |
 
 Features marked "—" are hidden on Windows, or they explain that they need the Linux
 version. The preview has passed the automated test on a Windows build machine, but it has
@@ -663,7 +663,12 @@ never removed when you only take its sound.
 
 Nothing is bundled: Caracal uses the best converter installed — the format's own tool
 (`cjxl`, `avifenc`, `heif-enc`, `cwebp`), ImageMagick, FFmpeg, or Qt — and greys out a
-format (with the package to install in its tooltip) when nothing can write it. Fedora's
+format (with the package to install in its tooltip) when nothing can write it — or, if it's
+something Caracal can install, shows **install … first**: one click (and your password)
+installs the smallest package that does the job with dnf/apt through the helper (only
+packages from its own list: FFmpeg, ImageMagick, the JPEG XL/AVIF/HEIC/WebP tools, Poppler,
+Pandoc, Calibre, LibreOffice Writer/Calc/Impress), then the conversion starts. On Windows
+it installs FFmpeg, ImageMagick, Pandoc, Calibre or LibreOffice with winget. Fedora's
 own libheif can read but not write HEIC (install `libheif-freeworld` from RPM Fusion), and
 Fedora's `ffmpeg-free` has no H.265 encoder (use RPM Fusion's `ffmpeg`). Turn the menu off
 in Preferences → Features → Files and folders.
