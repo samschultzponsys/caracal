@@ -186,6 +186,13 @@ class MainWindow(QMainWindow):
         self._backup_timer.timeout.connect(self._check_backups)
         self._backup_timer.start(5 * 60000)
         QTimer.singleShot(90000, self, self._check_backups)
+        # uploads that keep failing (and servers that can't give checksums: FileRun 501)
+        self._upload_warned = set()
+        self._uploads_busy = False
+        self._upload_timer = QTimer(self)
+        self._upload_timer.timeout.connect(self._check_upload_problems)
+        self._upload_timer.start(3 * 60000)
+        QTimer.singleShot(60000, self, self._check_upload_problems)
         self._health_timer = QTimer(self)
         self._health_timer.timeout.connect(self._probe_health)
         self._health_timer.start(60000)
@@ -389,6 +396,83 @@ class MainWindow(QMainWindow):
     def resume_uploads(self):
         self._metered_ok = True
         self._set_uploads_paused(False)
+
+    # -- uploads that keep failing ---------------------------------------------------------
+
+    def _check_upload_problems(self):
+        """Look in each cloud drive's log for uploads rclone keeps retrying. When the only
+        problem is that the server can't give a checksum after the upload (the file did reach
+        it), stop asking for checksums on that drive; otherwise warn once per file."""
+        import time as _t
+        from caracal import features, user_mounts as _um
+        if not features.on("features/upload_problems", self.settings) or self._uploads_busy:
+            return
+        locs = self._rclone_locations()
+        if not locs:
+            return
+        fixed_at = {}
+        for l_ in locs:
+            try:
+                fixed_at[l_.id] = float(self.settings.value("uploads/checksum_off/" + l_.id, 0) or 0)
+            except (TypeError, ValueError):
+                fixed_at[l_.id] = 0.0
+        self._uploads_busy = True
+
+        def work():
+            out = []
+            for l_ in locs:
+                fails = _um.upload_failures(l_)
+                if not fails:
+                    continue
+                action = None
+                if any(_um.checksum_unsupported(v["why"]) for v in fails.values()):
+                    if l_.spec.get("verify_uploads", True):
+                        try:
+                            action = "live" if _um.stop_verifying_uploads(l_) else "reconnect"
+                        except (OSError, _um.LocationError):
+                            action = None
+                        if action == "reconnect":
+                            _um.systemctl("restart", "--no-block", l_.unit, check=False)
+                    elif fixed_at.get(l_.id, 0) > 0:
+                        # turned off, but the running rclone didn't take it: reconnect once
+                        later = _um.upload_failures(l_, since="@%d" % (fixed_at[l_.id] + 60))
+                        if any(_um.checksum_unsupported(v["why"]) for v in later.values()):
+                            _um.systemctl("restart", "--no-block", l_.unit, check=False)
+                            action = "reconnect-again"
+                out.append((l_, fails, action))
+            return out
+
+        def done(results, _err):
+            self._uploads_busy = False
+            for l_, fails, action in results or []:
+                n = len(fails)
+                files = "%d file%s" % (n, "" if n == 1 else "s")
+                if action in ("live", "reconnect"):
+                    self.settings.setValue("uploads/checksum_off/" + l_.id, _t.time())
+                    self.notify(
+                        "%s: the server can't confirm uploads with a checksum, so %s kept being "
+                        "sent again every 5 minutes (each one did reach the server). Caracal "
+                        "turned off upload checksums for this drive%s. To turn them back on, "
+                        "edit the drive." % (l_.name, files, "" if action == "live" else
+                                             " and reconnected it"),
+                        warning=True, timeout=15000)
+                    continue
+                if action == "reconnect-again":
+                    self.settings.setValue("uploads/checksum_off/" + l_.id, -1)   # once only
+                    continue
+                stuck = {p: v for p, v in fails.items() if v["tries"] >= 3 and
+                         (l_.id, p, v["why"]) not in self._upload_warned}
+                if not stuck:
+                    continue
+                self._upload_warned |= {(l_.id, p, v["why"]) for p, v in stuck.items()}
+                path, info = sorted(stuck.items())[0]
+                more = len(stuck) - 1
+                self.notify("%s: %s keeps failing to upload (try #%d: %s)%s. Right-click the "
+                            "drive → Uploads… for details." % (
+                                l_.name, os.path.basename(path), info["tries"], info["why"],
+                                (" and %d more" % more) if more else ""),
+                            warning=True, timeout=15000)
+        run_async(self, work, done, busy=False)
 
     # -- network-aware locations ---------------------------------------------------------
 

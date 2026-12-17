@@ -2,6 +2,34 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-17 — v4.9: FileRun 501 checksum → uploads retried every 5 min
+
+Sam got a FileRun "updated the file" email every 5 minutes for the same file. Found on
+SAMWLAPTOP (user sschultz) via journalctl: rclone `vfs cache: failed to upload try #87,
+will retry in 5m0s: couldn't calculate checksum after upload: Method Not Implemented: 501`
+for 5 files. The PUT succeeds (hence the email), then rclone's post-upload hash check
+(vendor = nextcloud) gets 501 from the updated FileRun, so the VFS writeback retries
+forever at its 5-minute max backoff. Sam reported the 501 on FileRun's forum too.
+Sam fixed that laptop by hand with a drop-in `Environment=RCLONE_IGNORE_CHECKSUM=true`
+(~/.config/systemd/user/caracal-<id>.service.d/override.conf) — that can be removed
+once 4.9 is installed there.
+
+What 4.9 does:
+- `user_mounts`: spec key `verify_uploads` (stored only when False, so old units render
+  unchanged) → `--ignore-checksum` on the rclone command. `parse_upload_failures` /
+  `upload_failures(loc, since)` read the unit's journal; `checksum_unsupported(why)` matches
+  "couldn't calculate checksum after upload" (NOT "hashes differ" — that's real
+  corruption). `stop_verifying_uploads` rewrites the unit, sets rc `options/set
+  {"main":{"IgnoreChecksum":true}}` live and expires the `vfs/queue` items so they retry now.
+  `retry_uploads_now` = `vfs/queue-set-expiry expiry=0` (rclone 1.63+).
+- `mainwindow._check_upload_problems` every 3 min (first after 60 s), feature
+  `features/upload_problems`. If checksum errors still show 60 s after the live change,
+  the unit is restarted once (QSettings `uploads/checksum_off/<id>`: time, then -1).
+  Other failures with tries ≥ 3 → one notice per (drive, file, reason) per run.
+- UploadsDialog: Problem column + Retry now. Edit dialog: "Check each upload with a checksum".
+
+Open: not verified against a live rclone that `options/set` reaches the running VFS
+(hence the restart fallback). Untested on real hardware.
 ## 2026-12-17 — v4.8: more conversions (sizes, sharing copies, PDFs, office documents)
 
 Sam: "add any more functions related to this [Convert to]". (4.6 Windows preview and 4.7

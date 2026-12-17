@@ -550,6 +550,12 @@ to the original rclone setup** undoes it.
 - **Keep offline** checks there's room first.
 - **Pause uploads on metered networks** (phone hotspot): uploads wait, a notification says
   so, and Uploads… has a **Resume uploads now** button.
+- **Uploads that keep failing (4.9)**: every 3 minutes Caracal reads each cloud drive's log.
+  A file that fails to upload 3 times gets a notice; Uploads… shows the try count and the
+  error and has **Retry now**. If the server can't give a checksum after an upload (FileRun
+  answers "501 Not Implemented"), Caracal turns off **Check each upload with a checksum**
+  for that drive so the file isn't sent again every 5 minutes. The setting is in the
+  drive's Edit dialog.
 - **Private folder** (off until you make one): right-click a cloud drive → New private
   folder… creates an rclone-encrypted folder on the server (names and contents are
   encrypted, password only you know) mounted as its own location.

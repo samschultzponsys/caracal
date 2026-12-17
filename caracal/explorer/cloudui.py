@@ -239,7 +239,7 @@ class TrashDialog(_ListDialog):
 
 
 class UploadsDialog(_ListDialog):
-    headers = ("File", "Size", "Drive")
+    headers = ("File", "Size", "Drive", "Problem")
 
     def __init__(self, parent, locs, paused_fn=None, resume_fn=None):
         super().__init__(parent, "Uploads")
@@ -247,6 +247,8 @@ class UploadsDialog(_ListDialog):
         self.paused_fn = paused_fn or (lambda: False)
         self.resume_fn = resume_fn
         self.resume = self.button("Resume uploads now", self._resume)
+        self.retry = self.button("Retry now", self._retry)
+        self.retry.setVisible(False)
         self.close_button()
         self.tree.setSelectionMode(QTreeWidget.NoSelection)
         self.timer = QTimer(self)
@@ -261,10 +263,15 @@ class UploadsDialog(_ListDialog):
         self._busy = True
 
         def gather():
+            from caracal import user_mounts
             out = []
             for l_ in self.locs:
-                for path, size in cloudfiles.uploads(l_):
-                    out.append((path, size, l_.name))
+                ups = cloudfiles.uploads(l_)
+                fails = user_mounts.upload_failures(l_) if ups else {}
+                for path, size in ups:
+                    f = fails.get(os.path.relpath(path, l_.mount_point))
+                    problem = "Try #%d: %s" % (f["tries"], f["why"]) if f else ""
+                    out.append((path, size, l_.name, problem))
             return out
 
         def done(rows, err):
@@ -272,10 +279,12 @@ class UploadsDialog(_ListDialog):
             if not shiboken6.isValid(self) or err:
                 return
             self.tree.clear()
-            for path, size, name in rows:
-                it = QTreeWidgetItem([path, format_size(size), name])
+            for path, size, name, problem in rows:
+                it = QTreeWidgetItem([path, format_size(size), name, problem])
                 it.setToolTip(0, path)
+                it.setToolTip(3, problem)
                 self.tree.addTopLevelItem(it)
+            self.retry.setVisible(any(r[3] for r in rows))
             paused = self.paused_fn()
             self.resume.setVisible(bool(paused and self.resume_fn))
             self.info.setText(("Uploads are paused because this connection is metered. "
@@ -284,6 +293,12 @@ class UploadsDialog(_ListDialog):
                                if rows else "Everything is uploaded."))
             self.tree.resizeColumnToContents(0)
         run_async(self, gather, done)
+
+    def _retry(self):
+        from caracal import user_mounts
+        locs = list(self.locs)
+        run_async(self, lambda: [user_mounts.retry_uploads_now(l_.id) for l_ in locs],
+                  lambda *_a: self.reload())
 
     def _resume(self):
         if self.resume_fn:

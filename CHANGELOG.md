@@ -2,6 +2,16 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [4.9] - 2026-12-17
+
+### Fixed
+- **Cloud drives re-sending the same files every 5 minutes.** After FileRun's latest update, its server answers "501 Not Implemented" when asked for a file's checksum. Every upload reached the server, then counted as failed, so the same files were sent again every 5 minutes (one "updated the file" email each time). Caracal now spots this in the drive's log, stops asking that drive for checksums, and the waiting files finish uploading right away. A notice tells you when it does this.
+
+### Added
+- **A notice when an upload keeps failing** (3 tries or more), naming the file and the reason. Before, this only showed up in the system log.
+- **Uploads…** has a **Problem** column with the try count and the error, and a **Retry now** button.
+- **Check each upload with a checksum**: a new setting on every cloud, WebDAV and FTP drive (on by default; Caracal turns it off by itself for servers that can't give checksums).
+- Preferences → Features → Cloud drives → **Warn about uploads that keep failing** turns the new check off.
 ## [4.8] - 2026-12-17
 
 ### Added

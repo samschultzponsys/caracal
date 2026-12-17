@@ -252,6 +252,9 @@ def validate(raw):
         spec["networks"] = nets
     if kind in RCLONE_KINDS:
         spec["vfs_full"] = bool(raw.get("vfs_full", VFS_DEFAULTS["vfs_full"]))
+        # stored only when off, so units made before this setting existed stay unchanged
+        if raw.get("verify_uploads", True) is False:
+            spec["verify_uploads"] = False
         for key, lo, hi in (("cache_gb", 1, 100000), ("cache_days", 1, 3650)):
             try:
                 value = int(raw.get(key, VFS_DEFAULTS[key]))
@@ -318,6 +321,10 @@ def exec_lines(spec):
     exe = shutil.which("rclone") or "/usr/bin/rclone"
     remote = "loc:" + (spec.get("path", "") if spec["type"] not in ("webdav", "cloud") else "")
     args = [exe, "mount", remote, mp, "--config", rclone_conf(spec["id"])] + vfs_args(spec)
+    if spec.get("verify_uploads", True) is False:
+        # the server can't report checksums (e.g. FileRun answering 501): without this every
+        # upload "fails" after it has reached the server and is sent again every 5 minutes
+        args.append("--ignore-checksum")
     args += rc_args(spec["id"])
     if spec["read_only"]:
         args.append("--read-only")
@@ -501,6 +508,88 @@ def cache_size_on_disk(loc_id):
             except OSError:
                 pass
     return total
+
+
+# --------------------------------------------------------------------------
+# uploads that keep failing
+# --------------------------------------------------------------------------
+
+# rclone: "ERROR : <path>: vfs cache: failed to upload try #12, will retry in 5m0s: <reason>"
+_UPLOAD_FAIL_RE = re.compile(r"ERROR : (?P<path>.+?): vfs cache: failed to upload try "
+                             r"#(?P<tries>\d+), will retry in (?P<wait>\S+?): (?P<why>.*)$")
+
+
+def parse_upload_failures(text):
+    """{path on the server: {"tries", "wait", "why"}} from rclone's log, newest line wins."""
+    out = {}
+    for line in text.splitlines():
+        m = _UPLOAD_FAIL_RE.search(line)
+        if m:
+            why = m.group("why")
+            for prefix in ("vfs cache: failed to transfer file from cache to remote: ",):
+                if why.startswith(prefix):
+                    why = why[len(prefix):]
+            out[m.group("path")] = {"tries": int(m.group("tries")), "wait": m.group("wait"),
+                                    "why": why.strip()}
+    return out
+
+
+def checksum_unsupported(why):
+    """Did an upload reach the server and then 'fail' only because the server can't give
+    rclone a checksum to compare? (FileRun answers 501 Not Implemented since late 2026.)"""
+    w = (why or "").lower()
+    return "couldn't calculate checksum after upload" in w or \
+        ("checksum" in w and ("not implemented" in w or " 501" in w))
+
+
+def upload_failures(loc, since="-12min"):
+    """Recent upload failures of a running location, from its journal (see
+    parse_upload_failures). rclone retries at most every 5 minutes, so a file still failing
+    always shows up in the last 12. `since` is anything journalctl takes ("@<epoch>" too)."""
+    try:
+        proc = subprocess.run(["journalctl", "--user", "-u", loc.unit, "--since", since,
+                               "--no-pager", "-o", "cat", "-n", "2000"],
+                              capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    return parse_upload_failures(proc.stdout)
+
+
+def retry_uploads_now(loc_id):
+    """Ask rclone to try every queued upload right away (rclone 1.63+). Returns how many."""
+    try:
+        items = (rc_call(loc_id, "vfs/queue") or {}).get("queue") or []
+    except LocationError:
+        return 0
+    n = 0
+    for it in items:
+        try:
+            rc_call(loc_id, "vfs/queue-set-expiry", {"id": it.get("id"), "expiry": 0})
+            n += 1
+        except LocationError:
+            continue
+    return n
+
+
+def stop_verifying_uploads(loc):
+    """Turn off upload checksums for a location whose server can't give them: saved in the
+    unit for next time and applied to the running rclone at once. Returns True when the
+    running mount took it (else it needs a reconnect)."""
+    spec = dict(loc.spec)
+    spec["verify_uploads"] = False
+    spec = validate(spec)
+    _write_private(os.path.join(unit_dir(), loc.unit), render_unit(spec), 0o644)
+    systemctl("daemon-reload", check=False)
+    loc.spec = spec
+    try:
+        rc_call(loc.id, "options/set", {"main": {"IgnoreChecksum": True}})
+        live = bool(((rc_call(loc.id, "options/get") or {}).get("main") or {})
+                    .get("IgnoreChecksum"))
+    except LocationError:
+        live = False
+    if live:
+        retry_uploads_now(loc.id)
+    return live
 
 
 def free_up_space(loc):

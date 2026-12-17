@@ -609,6 +609,11 @@ class LocationDialog(QDialog):
         cl.addWidget(QLabel("keep files up to"))
         cl.addWidget(self.cache_days)
         cl.addStretch(1)
+        self.verify = QCheckBox("Check each upload with a checksum")
+        self.verify.setChecked(spec.get("verify_uploads", True))
+        self.verify.setToolTip("After a file uploads, ask the server for its checksum and compare. "
+                               "Turn off for servers that can't give one (Caracal does this by "
+                               "itself when it sees that error), or every upload is retried.")
         self.vfs.toggled.connect(cache_row.setEnabled)
         cache_row.setEnabled(self.vfs.isChecked())
         self.auth = QComboBox()
@@ -653,6 +658,7 @@ class LocationDialog(QDialog):
         form.addRow(self.bookmark)
         form.addRow(self.vfs)
         form.addRow("Cache:", cache_row)
+        form.addRow(self.verify)
         self._prod_row, self._sign_row, self._cache_row = prod_row, sign_row, cache_row
         self.form = form
         lay.addLayout(form)
@@ -716,7 +722,8 @@ class LocationDialog(QDialog):
                 self.key.parentWidget(): k == "sftp" and auth == "key",
                 self.user: auth != "anonymous" and k != "rclone",
                 self.vfs: k in user_mounts.RCLONE_KINDS,
-                self._cache_row: k in user_mounts.RCLONE_KINDS}
+                self._cache_row: k in user_mounts.RCLONE_KINDS,
+                self.verify: k in user_mounts.RCLONE_KINDS}
         for w, vis in show.items():
             self.form.setRowVisible(w, vis)
         if k == "cloud":
@@ -811,7 +818,7 @@ class LocationDialog(QDialog):
                      path=self.path.text().strip())
         if k in user_mounts.RCLONE_KINDS:
             s.update(vfs_full=self.vfs.isChecked(), cache_gb=self.cache_gb.value(),
-                     cache_days=self.cache_days.value())
+                     cache_days=self.cache_days.value(), verify_uploads=self.verify.isChecked())
         return s
 
     # -- cloud drive helpers ---------------------------------------------------------------

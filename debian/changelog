@@ -1,3 +1,13 @@
+caracal (4.9) unstable; urgency=medium
+
+  * Fix: cloud drives on servers that can't report checksums (FileRun since
+    its late-2026 update) re-sent the same files every 5 minutes. Caracal now
+    spots this and turns off upload checksums for that drive.
+  * New: notice for uploads that keep failing; Uploads... shows the reason
+    and has Retry now. New per-drive "Check each upload with a checksum".
+
+ -- Spazcat Enterprises <support@spazcat.com>  Thu, 17 Dec 2026 23:45:00 +0000
+
 caracal (4.8) unstable; urgency=medium
 
   * Convert to: pictures and videos can be made smaller, hidden details

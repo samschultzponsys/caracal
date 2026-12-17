@@ -74,6 +74,61 @@ class UserMountTests(unittest.TestCase):
                        "mount_point": self.home + "/Network/cloud"})
         self.assertIn("url = https://c.example/dav/", open(um.rclone_conf(dav.id)).read())
 
+    def test_upload_checksum_setting(self):
+        raw = {"type": "webdav", "name": "Cloud", "url": "https://c.example/dav/",
+               "user": "me", "auth": "anonymous", "mount_point": self.home + "/Network/cloud"}
+        on = um.save(dict(raw))
+        self.assertNotIn("verify_uploads", on.spec)          # old units render unchanged
+        self.assertNotIn("--ignore-checksum", open(os.path.join(um.unit_dir(), on.unit)).read())
+        off = um.save(dict(raw, id=on.id, verify_uploads=False))
+        self.assertIs(off.spec["verify_uploads"], False)
+        self.assertIn("--ignore-checksum", open(os.path.join(um.unit_dir(), off.unit)).read())
+
+    def test_stop_verifying_uploads(self):
+        loc = um.save({"type": "webdav", "name": "Cloud", "url": "https://c.example/dav/",
+                       "user": "me", "auth": "anonymous",
+                       "mount_point": self.home + "/Network/cloud"})
+        calls = []
+
+        def rc(loc_id, method, params=None, timeout=5):
+            calls.append((method, params))
+            if method == "options/get":
+                return {"main": {"IgnoreChecksum": True}}
+            if method == "vfs/queue":
+                return {"queue": [{"id": 7, "name": "a.png", "tries": 87}]}
+            return {}
+        with mock.patch.object(um, "rc_call", rc):
+            self.assertTrue(um.stop_verifying_uploads(loc))
+        self.assertIn(("options/set", {"main": {"IgnoreChecksum": True}}), calls)
+        self.assertIn(("vfs/queue-set-expiry", {"id": 7, "expiry": 0}), calls)
+        self.assertIn("--ignore-checksum", open(os.path.join(um.unit_dir(), loc.unit)).read())
+        self.assertIs(loc.spec["verify_uploads"], False)
+
+    def test_parse_upload_failures(self):
+        log = (
+            "ERROR : @Shares/(3) Family Sharing/(2) My files/Driver License/samdriverslicense.png: "
+            "Failed to copy: couldn't calculate checksum after upload: Method Not Implemented: "
+            "501 Not Implemented\n"
+            "ERROR : @Shares/(3) Family Sharing/(2) My files/Driver License/samdriverslicense.png: "
+            "vfs cache: failed to upload try #83, will retry in 5m0s: vfs cache: failed to "
+            "transfer file from cache to remote: couldn't calculate checksum after upload: "
+            "Method Not Implemented: 501 Not Implemented\n"
+            "ERROR : @Home/a b.pdf: vfs cache: failed to upload try #2, will retry in 20s: "
+            "permission denied\n"
+            "ERROR : @Shares/(3) Family Sharing/(2) My files/Driver License/samdriverslicense.png: "
+            "vfs cache: failed to upload try #84, will retry in 5m0s: vfs cache: failed to "
+            "transfer file from cache to remote: couldn't calculate checksum after upload: "
+            "Method Not Implemented: 501 Not Implemented\n")
+        got = um.parse_upload_failures(log)
+        lic = got["@Shares/(3) Family Sharing/(2) My files/Driver License/samdriverslicense.png"]
+        self.assertEqual(lic["tries"], 84)
+        self.assertEqual(lic["wait"], "5m0s")
+        self.assertTrue(lic["why"].startswith("couldn't calculate checksum after upload"))
+        self.assertTrue(um.checksum_unsupported(lic["why"]))
+        self.assertEqual(got["@Home/a b.pdf"]["tries"], 2)
+        self.assertFalse(um.checksum_unsupported(got["@Home/a b.pdf"]["why"]))
+        self.assertFalse(um.checksum_unsupported("corrupted on transfer: md5 hashes differ"))
+
     def test_validation(self):
         base = {"type": "sftp", "name": "x", "host": "h", "mount_point": self.home + "/n"}
         for bad in ({"type": "gopher"}, {"host": "bad host"}, {"mount_point": "/etc/x"},

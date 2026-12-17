@@ -186,6 +186,11 @@ FEATURES = (
     Feature("features/sync_status", "Cloud drives", "Sync status on files",
             "A small mark on each file: on the server only, on this device, or waiting to upload."),
     Feature("features/uploads_list", "Cloud drives", "Uploads list (right-click a cloud drive → Uploads…)"),
+    Feature("features/upload_problems", "Cloud drives", "Warn about uploads that keep failing",
+            "Every few minutes Caracal reads each cloud drive's log. A file that has failed to "
+            "upload 3 times gets a notice. When the server can't confirm uploads with a "
+            "checksum (FileRun does this), checksums are turned off for that drive so files "
+            "stop being sent again and again."),
     Feature("features/free_up_folder", "Cloud drives", "Free up space on one folder or file",
             "Right-click → Free up space removes this device's copy; it stays on the server."),
     Feature("features/share_links", "Cloud drives", "Share links (right-click → Share link…)",
