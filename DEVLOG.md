@@ -15,8 +15,12 @@ the size, never overwrites the drive's file (a differing file goes in as
 Copy only) → `_run_merge` (progress, cancel; trashes with fileops.trash_item only when there
 were no errors). Button only shown when the drive is mounted.
 
-Known: `tests/test_editor_ui ... test_windows_without_tabs_and_tabs_with` fails in the full
-suite on main (passes alone) — came from another session's Notepad work, not fixed here.
+Fixed after 5.4 (tests only): `test_editor_ui ... test_windows_without_tabs_and_tabs_with`
+failed in the full suite. `features.on()` caches its QSettings; a module that ran earlier
+left it pointing at the old settings path, so the test's "editor/tabs" write went to another
+file. test_editor_ui now resets `features._settings` in setUpModule and on cleanup. Also
+test_fileops made a QCoreApplication, which aborted any later module that opens windows
+(e.g. `unittest tests.test_fileops tests.test_editor_ui`); it now makes a QApplication.
 
 ## 2026-12-17 — workflow: parallel sessions on main
 

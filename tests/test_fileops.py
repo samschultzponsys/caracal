@@ -10,11 +10,14 @@ import importlib.util
 if importlib.util.find_spec("PySide6") is None:  # CI runner without Qt
     raise unittest.SkipTest("PySide6 not installed")
 
-from PySide6.QtCore import QCoreApplication, Qt
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication
 
 from caracal.explorer import fileops
 
-app = QCoreApplication.instance() or QCoreApplication([])
+# a full QApplication (not QCoreApplication): later test modules in the same run open windows
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+app = QApplication.instance() or QApplication([])
 
 
 def write(path, text="x"):

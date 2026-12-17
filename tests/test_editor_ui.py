@@ -22,8 +22,18 @@ from caracal.editor import window as W  # noqa: E402
 _TMP = tempfile.TemporaryDirectory()
 
 
+def _forget_feature_settings():
+    # features.on() keeps the QSettings it opened first. When another test module ran first,
+    # that one still points at the old settings path, so "editor/tabs" written below would go
+    # to a different file than the one Notepad reads. Make it open the file again.
+    from caracal import features
+    features._settings = None
+
+
 def setUpModule():
     QSettings.setPath(QSettings.NativeFormat, QSettings.UserScope, os.path.join(_TMP.name, "cfg"))
+    _forget_feature_settings()
+    unittest.addModuleCleanup(_forget_feature_settings)
 
 
 class NotepadTest(unittest.TestCase):
