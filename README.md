@@ -132,6 +132,12 @@ in the tray menu and under Network in Explorer.
   Network, Trash. Rename any of these in Preferences → Explorer. It expands to the folder
   you're in (even deep inside a slow share) and folds the branches you've left; right-click
   empty space for "Expand to open folder" and "Collapse folders you've left".
+- **LAN or VPN at a glance:** each network drive says how its server is reached right now —
+  "UltraTemp (\\10.8.0.5 · VPN)", or "(LAN)" at home on the same network (WAN for a public
+  address). Caracal asks the kernel which network interface it would use (`ip route get`):
+  WireGuard, OpenVPN, Tailscale, ZeroTier and NetworkManager VPN interfaces count as VPN.
+  If the drive's name already holds the address it isn't repeated. Also on This PC and in
+  the tooltip ("Reached over VPN (wg0)"); Features → "Show how each drive is reached".
 - **Address bar names your drives:** inside a network drive or disk the trail starts with
   its name ("This PC › Spazcat Drive › @Home › …"), not the folder it's mounted on.
 - **Split view (Ctrl+Shift+S, or View → Split view):** a second folder side by side, each

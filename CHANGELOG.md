@@ -2,6 +2,11 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [4.4] - 2026-12-17
+
+### Added
+- **LAN or VPN next to each network drive.** The navigation pane, This PC and the drive's tooltip show how its server is reached right now — e.g. "UltraTemp (\\10.8.0.5 · VPN)" away from home, "(LAN)" on the same network, "WAN" for a public address — worked out from the network interface the connection uses. An address that's already in the drive's name isn't shown twice. Switch: Preferences → Features → "Show how each drive is reached".
+
 ## [4.3] - 2026-12-16
 
 ### Added

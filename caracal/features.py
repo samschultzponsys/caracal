@@ -153,6 +153,9 @@ FEATURES = (
     Feature("features/offline_copies", "Network drives", "Offline copies of network folders",
             "Right-click a folder on a network drive → Keep a copy on this computer: synced both "
             "ways whenever the drive is reachable."),
+    Feature("features/route_label", "Network drives", "Show how each drive is reached (LAN / VPN / WAN)",
+            "Next to each drive in the navigation pane and on This PC: which network the server "
+            "is reached through right now, from the network interface it uses."),
     Feature("features/offline_sync_on_connect", "Network drives", "Sync offline copies when their drive connects",
             "Instead of waiting for the next timed sync."),
     Feature("features/offline_nav", "Network drives", "Offline copies in the navigation pane",

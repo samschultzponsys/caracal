@@ -2,6 +2,18 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-17 — v4.4: LAN / VPN / WAN label on drives
+
+- Sam: "UltraTemp" showed its IP twice in the nav pane; wanted the second to say VPN or LAN.
+  netroute.py (no Qt): resolve host → `ip route get` → dev; classify: NM type
+  wireguard/tun/vpn or dev prefix (wg, tun, tap, tailscale, zt, ppp, …) or 100.64/10 → VPN;
+  private/link-local → LAN; public → WAN; lo → This PC. 30 s cache, one nmcli call per batch.
+  window._drives_changed computes routes in its worker (nav.routes_next → nav.routes, part of
+  the rebuild signature); navpane.drive_label drops the address when the name holds it.
+  features/route_label (on). Not checked on Sam's VPN: if his VPN interface has an unusual
+  name and isn't a NetworkManager VPN it'd show LAN/WAN — add the prefix to VPN_PREFIXES.
+- Built in a session that started before 4.2 (Notepad) / 4.3 landed; rebased onto them.
+
 ## 2026-12-16 — v4.3: tidy up ~/SpazcatDrive2
 
 Sam: ~/SpazcatDrive2 still in home, nothing in Caracal mentions it. Screenshot showed it IS

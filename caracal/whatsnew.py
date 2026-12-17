@@ -35,6 +35,8 @@ SINCE = {
     "editor/color": "4.2", "editor/check": "4.2",
     # 4.3
     "features/tidy_check": "4.3",
+    # 4.4
+    "features/route_label": "4.4",
 }
 
 # things that do nothing until you set them up: (since, title, what to do, action)
