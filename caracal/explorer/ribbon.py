@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from caracal import paths as pth
+from caracal import seen
 from caracal import __version__
 from caracal.explorer import theme
 from caracal.explorer.model import GROUP_ROLE
@@ -172,6 +173,11 @@ class Ribbon(QWidget):
         for page in (self._home(), self._share(), self._view()):
             self.panel.addWidget(page)
         v.addWidget(self.panel)
+        # a dot on Home/Share/View while something on that tab is new to you
+        seen.track_menu(self.file_menu, "all")
+        self._tab_dots()
+        seen.notifier.changed.connect(lambda k: k == "commands" and seen._alive(self) and
+                                      self._tab_dots())
         self.pinned = str(win.settings.value("explorer/ribbon_pinned", "false")).lower() == "true"
         self.panel.setVisible(self.pinned)
         if self.pinned:
@@ -225,6 +231,7 @@ class Ribbon(QWidget):
                 b._slot = slot
                 b._qat_key = key
                 b.clicked.connect(lambda _c=False, k=key: self._qat_run(k))
+                seen.track_button(b)
                 self.qat_lay.addWidget(b)
         more = QToolButton()
         more.setText("▾")
@@ -268,6 +275,10 @@ class Ribbon(QWidget):
         chosen = [k for k in chosen if k != key] if key in chosen else chosen + [key]
         self.win.settings.setValue("explorer/qat", json.dumps(chosen))
         self._build_qat()
+
+    def _tab_dots(self):
+        for i, b in enumerate(self.tab_btns):
+            seen.set_dot(b, seen.count_new_buttons(self.panel.widget(i)) > 0)
 
     # -- behavior -----------------------------------------------------------------
 
@@ -321,7 +332,7 @@ class Ribbon(QWidget):
         if menu is not None:
             b.setMenu(menu)
             b.setPopupMode(QToolButton.InstantPopup)
-        return b
+        return seen.track_button(b)
 
     def _small(self, slot, text, fn=None, menu=None):
         b = QToolButton()
@@ -337,7 +348,7 @@ class Ribbon(QWidget):
         if menu is not None:
             b.setMenu(menu)
             b.setPopupMode(QToolButton.InstantPopup)
-        return b
+        return seen.track_button(b)
 
     def _group(self, title, big=(), small=()):
         box = QWidget()
@@ -381,6 +392,7 @@ class Ribbon(QWidget):
         new_menu.aboutToShow.connect(lambda: self._fill_new(new_menu))
         open_menu = QMenu(self)
         open_menu.aboutToShow.connect(lambda: self._fill_open(open_menu))
+        seen.track_menu(open_menu)
         return self._page([
             self._group("Clipboard",
                         [self._big("pin", "Pin to Quick\naccess", self._pin_selected),
@@ -429,6 +441,8 @@ class Ribbon(QWidget):
         group_menu.aboutToShow.connect(lambda: (group_menu.clear(), w.fill_group_menu(group_menu)))
         cols_menu = QMenu(self)
         cols_menu.aboutToShow.connect(lambda: (cols_menu.clear(), w.fill_columns_menu(cols_menu)))
+        for m_ in (sort_menu, group_menu, theme_menu, cols_menu):
+            seen.track_menu(m_)
         from caracal import features
         panes = [self._big("view", "Navigation\npane", w.toggle_nav),
                  self._big("preview-pane", "Preview\npane", w.toggle_preview)]

@@ -2,6 +2,25 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-17 — v6.4: highlight settings and commands you haven't looked at
+
+Sam: "highlight settings I have never looked at to indicate they are new? same with functions?"
+- caracal/seen.py: seen sets in QSettings `seen/settings`, `seen/commands` (sha1[:10] of
+  `clean()`ed names: no &, "(F2)" hints, …, ▾, colon or trailing version). Feature switch
+  `features/show_new` (default on). `track_button` (dot QLabel, cleared on ToolTip event or
+  click), `track_menu(menu, "all"|"top")` (bold until hovered; "top" for context menus whose
+  submenus list apps/files), `set_dot`, `mark_all_commands` (all tracked buttons/menus +
+  ExplorerWindow.commands() minus Go to/Tags).
+- Wired: ribbon `_big/_small`, QAT, ribbon File/Open/Sort/Group/Theme/Columns menus, tab dots;
+  window `_tbtn` after `_track_new` (command bar + status bar, not nav buttons), sort/view/more
+  menus, item/background/results context menus; palette NEW pill (marked on run).
+  Not tracked: Move/Copy to and New menus (they list folders/templates), Notepad, tray menu.
+- prefs_ui.SettingsPages: row key = page|group title|label text (not tooltips, so rewording
+  help doesn't re-flag). Tinted with the accent at alpha 60; sidebar "· N new" bold; a row
+  counts as seen after 1.2 s in the viewport (0.8 s after scrolling) but stays tinted until
+  the dialog is reopened. "Mark all as seen" next to the search clears settings + commands.
+- First run = everything new (that's what was asked: "never looked at").
+
 ## 2026-12-17 — v6.3: rename selects the name without the extension
 
 Sam: "renaming should default to keeping the extension, leave it out of the highlighted part

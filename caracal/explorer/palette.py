@@ -6,10 +6,12 @@ from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import (QDialog, QLineEdit, QListWidget, QListWidgetItem, QStyledItemDelegate,
                                QVBoxLayout)
 
-from caracal import commands
+from caracal import commands, seen
 
 
 KEYS = Qt.UserRole + 1
+NEW = Qt.UserRole + 2
+PLAIN_GROUPS = ("Go to", "Tags")     # places and tags, not commands: never "new"
 
 
 class _Delegate(QStyledItemDelegate):
@@ -17,6 +19,24 @@ class _Delegate(QStyledItemDelegate):
 
     def paint(self, painter, option, index):
         super().paint(painter, option, index)
+        if index.data(NEW):
+            painter.save()
+            f = painter.font()
+            f.setPointSizeF(max(6.0, f.pointSizeF() * 0.8))
+            f.setBold(True)
+            painter.setFont(f)
+            fm = painter.fontMetrics()
+            w = fm.horizontalAdvance("NEW") + 10
+            keys_w = painter.fontMetrics().horizontalAdvance(index.data(KEYS) or "") + 16
+            r = option.rect.adjusted(0, 4, -keys_w - (8 if index.data(KEYS) else 0), -4)
+            r.setLeft(r.right() - w)
+            painter.setRenderHint(painter.RenderHint.Antialiasing)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(option.palette.highlight())
+            painter.drawRoundedRect(r, 4, 4)
+            painter.setPen(option.palette.highlightedText().color())
+            painter.drawText(r, Qt.AlignCenter, "NEW")
+            painter.restore()
         keys = index.data(KEYS)
         if keys:
             painter.save()
@@ -61,6 +81,7 @@ class CommandPalette(QDialog):
             it = QListWidgetItem(label)
             it.setData(Qt.UserRole, c)
             it.setData(KEYS, c.keys)
+            it.setData(NEW, c.group not in PLAIN_GROUPS and seen.is_new("commands", c.title))
             self.list.addItem(it)
         if self.list.count():
             self.list.setCurrentRow(0)
@@ -85,6 +106,8 @@ class CommandPalette(QDialog):
 
     def _run(self, item):
         c = item.data(Qt.UserRole)
+        if c is not None and c.group not in PLAIN_GROUPS:
+            seen.mark("commands", c.title)
         self.close()
         if c is not None:
             c.run()

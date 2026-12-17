@@ -148,6 +148,9 @@ class ExplorerWindow(QMainWindow):
             b.setMenu(menu)
             b.setPopupMode(QToolButton.InstantPopup)
         b._slot = slot
+        if getattr(self, "_track_new", False):
+            from caracal import seen
+            seen.track_button(b)
         return b
 
     def _build(self):
@@ -248,6 +251,7 @@ class ExplorerWindow(QMainWindow):
         ch.setContentsMargins(6, 2, 6, 4)
         self.new_menu = QMenu(self)
         self.new_menu.aboutToShow.connect(self._fill_new_menu)
+        self._track_new = True          # command-bar buttons get a "new to you" dot
         self.cmd_new = self._tbtn("new", "Create a new item", text="New", menu=self.new_menu)
         self.cmd_cut = self._tbtn("cut", "Cut (Ctrl+X)", lambda: self.copy_selection(cut=True))
         self.cmd_copy = self._tbtn("copy", "Copy (Ctrl+C)", lambda: self.copy_selection())
@@ -260,6 +264,9 @@ class ExplorerWindow(QMainWindow):
         self.view_menu.aboutToShow.connect(self._fill_view_menu)
         self.more_menu = QMenu(self)
         self.more_menu.aboutToShow.connect(self._fill_more_menu)
+        from caracal import seen
+        for m_ in (self.sort_menu, self.view_menu, self.more_menu):
+            seen.track_menu(m_)
         self.cmd_sort = self._tbtn("sort", "Sort", text="Sort", menu=self.sort_menu)
         self.cmd_view = self._tbtn("view", "Layout and view options", text="View", menu=self.view_menu)
         self.cmd_more = self._tbtn("more", "See more", menu=self.more_menu)
@@ -3365,6 +3372,8 @@ class ExplorerWindow(QMainWindow):
             self._item_menu(m, paths)
         else:
             self._background_menu(m)
+        from caracal import seen
+        seen.track_menu(m, "top")
         m.exec(view.viewport().mapToGlobal(pos))
 
     def _item_menu(self, m, paths):
@@ -4244,6 +4253,8 @@ class ExplorerWindow(QMainWindow):
         m.addAction("Copy as path", self.copy_path)
         m.addAction(theme.get().icon("delete"), "Delete", lambda: self.delete())
         m.addAction(theme.get().icon("properties"), "Properties", self.properties)
+        from caracal import seen
+        seen.track_menu(m, "top")
         m.exec(self.results.viewport().mapToGlobal(pos))
 
     # ======================================================================

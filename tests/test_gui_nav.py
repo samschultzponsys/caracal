@@ -512,6 +512,53 @@ class RenameKeepsExtensionTest(unittest.TestCase):
         w.close()
 
 
+class NewToYouTest(unittest.TestCase):
+    def test_buttons_menus_and_settings(self):
+        from PySide6.QtCore import QEvent
+        from PySide6.QtWidgets import QMenu, QToolButton
+        from caracal import features, seen
+        from caracal.dialogs import PreferencesDialog
+        seen.reload()
+        seen.forget()
+        self.assertEqual(seen.clean("Rename (F2)"), "rename")
+        self.assertEqual(seen.clean("New\nfolder"), "new folder")
+        self.assertEqual(seen.clean("About Caracal 6.3"), "about caracal")
+        b = QToolButton()
+        b.setText("Frobnicate")
+        seen.track_button(b)
+        b.show()
+        self.assertTrue(b._new_dot.isVisibleTo(b))
+        from PySide6.QtGui import QHelpEvent
+        QApplication.sendEvent(b, QHelpEvent(QEvent.ToolTip, b.rect().center(),
+                                             b.mapToGlobal(b.rect().center())))
+        self.assertFalse(seen.is_new("commands", "Frobnicate"))
+        self.assertFalse(b._new_dot.isVisibleTo(b))
+        m = QMenu()
+        a = m.addAction("Twiddle")
+        seen.track_menu(m)
+        self.assertTrue(a.font().bold())
+        m.hovered.emit(a)
+        self.assertFalse(seen.is_new("commands", "Twiddle"))
+        # settings: highlighted, counted per page, and Mark all as seen clears them
+        dlg = PreferencesDialog(features._store())
+        from caracal.prefs_ui import SettingsPages
+        pages = dlg.findChild(SettingsPages)
+        self.assertTrue(any(pages._new.values()))
+        self.assertIn("new", pages.side.item(0).text())
+        pages.mark_all_seen()
+        self.assertFalse(any(pages._new.values()))
+        dlg2 = PreferencesDialog(features._store())
+        pages2 = dlg2.findChild(type(pages))
+        self.assertFalse(any(pages2._new.values()))
+        dlg.close()
+        dlg2.close()
+        # off: nothing is new
+        features.set_on("features/show_new", False)
+        self.assertFalse(seen.is_new("commands", "Something else"))
+        features.set_on("features/show_new", True)
+        b.deleteLater()
+
+
 class CommandSearchTest(unittest.TestCase):
     def test_palette(self):
         from caracal.explorer.palette import CommandPalette

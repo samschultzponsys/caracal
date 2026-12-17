@@ -54,6 +54,11 @@ FEATURES = (
             "Open indexed network folders instantly from the index",
             "Shows the index's copy while the live listing loads."),
     # files and folders
+    Feature("features/show_new", "Views and previews",
+            "Highlight settings and commands I haven't looked at yet",
+            "Preferences rows you've never had on screen are tinted, and ribbon and toolbar "
+            "buttons you've never hovered or clicked get a small dot (menu items are bold) until "
+            "you do. Preferences → Mark all as seen clears them."),
     Feature("features/rename_keep_ext", "Files and folders",
             "Renaming selects the name but not the extension",
             "F2 highlights the name up to the extension, so typing keeps “.jpg”. The extension "

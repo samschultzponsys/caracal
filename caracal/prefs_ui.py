@@ -7,7 +7,7 @@ Features page (a switch for every feature in caracal.features) and Backup & sync
 
 import os
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QAbstractButton, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame, QGroupBox,
@@ -74,7 +74,16 @@ class SettingsPages(QWidget):
         self.search.setClearButtonEnabled(True)
         self.search.addAction(QIcon.fromTheme("edit-find"), QLineEdit.LeadingPosition)
         self.search.textChanged.connect(self.filter)
-        outer.addWidget(self.search)
+        top = QHBoxLayout()
+        top.addWidget(self.search, 1)
+        self.seen_btn = QPushButton("Mark all as seen")
+        self.seen_btn.setToolTip("Settings you haven't looked at yet are highlighted until "
+                                 "they've been on screen for a moment, and commands you've "
+                                 "never hovered or used have a dot. This clears them all at "
+                                 "once; anything added in later versions is highlighted again.")
+        self.seen_btn.clicked.connect(self.mark_all_seen)
+        top.addWidget(self.seen_btn)
+        outer.addLayout(top)
         body = QHBoxLayout()
         self.side = QListWidget()
         self.side.setFixedWidth(200)
@@ -92,6 +101,12 @@ class SettingsPages(QWidget):
         outer.addWidget(self.none_label)
         self.pages = []      # [(title, item, rows)] rows: [(form, row, text, groupbox, widgets)]
         self._marked = {}    # widget -> (font, palette) before it was highlighted
+        self._new = {}       # page index -> [(key, widget)] rows new to the user
+        self._seen_timer = QTimer(self)
+        self._seen_timer.setSingleShot(True)
+        self._seen_timer.timeout.connect(self._mark_visible_seen)
+        self.side.currentRowChanged.connect(lambda _r: self._seen_timer.start(1200))
+        self.seen_btn.hide()
 
     def add_page(self, title, icon, parts, blurb=""):
         page = QWidget()
@@ -142,7 +157,72 @@ class SettingsPages(QWidget):
                     continue
                 rows.append((f_, r, " ".join(_texts(w) for w in ws), box, ws))
         self.pages.append((title, item, rows))
+        self._highlight_new(len(self.pages) - 1, title, rows, scroll)
         return page
+
+    # -- new to you ---------------------------------------------------------------------
+
+    def _highlight_new(self, i, title, rows, scroll):
+        """Tint the rows of settings the user hasn't looked at yet (caracal.seen)."""
+        from caracal import seen
+        if not seen.enabled():
+            return
+        new = []
+        for _f, _r, _txt, box, ws in rows:
+            key_w = _key_widget(ws)
+            if key_w is None:
+                continue
+            key = "%s|%s|%s" % (title, box.title() if box is not None else "", _text_of(key_w))
+            if seen.is_new("settings", key):
+                key_w.setStyleSheet("background: rgba(%d,%d,%d,60); border-radius: 3px;"
+                                    % _accent(key_w))
+                key_w.setProperty("newToYou", True)
+                new.append((key, key_w))
+        self._new[i] = new
+        scroll.verticalScrollBar().valueChanged.connect(lambda _v: self._seen_timer.start(800))
+        self._label_page(i)
+        self.seen_btn.setVisible(True)
+        if i == self.side.currentRow():
+            self._seen_timer.start(1200)
+
+    def _label_page(self, i, search_count=None):
+        title, item, _rows = self.pages[i]
+        n_new = len(self._new.get(i, ()))
+        text = title if search_count is None else "%s  (%d)" % (title, search_count)
+        if n_new and search_count is None:
+            text += "  · %d new" % n_new
+        item.setText(text)
+        f = item.font()
+        f.setBold(bool(n_new))
+        item.setFont(f)
+
+    def _mark_visible_seen(self):
+        """Rows on screen for a moment count as looked at (highlight stays until reopened)."""
+        from caracal import seen
+        i = self.side.currentRow()
+        scroll = self.stack.widget(i)
+        if scroll is None or not self.isVisible():
+            return
+        vp = scroll.viewport()
+        area = vp.rect()
+        for key, w in self._new.get(i, ()):
+            if not w.isVisible():
+                continue
+            top_left = w.mapTo(vp, w.rect().topLeft())
+            if area.intersects(w.rect().translated(top_left)):
+                seen.mark("settings", key)
+
+    def mark_all_seen(self):
+        from caracal import seen
+        seen.mark_all("settings", [k for rows in self._new.values() for k, _w in rows])
+        seen.mark_all_commands()
+        for i, rows in self._new.items():
+            for _k, w in rows:
+                w.setStyleSheet("")
+                w.setProperty("newToYou", False)
+            rows.clear()
+            self._label_page(i)
+        self.seen_btn.hide()
 
     def filter(self, text):
         words = text.lower().split()
@@ -165,7 +245,7 @@ class SettingsPages(QWidget):
             for box, any_hit in boxes.items():
                 box.setVisible(any_hit)
             item.setHidden(bool(words) and n == 0)
-            item.setText(title if not words else "%s  (%d)" % (title, n))
+            self._label_page(i, n if words else None)
             if n and first is None:
                 first = i
             total += n
@@ -198,6 +278,26 @@ class SettingsPages(QWidget):
         for i, (t, _item, _rows) in enumerate(self.pages):
             if t == title:
                 self.side.setCurrentRow(i)
+
+
+def _text_of(w):
+    return w.title() if isinstance(w, QGroupBox) else w.text()
+
+
+def _key_widget(ws):
+    """The widget that names a settings row: its label, or its first switch/label."""
+    for w in ws:
+        for x in [w] + w.findChildren(QWidget):
+            if isinstance(x, (QLabel, QAbstractButton)) and not isinstance(x, QPushButton) \
+                    and x.text().strip() and not x.property("subtle"):
+                return x
+    return None
+
+
+def _accent(w):
+    from PySide6.QtGui import QPalette
+    c = w.palette().color(QPalette.Highlight)
+    return c.red(), c.green(), c.blue()
 
 
 # -- Features -----------------------------------------------------------------------------

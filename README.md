@@ -276,6 +276,13 @@ in the tray menu and under Network in Explorer.
   the file, Space or Esc closes it. Videos loop; **scroll changes the volume** (start volume in
   Preferences) and **+ / − change the speed** (0.5×, 0.67×, 0.75×, 1×, 1.25×, 1.5×, 2×).
   Works in the Open/Save dialog too.
+- **What's new to you is highlighted:** Preferences rows you've never had on screen are
+  tinted (each category shows "· N new"); ribbon, command-bar and status-bar buttons you've
+  never hovered or clicked have a small dot (Home/Share/View get one while something inside
+  is new); menu items you've never hovered are bold; the command search (Ctrl+Shift+P) marks
+  unused commands NEW. They clear as you look at them; Preferences → **Mark all as seen**
+  clears everything at once, and anything added in later versions shows up highlighted. Off
+  switch: Preferences → Features → Views and previews.
 - **Rename keeps the extension:** F2 on one file highlights the name but not the extension,
   so typing a new name keeps ".jpg". The full name is in the box, so you can still click or
   press End to change the extension (also when extensions are hidden). Switch off under

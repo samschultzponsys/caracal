@@ -2,6 +2,11 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [6.4] - 2026-12-17
+
+### Added
+- **See what's new to you.** Settings you've never looked at are highlighted in Preferences (each category says how many), and commands you've never used get marked: a small dot on ribbon, toolbar and status-bar buttons (and on the Home/Share/View tab that holds them), bold menu items, and a NEW tag in the command search. Each one clears once you've had it on screen (settings) or hovered or used it (commands). The first time, everything counts as new; Preferences → **Mark all as seen** clears it all, after which only things added in later versions light up. Switch it off under Preferences → Features → "Highlight settings and commands I haven't looked at yet".
+
 ## [6.3] - 2026-12-17
 
 ### Changed
