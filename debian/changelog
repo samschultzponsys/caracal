@@ -1,3 +1,10 @@
+caracal (6.2) unstable; urgency=medium
+
+  * Pictures enlarge on hover; quick look fills the window, zooms with Ctrl+scroll,
+    wraps round the folder with a ding, and has video speed and scroll volume.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Fri, 18 Dec 2026 09:00:00 +0000
+
 caracal (6.1) unstable; urgency=medium
 
   * Windows: the File tab lines up with the other ribbon tabs again.

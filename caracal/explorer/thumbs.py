@@ -467,3 +467,25 @@ def other_thumb(path, edge, mtime=None, mime=None):
     if img.width() > edge or img.height() > edge:
         img = img.scaled(QSize(edge, edge), Qt.KeepAspectRatio, Qt.SmoothTransformation)
     return img
+
+
+# -- pictures: hover to enlarge ---------------------------------------------------------
+
+PICTURE_EXTS = {"jpg", "jpeg", "jpe", "jfif", "png", "gif", "webp", "bmp", "tif", "tiff", "ico",
+                "svg", "svgz", "tga", "pbm", "pgm", "ppm", "xbm", "xpm"} | RAW_EXTS | HEIF_EXTS
+PICTURE_MODES = ("all", "local", "off")
+
+
+def is_picture(name):
+    return "." in name and name.rsplit(".", 1)[-1].lower() in PICTURE_EXTS
+
+
+def picture_hover(settings, path):
+    """Should a picture at `path` pop up larger when hovered (Preferences → Views)?"""
+    mode = settings.value("explorer/picture_hover", "all")
+    if mode not in PICTURE_MODES or mode == "all":
+        return True
+    if mode == "off":
+        return False
+    from caracal import fsinfo
+    return not fsinfo.is_remote(path)

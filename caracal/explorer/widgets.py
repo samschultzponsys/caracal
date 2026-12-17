@@ -540,7 +540,7 @@ def _more_thumbs():
     return F.on("features/thumbs_more", QSettings("caracal", "caracal"))
 
 
-def _preview_info(paths, edge, video_modes):
+def _preview_info(paths, edge, video_modes, upscale=True):
     """Worker thread: read what the preview pane shows. QImage only (no QPixmap here)."""
     first = paths[0]
     if fsinfo.is_unresponsive(first):
@@ -587,7 +587,7 @@ def _preview_info(paths, edge, video_modes):
         reader = QImageReader(first)
         reader.setAutoTransform(True)
         sz = reader.size()
-        if sz.isValid():
+        if sz.isValid() and (upscale or sz.width() > edge or sz.height() > edge):
             reader.setScaledSize(sz.scaled(QSize(edge, edge), Qt.KeepAspectRatio))
         img = reader.read()
         if not img.isNull():

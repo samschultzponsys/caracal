@@ -851,6 +851,37 @@ class PreferencesDialog(QDialog):
                        ("off", "No thumbnail (plain icon)"))
         self.x_video_local = _combo(video_items, v_local)
         self.x_video_remote = _combo(video_items, v_remote)
+        self.x_pic_hover = _combo((("all", "Show larger when hovered"),
+                                   ("local", "Show larger when hovered (this computer only)"),
+                                   ("off", "Don't enlarge")),
+                                  str(s.value("explorer/picture_hover", "all") or "all"))
+        self.x_pic_hover.setToolTip("Rest the pointer on a picture for a moment and a larger "
+                                    "copy pops up (next to the pointer in Details and List, "
+                                    "over the thumbnail in the icon views).")
+        from caracal.explorer import quicklook as _ql
+        fit_items = (("height", "Fill the window's height"), ("fit", "Show the whole picture"),
+                     ("width", "Fill the window's width"))
+        self.x_ql_fit_pic = _combo(fit_items, _ql.fit_mode("picture", s))
+        self.x_ql_fit_vid = _combo(fit_items, _ql.fit_mode("video", s))
+        for w in (self.x_ql_fit_pic, self.x_ql_fit_vid):
+            w.setToolTip("How quick look (Space) sizes it at first. Ctrl+scroll zooms in and "
+                         "out, drag to move around, double-click or Ctrl+0 goes back.")
+        self.x_ql_volume = QSpinBox()
+        self.x_ql_volume.setRange(0, 100)
+        self.x_ql_volume.setSuffix(" %")
+        self.x_ql_volume.setValue(max(0, min(100, _ql.setting("volume", 100, s))))
+        self.x_ql_volume.setToolTip("The volume videos and music start at in quick look. "
+                                    "Scroll over the video to change it while it plays; "
+                                    "+ and − change the speed (0.5× to 2×).")
+        self.x_ql_wrap = QCheckBox("Arrow keys go round to the first file after the last")
+        self.x_ql_wrap.setChecked(_ql.setting("wrap", True, s))
+        self.x_ql_ding = QCheckBox("Play a ding when they go round")
+        self.x_ql_ding.setChecked(_ql.setting("ding", True, s))
+        self.x_ql_wrap.setToolTip("In quick look, → on the last file of the folder shows the "
+                                  "first one again (and ← on the first shows the last). Off: "
+                                  "the arrows stop at the ends.")
+        self.x_ql_ding.setToolTip("A short chime when the arrow keys go round to the other end "
+                                  "of the folder, so you know you've seen them all.")
         from caracal.explorer import foldersize
         self.x_folder_sizes = _combo(foldersize.MODES, foldersize.mode(s))
         rv = str(s.value("explorer/restore_windows", "open") or "open")
@@ -1040,9 +1071,16 @@ class PreferencesDialog(QDialog):
         ])
         tabs.add_page("Views and previews", "view-preview", [
             g("Thumbnails and previews", [("Videos on this computer:", self.x_video_local),
-                                          ("Videos on network drives:", self.x_video_remote)],
+                                          ("Videos on network drives:", self.x_video_remote),
+                                          ("Pictures:", self.x_pic_hover)],
               "Picture and PDF thumbnails, quick look and the column fill are switched on and "
               "off under Features."),
+            g("Quick look (Space)", [("Pictures:", self.x_ql_fit_pic),
+                                     ("Videos:", self.x_ql_fit_vid),
+                                     ("Start volume:", self.x_ql_volume),
+                                     (None, self.x_ql_wrap), (None, self.x_ql_ding)],
+              "Ctrl+scroll zooms, scroll changes the volume of videos and music, + and − "
+              "change their speed."),
             g("Details view", [("Folder sizes in Details:", self.x_folder_sizes)]),
         ])
         self.x_speed = QSpinBox()
@@ -1252,6 +1290,12 @@ class PreferencesDialog(QDialog):
         s.setValue("explorer/view_per_folder", self.x_view_folder.isChecked())
         s.setValue("explorer/video_local", self.x_video_local.currentData())
         s.setValue("explorer/video_remote", self.x_video_remote.currentData())
+        s.setValue("explorer/picture_hover", self.x_pic_hover.currentData())
+        s.setValue("quicklook/fit_picture", self.x_ql_fit_pic.currentData())
+        s.setValue("quicklook/fit_video", self.x_ql_fit_vid.currentData())
+        s.setValue("quicklook/volume", self.x_ql_volume.value())
+        s.setValue("quicklook/wrap", self.x_ql_wrap.isChecked())
+        s.setValue("quicklook/ding", self.x_ql_ding.isChecked())
         s.setValue("explorer/folder_sizes", self.x_folder_sizes.currentData())
         s.setValue("explorer/restore_windows", self.x_restore.currentData())
         s.setValue("explorer/search_as_you_type", self.x_live_search.isChecked())

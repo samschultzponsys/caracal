@@ -269,8 +269,13 @@ in the tray menu and under Network in Explorer.
   ribbon) colours what's only on one side, newer or different, and offers to copy the
   missing and newer files across. It stays on until you turn it off.
 - **Quick look (Space):** a large preview of the selected file (picture, text, or the video
-  playing with sound). Arrow keys step through the folder, Enter opens the file, Space or
-  Esc closes it. Works in the Open/Save dialog too.
+  playing with sound). Pictures fill the window's height (or the whole picture / the width,
+  Preferences → Views and previews); **Ctrl+scroll zooms** around the pointer, drag to move
+  around, double-click or Ctrl+0 goes back. Arrow keys step through the folder and **go round
+  to the start after the last file** with a short ding (both can be switched off), Enter opens
+  the file, Space or Esc closes it. Videos loop; **scroll changes the volume** (start volume in
+  Preferences) and **+ / − change the speed** (0.5×, 0.67×, 0.75×, 1×, 1.25×, 1.5×, 2×).
+  Works in the Open/Save dialog too.
 - **Rename many files at once:** select several and press F2 (or right-click → Rename):
   find and replace (plain or regular expression), numbered names ("Trip ###" → Trip 001,
   Trip 002…, plus {name}, {date}, {folder}), or change case. A live preview shows every new
@@ -389,6 +394,9 @@ in the tray menu and under Network in Explorer.
   computer" / "Videos on network drives": No thumbnail, Thumbnail, or Thumbnail and play when
   hovered. Uses ffmpegthumbnailer, ffprobe and Qt Multimedia (installed with the package) and
   the shared `~/.cache/thumbnails` cache.
+- **Pictures enlarge on hover:** rest the pointer on a picture and a larger copy (up to
+  480 px) pops up, beside the pointer in Details and List or over the thumbnail in the icon
+  views. Preferences → Views and previews → Pictures: everywhere, this computer only, or off.
 - **Stop (✕ in the status bar, or Esc in the file list):** stops reading a folder from the
   share, a running search or file details, and keeps what's shown (an indexed folder keeps
   the index's copy). F5 reads the share again.
@@ -909,8 +917,9 @@ explanation of what it does; buttons that are only an icon say what they do too.
 - **Explorer:** layout (Windows 10 ribbon or Windows 11 command bar), tabs, where new
   windows open, single or double click, extensions and hidden files, per-folder views, date
   and size formats, 7-Zip menu, terminal, names in the navigation pane.
-- **Views and previews:** video thumbnails and hover-to-play (local and network), folder
-  sizes in Details.
+- **Views and previews:** video thumbnails and hover-to-play (local and network), pictures
+  enlarged on hover, quick look (how pictures and videos fill the window, start volume, going
+  round at the end of the folder, the ding), folder sizes in Details.
 - **Copying:** speed limit, and how long a copy waits for a network drive that dropped.
 - **Search:** search as you type; the index's refresh times, content size limit, storage
   (encrypted, memory only, plain) and what to skip.

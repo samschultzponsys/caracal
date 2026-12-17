@@ -2,6 +2,16 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [6.2] - 2026-12-17
+
+### Added
+- **Pictures pop up larger when you hover them**, like videos play on hover: beside the pointer in Details and List, over the thumbnail in the icon views. Preferences → Views and previews → Pictures (everywhere, this computer only, or off).
+- **Quick look (Space) fills the window:** pictures fill its height by default (or show whole / fill the width, in Preferences), small pictures are enlarged too.
+- **Zoom in quick look:** Ctrl+scroll zooms pictures and videos around the pointer, drag to move around, double-click or Ctrl+0 to go back (Ctrl++ / Ctrl+− work too).
+- **Arrow keys go round the folder:** after the last file quick look starts again at the first (and the other way), with a short ding. Both can be switched off.
+- **Video speed:** − slows a video down (0.75×, 0.67×, 0.5×), + speeds it back up (up to 2×).
+- **Scroll for volume** over a playing video or song, and a start volume in Preferences → Views and previews.
+
 ## [6.1] - 2026-12-17
 
 ### Fixed

@@ -1,17 +1,20 @@
 # Copyright 2026 Spazcat Enterprises
 # SPDX-License-Identifier: Apache-2.0
 """Quick look: Space on a file opens a large preview (picture, text, or the video playing
-with sound); Space or Esc closes it, arrow keys step to the next/previous file. Reading
-happens in a worker thread (widgets._preview_info), so a slow share can't freeze it."""
+with sound); Space or Esc closes it, arrow keys step to the next/previous file and wrap
+around at the ends of the folder (with a ding). Pictures and videos fill the window (by
+height unless Preferences say otherwise); Ctrl+scroll zooms, dragging pans. For videos and
+audio, scroll changes the volume and +/- change the speed. Reading happens in a worker
+thread (widgets._preview_info), so a slow share can't freeze it."""
 
 import os
 import time
 
-from PySide6.QtCore import QSize, Qt, QUrl
-from PySide6.QtGui import QFont, QPixmap
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QFont, QPainter, QPixmap
 from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QPlainTextEdit,
                                QPushButton, QSizePolicy, QSlider, QStackedWidget, QTextBrowser,
-                               QVBoxLayout)
+                               QVBoxLayout, QWidget)
 
 from caracal import paths as pth
 from caracal import features
@@ -28,10 +31,208 @@ try:
 except ImportError:
     MEDIA = False
 
+FITS = ("height", "fit", "width")          # how a picture/video fills the window
+RATES = (0.5, 0.67, 0.75, 1.0, 1.25, 1.5, 2.0)   # playback speeds for - and +
 
-def step_view(view, n, selected, tries=4):
+
+def _settings():
+    return features._store()
+
+
+def setting(key, default, settings=None):
+    """A quick look preference ("quicklook/<key>") as the type of `default`."""
+    v = (settings or _settings()).value("quicklook/" + key, default)
+    if isinstance(default, bool):
+        return v if isinstance(v, bool) else str(v).lower() in ("true", "1")
+    if isinstance(default, int):
+        try:
+            return int(v)
+        except (TypeError, ValueError):
+            return default
+    return v
+
+
+def fit_mode(kind, settings=None):
+    """'height', 'fit' or 'width' for 'picture' or 'video'."""
+    v = setting("fit_" + kind, "height" if kind == "picture" else "fit", settings)
+    return v if v in FITS else ("height" if kind == "picture" else "fit")
+
+
+_ding = None
+
+
+def ding(volume=1.0):
+    """A short chime when the arrows wrap around the folder (written once to the cache)."""
+    global _ding
+    try:
+        from PySide6.QtMultimedia import QSoundEffect
+    except ImportError:
+        QApplication.beep()
+        return
+    if _ding is None:
+        from PySide6.QtCore import QStandardPaths
+        base = QStandardPaths.writableLocation(QStandardPaths.CacheLocation) or \
+            os.path.expanduser("~/.cache/caracal")
+        path = os.path.join(base, "ding.wav")
+        if not os.path.exists(path):
+            try:
+                os.makedirs(base, exist_ok=True)
+                _write_ding(path)
+            except OSError:
+                QApplication.beep()
+                return
+        _ding = QSoundEffect(QApplication.instance())
+        _ding.setSource(QUrl.fromLocalFile(path))
+    _ding.setVolume(max(0.05, min(1.0, volume)) * 0.6)
+    _ding.play()
+
+
+def _write_ding(path):
+    import math
+    import struct
+    import wave
+    rate, secs = 44100, 0.45
+    frames = bytearray()
+    for i in range(int(rate * secs)):
+        t = i / rate
+        env = math.exp(-t * 9) * min(1.0, t * 400)
+        v = env * (0.6 * math.sin(2 * math.pi * 1318.5 * t) + 0.3 * math.sin(2 * math.pi * 2637 * t))
+        frames += struct.pack("<h", int(max(-1, min(1, v)) * 30000))
+    tmp = path + ".tmp"
+    with wave.open(tmp, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(bytes(frames))
+    os.replace(tmp, path)
+
+
+class ZoomView(QWidget):
+    """Draws a picture or video frame filling the view (by height, whole or by width);
+    Ctrl+scroll zooms around the pointer, dragging pans once it's bigger than the view.
+    A plain scroll goes to on_wheel (volume for videos) or pans a zoomed picture."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        self.setMouseTracking(True)
+        self.img = None
+        self.fit = "height"
+        self.zoom = 1.0          # on top of the fit
+        self.pan = QPointF(0, 0)  # from centred
+        self.on_wheel = None
+        self._drag = None
+
+    def set_image(self, img, fit=None, keep=False):
+        self.img = img
+        if fit:
+            self.fit = fit
+        if not keep:
+            self.zoom, self.pan = 1.0, QPointF(0, 0)
+        self._clamp()
+        self.update()
+
+    def clear(self):
+        self.img = None
+        self.zoom, self.pan = 1.0, QPointF(0, 0)
+        self.update()
+
+    def reset(self):
+        self.zoom, self.pan = 1.0, QPointF(0, 0)
+        self.update()
+
+    def _scale(self):
+        iw, ih = max(1, self.img.width()), max(1, self.img.height())
+        vw, vh = max(1, self.width()), max(1, self.height())
+        base = vh / ih if self.fit == "height" else vw / iw if self.fit == "width" else \
+            min(vw / iw, vh / ih)
+        return base * self.zoom
+
+    def _rect(self):
+        sc = self._scale()
+        w, h = self.img.width() * sc, self.img.height() * sc
+        return QRectF((self.width() - w) / 2 + self.pan.x(),
+                      (self.height() - h) / 2 + self.pan.y(), w, h)
+
+    def _clamp(self):
+        if self.img is None:
+            return
+        sc = self._scale()
+        mx = max(0.0, (self.img.width() * sc - self.width()) / 2)
+        my = max(0.0, (self.img.height() * sc - self.height()) / 2)
+        self.pan = QPointF(max(-mx, min(mx, self.pan.x())), max(-my, min(my, self.pan.y())))
+
+    def zoom_by(self, factor, at=None):
+        if self.img is None:
+            return
+        at = QPointF(self.width() / 2, self.height() / 2) if at is None else QPointF(at)
+        r = self._rect()
+        sc = self._scale()
+        pt = (at - r.topLeft()) / sc                # image point under the pointer
+        self.zoom = max(0.1, min(40.0, self.zoom * factor))
+        sc2 = self._scale()
+        w, h = self.img.width() * sc2, self.img.height() * sc2
+        left = at - pt * sc2
+        self.pan = QPointF(left.x() - (self.width() - w) / 2, left.y() - (self.height() - h) / 2)
+        self._clamp()
+        self.update()
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(0, 0, 0))
+        if self.img is not None and not self.img.isNull():
+            p.setRenderHint(QPainter.SmoothPixmapTransform, True)
+            p.drawImage(self._rect(), self.img)
+        p.end()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._clamp()
+
+    def wheelEvent(self, e):
+        steps = e.angleDelta().y() / 120.0
+        if e.modifiers() & Qt.ControlModifier:
+            if steps:
+                self.zoom_by(1.15 ** steps, e.position())
+            e.accept()
+            return
+        if self.on_wheel is not None and self.on_wheel(steps):
+            e.accept()
+            return
+        if self.img is not None:                    # pan a zoomed picture
+            d = e.angleDelta()
+            self.pan += QPointF(d.x(), d.y()) / 2
+            self._clamp()
+            self.update()
+        e.accept()
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton and self.img is not None:
+            self._drag = (e.position(), QPointF(self.pan))
+            self.setCursor(Qt.ClosedHandCursor)
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if self._drag is not None:
+            start, pan = self._drag
+            self.pan = pan + (e.position() - start)
+            self._clamp()
+            self.update()
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        self._drag = None
+        self.unsetCursor()
+        super().mouseReleaseEvent(e)
+
+    def mouseDoubleClickEvent(self, e):
+        self.reset()
+
+
+def step_view(view, n, selected, tries=4, wrap=False):
     """Press Down/Up (Right/Left in icon views) in view n times' worth and return the
-    selected path; group headers are skipped. None at the ends."""
+    selected path; group headers are skipped. None at the ends, unless wrap: then it goes
+    round to the first (or last) item."""
     from PySide6.QtCore import QEvent
     from PySide6.QtGui import QKeyEvent
     from PySide6.QtWidgets import QListView
@@ -39,6 +240,15 @@ def step_view(view, n, selected, tries=4):
     key = (Qt.Key_Right if n > 0 else Qt.Key_Left) if icons else \
         (Qt.Key_Down if n > 0 else Qt.Key_Up)
     before = view.currentIndex()
+    if wrap:
+        QApplication.sendEvent(view, QKeyEvent(QEvent.KeyPress, Qt.Key_Home if n > 0
+                                               else Qt.Key_End, Qt.NoModifier))
+        if view.currentIndex() == before:
+            return None
+        before = view.currentIndex()
+        paths = selected()
+        if len(paths) == 1:
+            return paths[0]
     for _ in range(tries):
         QApplication.sendEvent(view, QKeyEvent(QEvent.KeyPress, key, Qt.NoModifier))
         if view.currentIndex() == before:
@@ -52,8 +262,8 @@ def step_view(view, n, selected, tries=4):
 
 class QuickLook(QDialog):
     def __init__(self, parent, step, video_modes=("thumb", "thumb")):
-        """step(n) -> path of the file n places from the current one (moving the selection
-        there), or None at the ends."""
+        """step(n, wrap=False) -> path of the file n places from the current one (moving the
+        selection there), or None at the ends (wrap: go round to the other end)."""
         super().__init__(parent)
         self.setObjectName("QuickLook")
         self.step = step
@@ -62,12 +272,15 @@ class QuickLook(QDialog):
         self._gen = 0
         self._img = None
         self._player = None
+        self._audio = None
+        self._volume = None          # this session's volume (starts at the Preferences one)
+        self._rate = 1.0
         v = QVBoxLayout(self)
-        v.setContentsMargins(8, 8, 8, 8)
+        v.setContentsMargins(0, 0, 0, 6)
+        v.setSpacing(4)
         self.stack = QStackedWidget()
-        self.image = QLabel()
-        self.image.setAlignment(Qt.AlignCenter)
-        self.image.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        self.image = ZoomView()
+        self.image.on_wheel = self._wheel
         self.text = QPlainTextEdit()
         self.text.setReadOnly(True)
         self.text.setFont(QFont("monospace"))
@@ -80,15 +293,28 @@ class QuickLook(QDialog):
         for w in (self.image, self.text, self.info, self.rich):
             self.stack.addWidget(w)
         v.addWidget(self.stack, 1)
+        self.osd = QLabel(self.stack)            # "Volume 60%", "Speed 0.75×"
+        self.osd.setStyleSheet("background: rgba(0,0,0,170); color: white; padding: 6px 12px;"
+                               " border-radius: 6px; font-size: 14pt;")
+        self.osd.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.osd.hide()
+        self._osd_timer = QTimer(self)
+        self._osd_timer.setSingleShot(True)
+        self._osd_timer.timeout.connect(self.osd.hide)
         self.seek = QSlider(Qt.Horizontal)
         self.seek.setRange(0, 0)
         self.seek.sliderMoved.connect(lambda v: self._player and self._player.setPosition(v))
         self.seek.hide()
         v.addWidget(self.seek)
         row = QHBoxLayout()
+        row.setContentsMargins(8, 0, 8, 0)
+        self.seek.setContentsMargins(8, 0, 8, 0)
         self.caption = QLabel()
         self.caption.setTextInteractionFlags(Qt.TextSelectableByMouse)
         row.addWidget(self.caption, 1)
+        self.speed_lbl = QLabel()
+        self.speed_lbl.hide()
+        row.addWidget(self.speed_lbl)
         self.play_btn = QPushButton("Pause")
         self.play_btn.clicked.connect(self._toggle_play)
         self.play_btn.hide()
@@ -104,6 +330,7 @@ class QuickLook(QDialog):
         for w in (self.image, self.text, self.text.viewport(), self.info, self.rich,
                   self.rich.viewport(), self.caption):
             w.installEventFilter(self)
+        self.info.setMouseTracking(True)
         self.setFocusPolicy(Qt.StrongFocus)
         scr = (parent.screen() if parent is not None else QApplication.primaryScreen())
         g = scr.availableGeometry() if scr else None
@@ -122,10 +349,16 @@ class QuickLook(QDialog):
         self.info.setText("Loading…")
         self.stack.setCurrentWidget(self.info)
         edge = max(self.width(), self.height(), 800)
+        upscale = True
+        if not thumbs.is_video(path):
+            # pictures: enough pixels to zoom into, but small ones aren't blown up when read
+            edge, upscale = 6000, False
         from caracal.explorer.widgets import _preview_info
-        run_async(self, lambda: _preview_info([path], edge, self.video_modes),
+        run_async(self, lambda: _preview_info([path], edge, self.video_modes, upscale=upscale),
                   lambda res, err: self._loaded(gen, res, err), busy=False)
         if not self.isVisible():
+            self._volume = max(0, min(100, setting("volume", 100)))
+            self._rate = 1.0
             self.show()
         self.raise_()
         self.activateWindow()
@@ -195,24 +428,26 @@ class QuickLook(QDialog):
     def _fit(self):
         if self._img is None:
             return
-        pm = QPixmap.fromImage(self._img)
-        size = self.image.size()
-        if pm.width() > size.width() or pm.height() > size.height():
-            pm = pm.scaled(size, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-        self.image.setPixmap(pm)
+        kind = "video" if self._player is not None else "picture"
+        self.image.set_image(self._img, fit_mode(kind))
         self.stack.setCurrentWidget(self.image)
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        if self.stack.currentWidget() is self.image and self._player is None:
-            self._fit()
+        self._place_osd()
 
     # -- video ----------------------------------------------------------------------------
 
     def _play(self, path, audio_only=False):
         self._player = QMediaPlayer(self)
         self._audio = QAudioOutput(self)
+        if self._volume is None:
+            self._volume = max(0, min(100, setting("volume", 100)))
+        self._audio.setVolume(self._volume / 100.0)
         self._player.setAudioOutput(self._audio)
+        self._player.setPlaybackRate(self._rate)
+        self._show_rate()
+        self._first_frame = True
         if not audio_only:
             self._sink = QVideoSink(self)
             self._sink.videoFrameChanged.connect(self._frame)
@@ -227,14 +462,53 @@ class QuickLook(QDialog):
         self.play_btn.setText("Pause")
         self.play_btn.show()
         if not audio_only:
+            self.image.clear()
             self.stack.setCurrentWidget(self.image)
 
     def _frame(self, frame):
         img = frame.toImage()
         if img.isNull():
             return
-        self.image.setPixmap(QPixmap.fromImage(img).scaled(
-            self.image.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        # the first frame sets the fit; later ones keep the zoom and pan
+        self.image.set_image(img, fit_mode("video"), keep=not self._first_frame)
+        self._first_frame = False
+
+    # -- volume, speed, on-screen notes -------------------------------------------------
+
+    def _wheel(self, steps):
+        """Plain scroll over a video (or the audio panel): volume. True when used."""
+        if self._player is None or not steps:
+            return False
+        self._volume = max(0, min(100, int(round((self._volume or 0) + 5 * steps))))
+        if self._audio is not None:
+            self._audio.setVolume(self._volume / 100.0)
+        self._note("Volume %d%%" % self._volume)
+        return True
+
+    def _change_rate(self, d):
+        if self._player is None:
+            return
+        i = min(range(len(RATES)), key=lambda k: abs(RATES[k] - self._rate))
+        self._rate = RATES[max(0, min(len(RATES) - 1, i + d))]
+        self._player.setPlaybackRate(self._rate)
+        self._show_rate()
+        self._note("Speed %s×" % ("%g" % self._rate))
+
+    def _show_rate(self):
+        self.speed_lbl.setText("%g×" % self._rate)
+        self.speed_lbl.setVisible(self._rate != 1.0)
+
+    def _note(self, text):
+        self.osd.setText(text)
+        self.osd.adjustSize()
+        self._place_osd()
+        self.osd.show()
+        self.osd.raise_()
+        self._osd_timer.start(1200)
+
+    def _place_osd(self):
+        if hasattr(self, "osd"):
+            self.osd.move((self.stack.width() - self.osd.width()) // 2, 16)
 
     def _toggle_play(self):
         if self._player is None:
@@ -248,14 +522,17 @@ class QuickLook(QDialog):
 
     def _stop_media(self):
         self._img = None
+        self.image.clear()
         self.info.setPixmap(QPixmap())
         self.play_btn.hide()
+        self.speed_lbl.hide()
         self.seek.hide()
         self.seek.setRange(0, 0)
         if self._player is not None:
             self._player.stop()
             self._player.deleteLater()
             self._player = None
+        self._audio = None
 
     # -- keys -----------------------------------------------------------------------------
 
@@ -266,26 +543,61 @@ class QuickLook(QDialog):
 
     def eventFilter(self, obj, e):
         from PySide6.QtCore import QEvent
-        if e.type() in (QEvent.KeyPress, QEvent.ShortcutOverride) and not e.modifiers() and \
-                e.key() in (Qt.Key_Space, Qt.Key_Escape, Qt.Key_Left, Qt.Key_Right,
-                            Qt.Key_Return, Qt.Key_Enter) + (() if obj in (
-                                self.text, self.text.viewport(), self.rich, self.rich.viewport())
-                                                            else (Qt.Key_Up, Qt.Key_Down)):
-            if e.type() == QEvent.ShortcutOverride:
+        t = e.type()
+        if t == QEvent.Wheel and obj is self.info and not e.modifiers() & Qt.ControlModifier:
+            if self._wheel(e.angleDelta().y() / 120.0):
+                return True
+        if t in (QEvent.KeyPress, QEvent.ShortcutOverride) and self._ours(obj, e):
+            if t == QEvent.ShortcutOverride:
                 e.accept()
             else:
                 self.keyPressEvent(e)
             return True
         return super().eventFilter(obj, e)
 
+    def _ours(self, obj, e):
+        """Keys quick look handles whatever has focus inside it."""
+        k, mods = e.key(), e.modifiers() & ~(Qt.KeypadModifier | Qt.ShiftModifier)
+        if k in (Qt.Key_Plus, Qt.Key_Equal, Qt.Key_Minus, Qt.Key_Underscore, Qt.Key_0):
+            if mods == Qt.ControlModifier:
+                return self.stack.currentWidget() is self.image
+            return not mods and self._player is not None and k != Qt.Key_0
+        if e.modifiers() & ~Qt.KeypadModifier:
+            return False
+        text_view = obj in (self.text, self.text.viewport(), self.rich, self.rich.viewport())
+        return k in (Qt.Key_Space, Qt.Key_Escape, Qt.Key_Left, Qt.Key_Right, Qt.Key_Return,
+                     Qt.Key_Enter) + (() if text_view else (Qt.Key_Up, Qt.Key_Down))
+
+    def go(self, n):
+        """Arrow keys: the next/previous file, round to the other end at the last one."""
+        nxt = self.step(n)
+        if nxt is None and setting("wrap", True):
+            try:
+                nxt = self.step(n, wrap=True)
+            except TypeError:                  # a caller without wrap support
+                nxt = None
+            if nxt and setting("ding", True):
+                ding((self._volume if self._volume is not None else 100) / 100.0)
+        if nxt:
+            self.show_path(nxt)
+
     def keyPressEvent(self, e):
         k = e.key()
-        if k in (Qt.Key_Space, Qt.Key_Escape):
+        ctrl = bool(e.modifiers() & Qt.ControlModifier)
+        if ctrl and k in (Qt.Key_Plus, Qt.Key_Equal):
+            self.image.zoom_by(1.25)
+        elif ctrl and k in (Qt.Key_Minus, Qt.Key_Underscore):
+            self.image.zoom_by(0.8)
+        elif ctrl and k == Qt.Key_0:
+            self.image.reset()
+        elif k in (Qt.Key_Plus, Qt.Key_Equal):
+            self._change_rate(1)
+        elif k in (Qt.Key_Minus, Qt.Key_Underscore):
+            self._change_rate(-1)
+        elif k in (Qt.Key_Space, Qt.Key_Escape):
             self.close()
         elif k in (Qt.Key_Right, Qt.Key_Down, Qt.Key_Left, Qt.Key_Up):
-            nxt = self.step(1 if k in (Qt.Key_Right, Qt.Key_Down) else -1)
-            if nxt:
-                self.show_path(nxt)
+            self.go(1 if k in (Qt.Key_Right, Qt.Key_Down) else -1)
         elif k in (Qt.Key_Return, Qt.Key_Enter):
             self._open()
             self.close()

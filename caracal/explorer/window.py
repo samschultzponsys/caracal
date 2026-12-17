@@ -2453,7 +2453,8 @@ class ExplorerWindow(QMainWindow):
             self.preview.show_paths(self.selected_paths()[:50])
 
     def _hover_hit(self, view, pos):
-        """(path, rect to play in) if the pointer is on a video set to play on hover."""
+        """(path, rect to play in) if the pointer is on a video set to play on hover, or a
+        picture to show larger."""
         idx = view.indexAt(pos)
         if not idx.isValid():
             return None
@@ -2462,8 +2463,12 @@ class ExplorerWindow(QMainWindow):
             path = item.data(Qt.UserRole) if item is not None else ""
         else:
             path = self.model.filePath(idx)
-        if not path or not thumbs.is_video(path) or self.model.video_mode_for(path) != "play" \
-                or fsinfo.is_unresponsive(path):
+        if not path or fsinfo.is_unresponsive(path):
+            return None
+        if thumbs.is_video(path):
+            if self.model.video_mode_for(path) != "play" or not hoverplay.AVAILABLE:
+                return None
+        elif not thumbs.is_picture(path) or not thumbs.picture_hover(self.model.settings, path):
             return None
         rect = None
         s = self.model.thumb_size
@@ -3184,10 +3189,11 @@ class ExplorerWindow(QMainWindow):
         ql.show_path(paths[0])
         return True
 
-    def _quick_step(self, n):
-        """Move the selection n items on (in the order shown) and return the new file."""
+    def _quick_step(self, n, wrap=False):
+        """Move the selection n items on (in the order shown) and return the new file;
+        wrap: go round to the first/last item."""
         from caracal.explorer.quicklook import step_view
-        return step_view(self.current_view(), n, lambda: self.selected_paths())
+        return step_view(self.current_view(), n, lambda: self.selected_paths(), wrap=wrap)
 
     def batch_rename(self, paths):
         """Several items selected: find/replace, numbered or case change, with a preview."""

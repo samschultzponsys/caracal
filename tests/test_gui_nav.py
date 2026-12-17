@@ -407,6 +407,75 @@ class QuickLookRichTest(unittest.TestCase):
         w.close()
 
 
+class QuickLookMediaTest(unittest.TestCase):
+    def _pics(self, n=3):
+        root = tempfile.mkdtemp(dir=_TMP.name)
+        paths = []
+        for i in range(n):
+            p = os.path.join(root, "p%d.png" % i)
+            im = QImage(40, 20, QImage.Format_RGB32)
+            im.fill(QColor("blue"))
+            im.save(p)
+            paths.append(p)
+        return root, paths
+
+    def test_fill_zoom_and_wrap(self):
+        from caracal.explorer import quicklook
+        from caracal.explorer.window import ExplorerWindow
+        dings = []
+        quicklook.ding, saved = (lambda v=1.0: dings.append(v)), quicklook.ding
+        try:
+            root, paths = self._pics()
+            _fake_drive(root)
+            w = ExplorerWindow(_Ctl(), root)
+            w.show()
+            self.assertTrue(wait(lambda: all(w.model.index_for_path(p).isValid() for p in paths)))
+            w.select_paths([paths[-1]])
+            self.assertTrue(wait(lambda: w.selected_paths() == [paths[-1]]))
+            self.assertTrue(w.quick_look())
+            q = w._quick
+            self.assertTrue(wait(lambda: q.image.img is not None))
+            # a small picture is blown up to the window's height
+            r = q.image._rect()
+            self.assertAlmostEqual(r.height(), q.image.height(), delta=1)
+            # Ctrl+scroll zooms
+            q.image.zoom_by(2.0)
+            self.assertAlmostEqual(q.image._rect().height(), 2 * q.image.height(), delta=2)
+            # Right at the last file goes round to the first, with a ding
+            q.go(1)
+            self.assertTrue(wait(lambda: q.path == paths[0]))
+            self.assertEqual(len(dings), 1)
+            self.assertEqual(q.image.zoom, 1.0)      # a new file starts unzoomed
+            q.go(-1)
+            self.assertTrue(wait(lambda: q.path == paths[-1]))
+            self.assertEqual(len(dings), 2)
+            q.close()
+            w.close()
+        finally:
+            quicklook.ding = saved
+
+    def test_picture_hover(self):
+        from caracal.explorer.window import ExplorerWindow
+        root, paths = self._pics(1)
+        _fake_drive(root)
+        w = ExplorerWindow(_Ctl(), root)
+        w.show()
+        self.assertTrue(wait(lambda: w.model.index_for_path(paths[0]).isValid()))
+        view = w.current_view()
+        idx = w.model.index_for_path(paths[0])
+        pos = view.visualRect(idx).center()
+        hit = w._hover_hit(view, pos)
+        self.assertIsNotNone(hit)
+        self.assertEqual(hit[0], paths[0])
+        w.hover._pending = (view.viewport(), paths[0], hit[1], pos)
+        view.viewport().underMouse = lambda: True
+        w.hover._start()
+        self.assertTrue(wait(lambda: w.hover._screen is not None and w.hover._screen.isVisible()))
+        w.hover.stop()
+        self.assertFalse(w.hover._screen.isVisible())
+        w.close()
+
+
 class CommandSearchTest(unittest.TestCase):
     def test_palette(self):
         from caracal.explorer.palette import CommandPalette

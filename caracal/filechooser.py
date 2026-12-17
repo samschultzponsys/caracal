@@ -929,8 +929,9 @@ class FileChooserDialog(QDialog):
             if len(paths) == 1:
                 from caracal.explorer.quicklook import QuickLook, step_view
                 if getattr(self, "_quick", None) is None:
-                    self._quick = QuickLook(self, lambda n: step_view(
-                        self.current_view(), n, self._selected_paths), self.model.video_modes)
+                    self._quick = QuickLook(self, lambda n, wrap=False: step_view(
+                        self.current_view(), n, self._selected_paths, wrap=wrap),
+                        self.model.video_modes)
                 self._quick.show_path(paths[0])
                 return True
         if e.type() == QEvent.KeyPress and e.key() in (Qt.Key_Return, Qt.Key_Enter) and \

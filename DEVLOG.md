@@ -2,6 +2,29 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-17 — v6.2: picture hover, quick look fill/zoom/wrap/speed/volume
+
+Sam: "Hover on video is working, hover on pictures does not … photos need to fill the window
+fully and allow ctrl+scroll to zoom … fill vertically by default … loop the folder with arrows,
+a ding when looped … videos loop and same zoom … slow down 75/67/50 with +/- … scroll changes
+volume, default volume in settings."
+- hoverplay.py: pictures now count (there was no picture hover before). `_hover_hit` in
+  window.py accepts thumbs.is_picture() when `explorer/picture_hover` (all/local/off, default
+  all) allows; HoverPlayer reads it with widgets._preview_info(upscale=False) in a worker and
+  shows a ≤480 px copy (beside the pointer, or centred on the icon-view thumbnail). Video hover
+  is unchanged (still needs Qt Multimedia; pictures don't).
+- quicklook.py: QLabel image replaced by `ZoomView` (paints the QImage itself; fit
+  height/fit/width × zoom, pan clamped; Ctrl+wheel zooms at the pointer, drag pans, dbl-click
+  resets; plain wheel → `on_wheel` = volume while media plays). Video frames keep zoom after the
+  first frame. Pictures are read at up to 6000 px without upscaling small ones.
+  `step(n, wrap=False)`: `step_view(..., wrap=True)` sends Home/End; `QuickLook.go()` wraps and
+  calls `ding()` (a WAV synthesised once to the cache dir, played with QSoundEffect; beep if no
+  Qt Multimedia). +/− (also =, _, keypad) step through RATES; OSD label for volume/speed.
+- Settings (Preferences → Views and previews → Quick look): `quicklook/fit_picture` (height),
+  `quicklook/fit_video` (fit — fill-height would crop 16:9 video in the 3:2-ish window),
+  `quicklook/volume` (100), `quicklook/wrap`, `quicklook/ding` (on). Linux and Windows alike.
+- Tests: tests/test_gui_nav.py QuickLookMediaTest (fill, zoom, wrap + ding, picture hover).
+
 ## 2026-12-17 — v6.0: ribbon File button and status bar clipping
 
 Sam (screenshots): File and Home didn't line up; "Tidy up Spazcat Drive" was cut off at the
