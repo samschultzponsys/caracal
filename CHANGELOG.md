@@ -12,8 +12,8 @@ All notable user-facing changes to Caracal (called CataMount before 0.7).
 ### Fixed
 - **The ribbon's File button lines up with Home, Share and View** again: same height, same baseline.
 - **Status bar text no longer gets cut off at the bottom** (for example "⚑ Tidy up Spazcat Drive"). The bar grows a little to fit the text.
-
 - Windows: the ribbon's File tab was white text on white, and a selected folder in the navigation pane had a row of blue bars in front of it.
+
 ### Changed (Caracal for Windows: looks and behaves like Windows)
 - **Windows icons everywhere.** Files show the icons File Explorer shows for their type (Word, Excel, PDF, pictures…), folders are Windows' yellow folders, and This PC, Network, the Recycle Bin, drives and your Documents, Downloads, Pictures and other folders have their Windows icons. Programs and shortcuts on local drives show their own icons. Toolbar and menu icons come from Windows' own icon set. An icon pack picked in Preferences → Appearance still replaces them.
 - **Windows type names** in the Type column and the details pane ("Text Document", "Compressed (zipped) Folder") instead of "text/plain".
