@@ -39,11 +39,16 @@ SINCE = {
     "features/route_label": "4.4",
     # 4.5
     "features/convert_menu": "4.5",
+    # 4.7
+    "features/desktop_look": "4.7",
 }
 
 # things that do nothing until you set them up: (since, title, what to do, action)
 # action: "backups", "prefs:<page>:<search>", or "" (instructions only)
 SETUP = (
+    ("4.7", "Make two computers look the same", "Preferences → Backup and sync → Desktop look: "
+     "save this computer's theme, icons, title bars and start button, then open the file on "
+     "the other computer and apply what you tick.", "prefs:Backup and sync:desktop look"),
     ("4.1", "A size limit for offline copies", "Preferences → Network drives → Offline copies: "
      "set “Limit offline copies to” and Caracal warns before going over it.",
      "prefs:Network drives:offline"),

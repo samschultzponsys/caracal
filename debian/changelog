@@ -1,3 +1,11 @@
+caracal (4.7) unstable; urgency=medium
+
+  * Desktop look: save this computer's theme, icons, pointer, fonts, title
+    bars, start button and wallpaper (KDE Plasma and GNOME) and compare or
+    apply it on another computer.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Thu, 17 Dec 2026 22:00:00 +0000
+
 caracal (4.6) unstable; urgency=medium
 
   * Linux: no changes in behaviour; path handling was reworked internally

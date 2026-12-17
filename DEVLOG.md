@@ -2,6 +2,37 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-17 — v4.7: Desktop look (save / compare / apply the desktop's look)
+
+Sam: tuned Fedora on the personal laptop and the work laptop separately; wants to save the
+look from a known-good machine and apply (or at least reference) it on the next. Not a
+GitHub issue.
+- caracal/desktop_look.py (no Qt): SPECS = every saved setting (id, desktop kde|gnome,
+  section, label, keys, asset kind, tool). KDE: own KConfig reader/writer (kread/kwrite keep
+  every other line), keys from kdeglobals, kwinrc, plasmarc, kcminputrc, ksplashrc, kcmfonts,
+  gtk-3.0/4.0 settings.ini, Kvantum; start button icon/label and wallpaper from
+  plasma-org.kde.plasma.desktop-appletsrc; whole-file items (breezerc/auroraerc/klassyrc,
+  panel layout = appletsrc + plasmashellrc). GNOME: gsettings get/set, dconf dump/load of
+  /org/gnome/shell/extensions/ (ArcMenu/Dash to Panel start button).
+- File = ZIP: look.json (values only; the file never names commands or destination paths —
+  those come from SPECS), LOOK.md, assets/<kind>/<name> (user-installed themes; symlinks in
+  .caracal-links.json, relative + inside the theme only), pictures/<id>/ (wallpaper, start
+  icon, ≤64 MB each), files/<id>/. Home paths stored as {HOME}/… .
+- apply(): backup first (look-backups/, keep 5), install bundled assets (only if no theme by
+  that name exists), place pictures (outside-home ones → ~/.local/share/caracal/look-files),
+  global theme first, then the rest; uses plasma-apply-colorscheme / -desktoptheme /
+  -cursortheme / -wallpaperimage / -lookandfeel, plasma-changeicons, Plasma evaluateScript
+  over D-Bus for the start button, KGlobalSettings notifyChange + KWin reloadConfig; panels
+  stop/start plasma-plasmashell.service (kquitapp6/kstart fallback). Different desktop →
+  reference only.
+- caracal/look_ui.py: save_look, LookDialog (tree: saved / this computer / status, ticks
+  what differs, panels never ticked by default; missing themes → `sudo dnf install`),
+  undo_last. BackupPage gets a "Desktop look" group. Feature features/desktop_look (Tools).
+- Tests: tests/test_desktop_look.py (fake homes A/B, run() faked).
+Open: not tried on a real Plasma/GNOME session (only fake homes). Not covered: XFCE/Cinnamon,
+SDDM login screen, per-monitor scaling, keyboard shortcuts (kglobalshortcutsrc) — candidates
+if Sam wants them. Windows build: the group is hidden (compat.WINDOWS). Possible next step: put the look in the existing sync file.
+
 ## 2026-12-17 — v4.6: Caracal for Windows (preview)
 
 Sam asked whether Caracal could replace Windows Explorer, then: "start this. Have it be
