@@ -276,6 +276,10 @@ in the tray menu and under Network in Explorer.
   the file, Space or Esc closes it. Videos loop; **scroll changes the volume** (start volume in
   Preferences) and **+ / − change the speed** (0.5×, 0.67×, 0.75×, 1×, 1.25×, 1.5×, 2×).
   Works in the Open/Save dialog too.
+- **Rename keeps the extension:** F2 on one file highlights the name but not the extension,
+  so typing a new name keeps ".jpg". The full name is in the box, so you can still click or
+  press End to change the extension (also when extensions are hidden). Switch off under
+  Preferences → Features → Files and folders.
 - **Rename many files at once:** select several and press F2 (or right-click → Rename):
   find and replace (plain or regular expression), numbered names ("Trip ###" → Trip 001,
   Trip 002…, plus {name}, {date}, {folder}), or change case. A live preview shows every new

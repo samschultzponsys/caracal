@@ -2,6 +2,18 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-17 — v6.3: rename selects the name without the extension
+
+Sam: "renaming should default to keeping the extension, leave it out of the highlighted part
+… but do allow changing it."
+- ribbon.py: `RenameMixin.setEditorData` selects `stem_length(name)` (up to the last dot; all
+  of a folder or dotfile), again on a 0 ms timer after Qt's select-all. GroupDelegate uses it;
+  `RenameDelegate` added to the icon views (window.py, filechooser.py).
+- model.py: with `features/rename_keep_ext` (default on) EditRole is always the full name and
+  setData takes it as typed, so the extension can be changed even with extensions hidden.
+  Off: old behaviour (hidden extension re-appended).
+- Tests: test_gui_nav RenameKeepsExtensionTest; test_explorer_model updated for both modes.
+
 ## 2026-12-17 — v6.2: picture hover, quick look fill/zoom/wrap/speed/volume
 
 Sam: "Hover on video is working, hover on pictures does not … photos need to fill the window

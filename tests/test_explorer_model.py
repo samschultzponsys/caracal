@@ -10,7 +10,7 @@ import importlib.util
 if importlib.util.find_spec("PySide6") is None:  # CI runner without Qt
     raise unittest.SkipTest("PySide6 not installed")
 
-from PySide6.QtCore import QEventLoop, QSettings, QTimer
+from PySide6.QtCore import QEventLoop, QSettings, Qt, QTimer
 from PySide6.QtWidgets import QApplication
 
 from caracal.explorer import model as m
@@ -76,8 +76,17 @@ class ModelTests(unittest.TestCase):
             model.hide_ext = True
             idx = model.index_for_path(os.path.join(d, "c.txt"))
             self.assertEqual(model.data(idx), "c")
-            self.assertTrue(model.setData(idx, "d"))
-            self.assertTrue(os.path.exists(os.path.join(d, "d.txt")))
+            # rename edits the full name, so the extension can be changed from the box
+            self.assertEqual(model.data(idx, Qt.EditRole), "c.txt")
+            self.assertTrue(model.setData(idx, "d.md"))
+            self.assertTrue(os.path.exists(os.path.join(d, "d.md")))
+            # feature off: the old way, the hidden extension is kept
+            model.settings.setValue("features/rename_keep_ext", False)
+            idx = model.index_for_path(os.path.join(d, "d.md"))
+            self.assertEqual(model.data(idx, Qt.EditRole), "d")
+            self.assertTrue(model.setData(idx, "e"))
+            self.assertTrue(os.path.exists(os.path.join(d, "e.md")))
+            model.settings.remove("features/rename_keep_ext")
 
 
 if __name__ == "__main__":

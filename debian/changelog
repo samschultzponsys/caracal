@@ -1,3 +1,9 @@
+caracal (6.3) unstable; urgency=medium
+
+  * Rename highlights the name without the extension; the extension can still be edited.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Fri, 18 Dec 2026 10:00:00 +0000
+
 caracal (6.2) unstable; urgency=medium
 
   * Pictures enlarge on hover; quick look fills the window, zooms with Ctrl+scroll,

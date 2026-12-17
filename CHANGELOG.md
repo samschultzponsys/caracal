@@ -2,6 +2,11 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [6.3] - 2026-12-17
+
+### Changed
+- **Renaming keeps the extension:** F2 (or a slow click) highlights only the name, not ".jpg", so what you type replaces just the name. The extension is still in the box, so you can click or press End and change it, even when extensions are hidden. Preferences → Features → "Renaming selects the name but not the extension" switches back to the old way.
+
 ## [6.2] - 2026-12-17
 
 ### Added

@@ -20,7 +20,44 @@ from caracal.explorer import theme
 from caracal.explorer.model import GROUP_ROLE
 
 
-class GroupDelegate(QStyledItemDelegate):
+def stem_length(name, is_dir=False):
+    """How much of `name` a rename selects: the part before the extension (all of a folder's
+    name, or of a name like ".bashrc" or "notes" that has none)."""
+    if is_dir:
+        return len(name)
+    dot = name.rfind(".")
+    return dot if dot > 0 else len(name)
+
+
+class RenameMixin:
+    """Renaming in place selects the name but not the extension (like Windows); the whole
+    name, extension included, is in the box, so the extension can still be changed."""
+
+    def setEditorData(self, editor, index):
+        super().setEditorData(editor, index)
+        from PySide6.QtWidgets import QLineEdit
+        from caracal import features
+        if not isinstance(editor, QLineEdit) or not features.on("features/rename_keep_ext"):
+            return
+        model = index.model()
+        entry = getattr(model, "entry", None)
+        e = entry(index) if entry else None
+        n = stem_length(editor.text(), bool(e is not None and e.is_dir))
+
+        def select():
+            try:
+                editor.setSelection(0, n)
+            except RuntimeError:          # editor closed already
+                pass
+        select()
+        QTimer.singleShot(0, select)      # after the view's own select-all
+
+
+class RenameDelegate(RenameMixin, QStyledItemDelegate):
+    pass
+
+
+class GroupDelegate(RenameMixin, QStyledItemDelegate):
     def paint(self, painter, option, index):
         if index.data(GROUP_ROLE) and index.column() != 0:
             return   # the header row is drawn once, spanning the first column

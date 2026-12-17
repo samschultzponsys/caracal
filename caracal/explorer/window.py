@@ -31,7 +31,7 @@ from caracal.explorer.dialogs import (_flag, LocationDialog, OpenWithDialog, Ope
 from caracal.explorer.columns import CATEGORIES, COLUMNS, COMMON, NAME, index_of
 from caracal.explorer.headers import ChooseColumnsDialog, FilterHeader, FilterPopup
 from caracal.explorer.model import DirModel
-from caracal.explorer.ribbon import GroupDelegate, Ribbon
+from caracal.explorer.ribbon import GroupDelegate, RenameDelegate, Ribbon
 from caracal.explorer.navpane import TRASH, NavPane
 from caracal.explorer.widgets import (PSEUDO, AddressBar, PreviewPane, Tile, TilePage, ago,
                                         location_label)
@@ -354,6 +354,7 @@ class ExplorerWindow(QMainWindow):
         self.icons = _TypeAheadList(self)
         self.icons.setObjectName("FileView")
         self.icons.setModel(self.model)
+        self.icons.setItemDelegate(RenameDelegate(self.icons))
         self.icons.setSelectionModel(self.details.selectionModel())
         self.icons.setResizeMode(QListView.Adjust)
         self.icons.setMovement(QListView.Static)

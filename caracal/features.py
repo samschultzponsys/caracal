@@ -54,6 +54,11 @@ FEATURES = (
             "Open indexed network folders instantly from the index",
             "Shows the index's copy while the live listing loads."),
     # files and folders
+    Feature("features/rename_keep_ext", "Files and folders",
+            "Renaming selects the name but not the extension",
+            "F2 highlights the name up to the extension, so typing keeps “.jpg”. The extension "
+            "is still in the box: click or press End to change it. Off: the old behaviour (with "
+            "extensions hidden, the extension can't be changed)."),
     Feature("features/batch_rename", "Files and folders", "Rename many files at once (F2 on a selection)",
             "Select several files and press F2 to rename them together: numbering, find and "
             "replace, dates and more."),

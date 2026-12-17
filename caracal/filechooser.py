@@ -356,6 +356,8 @@ class FileChooserDialog(QDialog):
         self.icons = _DragOutList()
         self.icons.setObjectName("FileView")
         self.icons.setModel(self.model)
+        from caracal.explorer.ribbon import RenameDelegate
+        self.icons.setItemDelegate(RenameDelegate(self.icons))
         self.icons.setSelectionModel(self.view.selectionModel())
         self.icons.setResizeMode(QListView.Adjust)
         self.icons.setMovement(QListView.Static)

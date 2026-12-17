@@ -832,6 +832,8 @@ class DirModel(QAbstractItemModel):
         col = index.column()
         if role in (Qt.DisplayRole, Qt.EditRole):
             if col == NAME:
+                if role == Qt.EditRole and _feature("features/rename_keep_ext", self.settings):
+                    return e.name          # rename edits the full name; the extension isn't selected
                 if self.hide_ext and not e.is_dir and "." in e.name.lstrip("."):
                     return e.name.rsplit(".", 1)[0]
                 return e.name
@@ -922,7 +924,8 @@ class DirModel(QAbstractItemModel):
         new_name = str(value).strip()
         if not new_name or "/" in new_name:
             return False
-        if self.hide_ext and not e.is_dir and "." in e.name.lstrip("."):
+        if self.hide_ext and not e.is_dir and "." in e.name.lstrip(".") and \
+                not _feature("features/rename_keep_ext", self.settings):
             new_name += "." + e.name.rsplit(".", 1)[1]
         if new_name == e.name:
             return False

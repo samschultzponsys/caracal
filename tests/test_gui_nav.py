@@ -476,6 +476,42 @@ class QuickLookMediaTest(unittest.TestCase):
         w.close()
 
 
+class RenameKeepsExtensionTest(unittest.TestCase):
+    def test_f2_selects_the_name_only(self):
+        from PySide6.QtWidgets import QLineEdit
+        from caracal.explorer.ribbon import stem_length
+        from caracal.explorer.window import ExplorerWindow
+        self.assertEqual(stem_length("photo.v2.jpg"), len("photo.v2"))
+        self.assertEqual(stem_length(".bashrc"), len(".bashrc"))
+        self.assertEqual(stem_length("my.folder", is_dir=True), len("my.folder"))
+        root = tempfile.mkdtemp(dir=_TMP.name)
+        f = os.path.join(root, "holiday.jpg")
+        open(f, "w").close()
+        _fake_drive(root)
+        w = ExplorerWindow(_Ctl(), root)
+        w.show()
+        self.assertTrue(wait(lambda: w.model.index_for_path(f).isValid()))
+        for view_name in ("details", "large"):
+            w.set_view(view_name)
+            w.select_paths([f])
+            self.assertTrue(wait(lambda: w.selected_paths() == [f]))
+            w.rename()
+            spin(50)
+            ed = w.current_view().findChild(QLineEdit)
+            self.assertIsNotNone(ed)
+            self.assertEqual(ed.text(), "holiday.jpg")
+            self.assertEqual(ed.selectedText(), "holiday")
+            w.current_view().closePersistentEditor(w.current_view().currentIndex())
+            w.current_view().setFocus()
+            spin(50)
+        # changing the extension from the box works
+        idx = w.model.index_for_path(f)
+        w.model.hide_ext = True
+        self.assertTrue(w.model.setData(idx, "holiday.png"))
+        self.assertTrue(os.path.exists(os.path.join(root, "holiday.png")))
+        w.close()
+
+
 class CommandSearchTest(unittest.TestCase):
     def test_palette(self):
         from caracal.explorer.palette import CommandPalette
