@@ -65,7 +65,11 @@ PACKAGE_NAMES = ("caracal", "catamount")
 
 
 def install_kind():
-    """'rpm' or 'deb' if Caracal was installed from a package, else None."""
+    """'rpm' or 'deb' if Caracal was installed from a package, 'win' for the Windows
+    installer build, else None."""
+    import sys
+    if sys.platform == "win32":
+        return "win" if getattr(sys, "frozen", False) else None
     for pkg in PACKAGE_NAMES:
         if _query(["rpm", "-q", "--quiet", pkg]):
             return "rpm"
@@ -81,6 +85,8 @@ def package_names(kind, version):
         return ["%s-%s-1.noarch.rpm" % (p, version) for p in PACKAGE_NAMES]
     if kind == "deb":
         return ["%s_%s_all.deb" % (p, version) for p in PACKAGE_NAMES]
+    if kind == "win":
+        return ["caracal-windows-%s-setup.exe" % version]
     return []
 
 

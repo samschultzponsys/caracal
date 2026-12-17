@@ -11,6 +11,7 @@
 import os
 import shutil
 import subprocess
+import sys
 
 DESKTOP_ID = "com.spazcat.Caracal.Explorer.desktop"
 BUS_NAME = "org.freedesktop.FileManager1"
@@ -31,6 +32,9 @@ def _service_file():
     return os.path.join(base, "dbus-1", "services", "org.freedesktop.FileManager1.service")
 
 
+WINDOWS = sys.platform == "win32"
+
+
 def current_default():
     try:
         return subprocess.run(["xdg-mime", "query", "default", "inode/directory"],
@@ -40,11 +44,21 @@ def current_default():
 
 
 def is_default():
+    if WINDOWS:
+        from caracal.win import shell
+        return shell.folders_enabled()
     return current_default() == DESKTOP_ID
 
 
 def set_default(settings, on):
     """Turn 'default file manager' on or off. Returns an error string or ""."""
+    if WINDOWS:            # folders, drives and Win+E open Caracal (HKCU only)
+        from caracal.win import shell
+        try:
+            shell.set_folders(on)
+        except OSError as exc:
+            return "Couldn't change the folder settings: %s" % exc
+        return ""
     if not shutil.which("xdg-mime"):
         return "xdg-mime (xdg-utils) isn't installed."
     if on:
@@ -77,6 +91,8 @@ def apply_default(settings):
     """Once per user: make Caracal the default file manager (it's meant to replace the file
     explorer). Turning it off in Preferences afterwards sticks. Returns True if it changed
     anything. Blocking (runs xdg-mime): run it off the UI thread."""
+    if WINDOWS:
+        return False       # Windows: opt-in (Preferences → General), never automatic
     if settings.value(DEFAULTS_KEY, False) in (True, "true", "1"):
         return False
     if not shutil.which("xdg-mime"):
@@ -92,7 +108,7 @@ def maybe_serve(ctl):
 
     Uses Gio on the GLib main context, which Qt's event loop drives on Linux desktops.
     """
-    if not is_default():
+    if WINDOWS or not is_default():
         return
     try:
         import gi

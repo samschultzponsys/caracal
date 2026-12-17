@@ -8,6 +8,7 @@ from PySide6.QtCore import QMimeData, QPersistentModelIndex, QSize, Qt, Signal
 from PySide6.QtGui import QDrag, QPainter, QPen, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QStyledItemDelegate, QTreeView
 
+from caracal import paths as pth
 from caracal import features, fsinfo, netroute
 from caracal.background import run_async
 from caracal.explorer import places, theme
@@ -172,7 +173,7 @@ class NavPane(QTreeView):
     def _item(self, text, icon_slot, loc, lazy=None, icon=None):
         it = QStandardItem(icon or theme.get().icon(icon_slot), text)
         it.setData(loc, LOC)
-        it.setToolTip(loc if loc.startswith("/") else text)
+        it.setToolTip(loc if pth.is_fs(loc) else text)
         if lazy:
             it.setData(lazy, LAZY)
             it.appendRow(QStandardItem("…"))   # placeholder until expanded
@@ -184,13 +185,13 @@ class NavPane(QTreeView):
         out = {}
         for v in places.mounted_volumes():
             if v.path and v.path != "/":
-                out[v.path.rstrip("/")] = (v.label, "drive-removable" if v.removable else "drive")
+                out[pth.strip(v.path)] = (v.label, "drive-removable" if v.removable else "drive")
         for d in self.drives:
             if d.mount_point:
-                out[d.mount_point.rstrip("/")] = (d.name, "drive-network")
+                out[pth.strip(d.mount_point)] = (d.name, "drive-network")
         for l_ in self.locations:
             if l_.mount_point:
-                out[l_.mount_point.rstrip("/")] = (l_.name, "drive-network")
+                out[pth.strip(l_.mount_point)] = (l_.name, "drive-network")
         return out
 
     def label(self, key):
@@ -345,7 +346,7 @@ class NavPane(QTreeView):
                          "caracal:home")
         for path in self.pinned:
             if fsinfo.isdir_or_assume(path):
-                it = self._item(os.path.basename(path.rstrip("/")) or path, "folder", path,
+                it = self._item(pth.name(path) or path, "folder", path,
                                 lazy=path if features.on("features/pin_expand") else None,
                                 icon=self._pin_icon(path))
                 it.setData(True, PINNED)
@@ -376,7 +377,7 @@ class NavPane(QTreeView):
             if theme.get().icon("downloads").isNull():
                 off_item.setIcon(theme.get().icon("folder"))
             for local, remote, synced in self.offline:
-                it = self._item(os.path.basename(local.rstrip("/")) or local, "folder", local,
+                it = self._item(pth.name(local) or local, "folder", local,
                                 lazy=local)
                 it.setToolTip("%s\nCopy of %s\n%s" % (local, remote, offline_when(synced)))
                 off_item.appendRow(it)
@@ -519,7 +520,7 @@ class NavPane(QTreeView):
         if not subs and self.isExpanded(self.model_.indexFromItem(item)):
             self.collapse(self.model_.indexFromItem(item))
         pending = getattr(self, "_pending_reveal", None)
-        if pending and (pending == path or pending.startswith(path.rstrip("/") + "/")):
+        if pending and (pending == path or pth.under(pending, path)):
             self.reveal(pending)
 
     def _clicked(self, index):
@@ -535,7 +536,7 @@ class NavPane(QTreeView):
     def reveal(self, loc):
         """Expand the tree down to loc and select it (Explorer's "expand to open folder").
         Only walks folders under a root item that contains loc."""
-        if not loc.startswith("/"):
+        if not pth.is_fs(loc):
             return False
         best = None
 
@@ -543,8 +544,8 @@ class NavPane(QTreeView):
             nonlocal best
             for r in range(self.model_.rowCount(parent)):
                 idx = self.model_.index(r, 0, parent)
-                lazy = idx.data(LAZY) or (idx.data(LOC) if (idx.data(LOC) or "").startswith("/") else None)
-                if lazy and (loc == lazy or loc.startswith(lazy.rstrip("/") + "/")):
+                lazy = idx.data(LAZY) or (idx.data(LOC) if pth.is_fs(idx.data(LOC) or "") else None)
+                if lazy and (loc == lazy or pth.under(loc, lazy)):
                     # The pin itself when it's the open folder; otherwise the This PC tree
                     # (deepest entry, expandable first), not a walk down inside a pin.
                     pinned = bool(idx.data(PINNED))
@@ -559,9 +560,9 @@ class NavPane(QTreeView):
         idx, base, _rank = best
         if self.collapse_others:
             self._collapse_except(idx)
-        rel = loc[len(base):].strip("/")
+        rel = pth.relative(loc, base)
         self._pending_reveal = None
-        for part in [p for p in rel.split("/") if p]:
+        for part in pth.parts(rel):
             self.expand(idx)
             item = self.model_.itemFromIndex(idx)
             nxt = None
@@ -683,8 +684,8 @@ class NavPane(QTreeView):
         return Qt.LinkAction if e.possibleActions() & Qt.LinkAction else Qt.CopyAction
 
     def _dropped_dirs(self, mime):
-        paths = [u.toLocalFile() for u in mime.urls() if u.isLocalFile()]
-        return [p.rstrip("/") or "/" for p in paths if fsinfo.isdir(p)]
+        paths = [pth.native(u.toLocalFile()) for u in mime.urls() if u.isLocalFile()]
+        return [pth.strip(p) for p in paths if fsinfo.isdir(p)]
 
     def paintEvent(self, e):
         super().paintEvent(e)
@@ -722,7 +723,7 @@ class NavPane(QTreeView):
             # Explorer: drop a folder on Quick access to pin it
             e.setDropAction(self._pin_action(e))
             e.accept()
-        elif loc and loc.startswith("/"):
+        elif loc and pth.is_fs(loc):
             e.acceptProposedAction()
         else:
             e.ignore()
@@ -748,9 +749,9 @@ class NavPane(QTreeView):
             e.setDropAction(self._pin_action(e))
             e.accept()
             return
-        if not (loc and loc.startswith("/") and self.on_drop):
+        if not (loc and pth.is_fs(loc) and self.on_drop):
             return
-        sources = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
+        sources = [pth.native(u.toLocalFile()) for u in e.mimeData().urls() if u.isLocalFile()]
         from caracal.explorer.fileops import same_device
         mods = e.modifiers()
         if mods & Qt.ControlModifier:

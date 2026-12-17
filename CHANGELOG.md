@@ -2,6 +2,21 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [4.6] - 2026-12-17
+
+### Added
+- **Caracal for Windows (preview).** A separate download, `caracal-windows-4.6-setup.exe`, on the release page. It installs for your account only (no admin prompt) and gives Windows the same Explorer, Notepad and instant search as the Linux version:
+  - The **Explorer window** with all its views, tabs, split view and compare, quick look, rename many files, tags, folder sizes, archives, the space map and keyboard shortcuts. Drives show as "Local Disk (C:)" and your Desktop, Documents and Downloads (including OneDrive-redirected ones) are under This PC.
+  - **Map network drive** for SMB, WebDAV, NFS (needs Windows' "Client for NFS") and SFTP (needs SSHFS-Win). Drives you mapped in File Explorer appear too. Passwords go into Windows Credential Manager.
+  - **Open folders in Caracal instead of File Explorer** (Preferences → General, or during setup; off by default). Double-clicked folders, drives and Win+E then open Caracal. Turning it off puts everything back.
+  - **Caracal Notepad** and **instant search**, the system tray, start at sign-in, and updates from inside the app (the installer runs quietly and restarts Caracal).
+  - Deleting moves files to the Windows **Recycle Bin**, **Open with** shows Windows' own app chooser, and **Open in Terminal** uses Windows Terminal or PowerShell.
+
+  The README's "Caracal for Windows" section compares the two versions in detail.
+
+### Changed
+- Linux: nothing you'll notice. Explorer's path handling was reworked internally so the same code runs on both systems.
+
 ## [4.5] - 2026-12-17
 
 ### Added

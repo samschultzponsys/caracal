@@ -12,6 +12,8 @@ import subprocess
 import uuid
 from dataclasses import dataclass, field
 
+from caracal import compat
+
 UNIT_DIR = os.environ.get("CARACAL_UNIT_DIR", "/etc/systemd/system")
 FSTAB = os.environ.get("CARACAL_FSTAB", "/etc/fstab")
 MANAGED_HEADER = "# Managed by Caracal"
@@ -406,7 +408,7 @@ def disk_usage(path):
     """(used_bytes, total_bytes) for a mounted path, (0, 0) when unknown. May block on a
     hung server, so call it from a worker thread only, and only for connected drives
     (calling it on an automount point would trigger the mount)."""
-    sp = space(os.statvfs(path))
+    sp = space(compat.statvfs(path))
     if sp is None:
         return 0, 0
     total, free = sp

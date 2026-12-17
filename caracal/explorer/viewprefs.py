@@ -12,6 +12,7 @@ import json
 
 from PySide6.QtCore import Qt
 
+from caracal import paths as pth
 from caracal import fsinfo
 from caracal.explorer import places
 from caracal.explorer.columns import DATE, NAME
@@ -36,7 +37,7 @@ def get(settings, loc, key, default):
     p = _all(settings).get(loc or "", {})
     if key in p:
         return p[key]
-    if key in ("group", "sort") and loc and loc.startswith("/") and \
+    if key in ("group", "sort") and loc and pth.is_fs(loc) and \
             fsinfo.realpath(loc) in download_dirs():
         return "date" if key == "group" else [DATE, int(Qt.DescendingOrder.value)]
     return default
@@ -52,7 +53,7 @@ def sort(settings, loc):
 
 
 def save(settings, loc, key, value):
-    if not loc or not loc.startswith("/"):
+    if not loc or not pth.is_fs(loc):
         return
     prefs = _all(settings)
     prefs.setdefault(loc, {})[key] = value
@@ -81,7 +82,7 @@ def default_view(settings):
 
 def view_for(settings, loc):
     """The view mode to show `loc` in."""
-    if per_folder_view(settings) and loc and loc.startswith("/"):
+    if per_folder_view(settings) and loc and pth.is_fs(loc):
         v = _all(settings).get(loc, {}).get("view")
         if isinstance(v, str) and v:
             return v
@@ -93,7 +94,7 @@ def save_view(settings, loc, mode):
     views on, only that folder remembers it; outside a folder (a search, This PC) nothing is
     saved, so the default for other folders stays as it is."""
     if per_folder_view(settings):
-        if loc and loc.startswith("/"):
+        if loc and pth.is_fs(loc):
             save(settings, loc, "view", mode)
     else:
         settings.setValue("explorer/view", mode)

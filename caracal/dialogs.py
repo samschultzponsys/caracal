@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from caracal import APP_NAME, __version__
-from caracal import autostart, deps, discovery
+from caracal import autostart, compat, deps, discovery
 from caracal.background import run_async
 from caracal.widgets import add_reveal_action
 from caracal.icons import TRAY_STYLES
@@ -752,6 +752,13 @@ class PreferencesDialog(QDialog):
                                "drive notifications); File → Exit Caracal stops it.")
         self.x_tray.setChecked(setting(s, "tray_in_explorer_mode"))
         self.x_default.setChecked(fm1.is_default())
+        if compat.WINDOWS:
+            self.x_default.setText("Open folders in Caracal instead of File Explorer "
+                                   "(double-click, drives, Win+E)")
+            self.x_default.setToolTip("Per user, no admin needed. Windows still uses File "
+                                      "Explorer for Control Panel, the Recycle Bin and other "
+                                      "apps' Open/Save dialogs. Turning it off puts back exactly "
+                                      "what was there.")
         from caracal import portal_setup
         self.x_dialogs = QCheckBox("Use Caracal for Open/Save dialogs in other apps")
         self.x_dialogs.setToolTip(
@@ -967,7 +974,7 @@ class PreferencesDialog(QDialog):
         self.low_space.setToolTip("Warn when this computer, a network drive or a cloud drive's "
                                   "quota has less free space than this (switch: Features → "
                                   "Safety and updates → Low-space warnings).")
-        tabs.add_page("General", "preferences-system", [
+        general = [
             g("Caracal", [(None, self.x_mode), (None, self.x_default), (None, self.x_tray),
                           ("Reopen Explorer windows:", self.x_restore),
                           (None, self.auto_updates),
@@ -975,7 +982,10 @@ class PreferencesDialog(QDialog):
             g("Open/Save dialogs", [(None, self.x_dialogs), (None, self.x_dialogs_all)]),
             g("Drive manager window", [("Theme:", self.theme), ("Status refresh:", self.refresh),
                                        (None, self.confirm)]),
-        ])
+        ]
+        if compat.WINDOWS:     # no portal and no separate drive manager window on Windows
+            general = [general[0], g("Network drives", [(None, self.confirm)])]
+        tabs.add_page("General", "preferences-system", general)
         self.x_arch_max = QSpinBox()
         self.x_arch_max.setRange(0, 1_000_000)
         self.x_arch_max.setSuffix(" MB")
@@ -1032,7 +1042,7 @@ class PreferencesDialog(QDialog):
                                str(self.settings.value("locations/root", "mnt") or "mnt"))
         self.loc_root.setToolTip("Where new SFTP, FTP, WebDAV and cloud drives are mounted. "
                                  "Existing ones: right-click → Move to another folder…")
-        tabs.add_page("Network drives", "network-server", [
+        network = [
             g("New drives", [("Default folder for new drives:", self.mount_root),
                              ("Put new SFTP/FTP/WebDAV/cloud drives in:", self.loc_root),
                              (None, self.automount), (None, self.start_at_boot),
@@ -1045,7 +1055,9 @@ class PreferencesDialog(QDialog):
             g("When a drive fails", [("If a drive can't connect:", self.w_on_fail),
                                      ("Retry failed drives every:", self.w_retry),
                                      (None, self.w_dead), (None, self.w_sweep)]),
-        ])
+        ]
+        if not compat.WINDOWS:     # Windows keeps mapped drives itself (no mount folders)
+            tabs.add_page("Network drives", "network-server", network)
         tabs.add_page("System tray", "preferences-desktop-notification", [
             g("Tray and notifications", [(None, self._tray_box)])])
         tabs.add_page("Appearance", "preferences-desktop-theme", [
@@ -1147,6 +1159,8 @@ class PreferencesDialog(QDialog):
                                 "folder: %s" % added)
 
     def _save_dialogs(self):
+        if compat.WINDOWS:
+            return
         from caracal import portal_setup
         want = self.x_dialogs.isChecked()
         want_all = want and self.x_dialogs_all.isChecked()

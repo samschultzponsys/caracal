@@ -1,0 +1,7 @@
+# Build machine only (GitHub Actions, windows-latest). Bundled into Caracal.exe:
+# PySide6 (LGPLv3, unmodified, shipped as separate DLLs) and PyYAML (MIT).
+# Build tools, not shipped: PyInstaller (GPL with bootloader exception), Pillow (MIT-CMU).
+PySide6==6.12.1
+PyYAML==6.0.5
+pyinstaller==6.22.3
+pillow==12.3.0

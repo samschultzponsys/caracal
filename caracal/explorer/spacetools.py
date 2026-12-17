@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QFi
                                QSpinBox, QSplitter, QToolTip, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
 
+from caracal import paths as pth
 from caracal import dupfiles
 from caracal.model import format_size
 
@@ -122,7 +123,7 @@ class DuplicatesDialog(QDialog):
         lay.addLayout(bottom)
 
     def _add_root(self):
-        d = QFileDialog.getExistingDirectory(self, "Add folder", self.win.current_location())
+        d = pth.native(QFileDialog.getExistingDirectory(self, "Add folder", self.win.current_location()))
         if d and d not in [self.roots.item(i).text() for i in range(self.roots.count())]:
             self.roots.addItem(d)
 
@@ -381,7 +382,7 @@ class SpaceMapDialog(QDialog):
         super().__init__(parent or win)
         self.win = win
         self.root_path = root
-        self.setWindowTitle("Space map — %s" % (os.path.basename(root.rstrip("/")) or root))
+        self.setWindowTitle("Space map — %s" % (pth.name(root) or root))
         self.resize(900, 620)
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.stack = []

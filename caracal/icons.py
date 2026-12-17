@@ -138,6 +138,8 @@ def apply_app_icon(settings=None):
     icon = app_icon(s)
     if app is not None:
         app.setWindowIcon(icon)
+    if os.name == "nt":            # no desktop entries on Windows: the window icon is it
+        return icon
     choice = app_icon_choice(s)
     apps = _user_apps_dir()
     use_default = choice == "caracal" or icon_for_choice(

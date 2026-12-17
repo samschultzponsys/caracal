@@ -10,6 +10,7 @@ users could see them in the process list)."""
 import os
 import re
 import shutil
+from caracal import paths as pth
 
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Qt, QTimer, Signal
 from PySide6.QtGui import QFontDatabase, QIcon
@@ -52,7 +53,7 @@ def is_archive(path):
 
 def stem(path):
     """Name without archive extensions: photos.tar.gz -> photos, a.7z.001 -> a."""
-    name = os.path.basename(path.rstrip("/"))
+    name = pth.name(path)
     if os.path.isdir(path):
         return name
     name = re.sub(r"\.\d{3}$", "", name)
@@ -66,8 +67,8 @@ def stem(path):
 
 def default_archive_base(paths, folder):
     if len(paths) == 1:
-        return stem(paths[0]) if not os.path.isdir(paths[0]) else os.path.basename(paths[0].rstrip("/"))
-    return os.path.basename(folder.rstrip("/")) or "Archive"
+        return stem(paths[0]) if not os.path.isdir(paths[0]) else pth.name(paths[0])
+    return pth.name(folder) or "Archive"
 
 
 def unique(path):
@@ -511,7 +512,7 @@ class SevenZip:
                 self.win.status.setText("%s cancelled." % what)
                 return
             self._report(ok, text, job, what)
-            if ok and os.path.dirname(dest.rstrip("/")) == os.path.dirname(archive):
+            if ok and pth.parent(dest) == os.path.dirname(archive):
                 QTimer.singleShot(400, lambda: self.win.select_paths([dest]))
         self._run(what + "…", extract_args(archive, dest, mode), os.path.dirname(archive),
                   password, done)

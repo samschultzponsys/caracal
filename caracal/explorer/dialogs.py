@@ -3,9 +3,7 @@
 """Explorer dialogs: operation progress, replace/skip, properties, network location,
 open with."""
 
-import grp
 import os
-import pwd
 import stat
 import time
 
@@ -16,6 +14,8 @@ from PySide6.QtWidgets import (
     QPushButton, QSpinBox, QTabWidget, QVBoxLayout, QWidget,
 )
 
+from caracal import compat
+from caracal import paths as pth
 from caracal import user_mounts
 from caracal.background import run_async
 from caracal.explorer import fileops, openwith, theme
@@ -440,18 +440,12 @@ class PropertiesDialog(QDialog):
                 form.addRow("Created:", QLabel(time.strftime(fmt, time.localtime(st.st_birthtime))))
         tabs.addTab(gen, "General")
 
-        if len(paths) == 1:
+        if len(paths) == 1 and not compat.WINDOWS:     # Windows uses ACLs, not mode bits
             perm = QWidget()
             grid = QGridLayout(perm)
             st = os.stat(paths[0])
-            try:
-                owner = pwd.getpwuid(st.st_uid).pw_name
-            except KeyError:
-                owner = str(st.st_uid)
-            try:
-                group = grp.getgrgid(st.st_gid).gr_name
-            except KeyError:
-                group = str(st.st_gid)
+            owner = compat.user_name(st.st_uid)
+            group = compat.group_name(st.st_gid)
             grid.addWidget(QLabel("Owner: %s    Group: %s" % (owner, group)), 0, 0, 1, 4)
             for c, h in enumerate(("", "Read", "Write", "Run / open")):
                 grid.addWidget(QLabel(h), 1, c)
@@ -461,7 +455,7 @@ class PropertiesDialog(QDialog):
                 for c, bit in enumerate((4, 2, 1), 1):
                     cb = QCheckBox()
                     cb.setChecked(bool(st.st_mode & (bit << shift)))
-                    cb.setEnabled(os.access(paths[0], os.W_OK) or st.st_uid == os.getuid())
+                    cb.setEnabled(os.access(paths[0], os.W_OK) or st.st_uid == compat.getuid())
                     self.bits[(shift, bit)] = cb
                     grid.addWidget(cb, r, c)
             grid.setRowStretch(6, 1)
@@ -1098,7 +1092,7 @@ class FolderChoiceDialog(QDialog):
         b = self.group.checkedButton()
         if b is self.radios[-1]:
             p = self.custom.text().strip()
-            return ("/" + p.strip("/")) if p.startswith("/") else ""
+            return ("/" + p.strip("/")) if pth.is_fs(p) else ""
         return b.property("path") if b is not None else ""
 
 

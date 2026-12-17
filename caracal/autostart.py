@@ -3,6 +3,7 @@
 """Start-at-login via an XDG autostart entry (starts hidden in the tray)."""
 
 import os
+import sys
 
 from caracal import APP_ID, APP_NAME
 
@@ -24,10 +25,17 @@ def path():
 
 
 def is_enabled():
+    if sys.platform == "win32":
+        from caracal.win import shell
+        return shell.autostart_enabled()
     return os.path.isfile(path())
 
 
 def set_enabled(enabled):
+    if sys.platform == "win32":       # HKCU\...\Run
+        from caracal.win import shell
+        shell.set_autostart(enabled)
+        return
     p = path()
     if enabled:
         os.makedirs(os.path.dirname(p), exist_ok=True)

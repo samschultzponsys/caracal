@@ -1,4 +1,4 @@
-# Builds the RPM and DEB.
+# Builds the RPM and DEB (Linux) and the Windows installer.
 # - Tag push (v0.1, v1.2, ...): builds and publishes to GitHub Releases.
 # - Manual run: test build only, unless "publish" is ticked: then it creates the
 #   vX.Y tag (from caracal/__init__.py) on the commit it ran on, and publishes.
@@ -25,6 +25,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      publish: ${{ steps.tag.outputs.publish }}
     steps:
       - uses: actions/checkout@v5
 
@@ -87,3 +90,75 @@ jobs:
               --notes-file notes.md
           fi
           gh release upload "$TAG" dist/* --clobber
+
+  # Caracal for Windows: PyInstaller folder build wrapped in an Inno Setup installer.
+  # Runs after the Linux job so the release exists; no Actions artifacts: the setup .exe
+  # goes straight onto the release and its checksum is added to SHA256SUMS there.
+  windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: packaging/windows/requirements.txt
+
+      - name: Install build tools
+        run: python -m pip install -r packaging/windows/requirements.txt
+
+      - name: Windows tests and smoke test (from source)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python -m unittest -v tests.test_windows
+          python -m caracal.win --smoke-test smoke-src.log
+          if ($LASTEXITCODE -ne 0) { Get-Content smoke-src.log; exit 1 }
+
+      - name: Build Caracal.exe
+        run: |
+          $v = python packaging/windows/version-info.py
+          "VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append
+          python packaging/windows/make-ico.py data/icons/hicolor/scalable/apps/com.spazcat.Caracal.svg build/caracal.ico
+          python -m PyInstaller --noconfirm --clean --distpath dist --workpath build/pyi packaging/windows/caracal.spec
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Smoke test the built Caracal.exe
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $p = Start-Process -FilePath dist\Caracal\Caracal.exe -ArgumentList "--smoke-test", "$PWD\smoke-exe.log" -Wait -PassThru
+          if (Test-Path smoke-exe.log) { Get-Content smoke-exe.log }
+          if ($p.ExitCode -ne 0) { Write-Error "Caracal.exe smoke test failed ($($p.ExitCode))"; exit 1 }
+          $mb = [math]::Round(((Get-ChildItem dist\Caracal -Recurse | Measure-Object Length -Sum).Sum / 1MB), 1)
+          Write-Output "Caracal folder: $mb MB"
+
+      - name: Build the installer
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          & $iscc "/DVersion=$env:VERSION" packaging\windows\caracal.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem dist\*.exe | ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
+
+      - name: Publish to the release
+        if: needs.build.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          $setup = "dist\caracal-windows-$env:VERSION-setup.exe"
+          New-Item -ItemType Directory -Force sums | Out-Null
+          gh release download $env:TAG -p SHA256SUMS -D sums --clobber
+          $name = Split-Path $setup -Leaf
+          $lines = @(Get-Content sums\SHA256SUMS | Where-Object { $_ -notmatch [regex]::Escape($name) })
+          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
+          $lines += "$hash  $name"
+          [IO.File]::WriteAllText("$PWD\sums\SHA256SUMS", ($lines -join "`n") + "`n")
+          gh release upload $env:TAG $setup sums\SHA256SUMS --clobber

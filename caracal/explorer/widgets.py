@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QScrollArea, QSizePolicy, QStackedWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
+from caracal import paths as pth
 from caracal import fsinfo
 from caracal.explorer import theme, thumbs
 from caracal.model import format_size
@@ -51,11 +52,11 @@ def location_label(loc):
         return LABEL_OVERRIDES[loc]
     if loc in PSEUDO:
         return PSEUDO[loc][0]
-    if loc == "/":
-        return "Local Disk (/)"
+    if pth.is_root(loc):
+        return pth.root_label(loc)
     if loc == os.path.expanduser("~"):
         return "Home"
-    return os.path.basename(loc.rstrip("/")) or loc
+    return pth.name(loc) or loc
 
 
 # --------------------------------------------------------------------------
@@ -138,7 +139,7 @@ class AddressBar(QFrame):
         """(mount point, label, icon slot) of the drive loc is on, or None."""
         best = None
         for mp, (label, icon) in (getattr(self.nav, "root_map", None) or {}).items():
-            if loc == mp or loc.startswith(mp + "/"):
+            if pth.under(loc, mp):
                 if best is None or len(mp) > len(best[0]):
                     best = (mp, label, icon)
         return best
@@ -152,8 +153,8 @@ class AddressBar(QFrame):
         home = os.path.expanduser("~")
         if loc == home:
             return theme.get().icon("home")
-        if loc.startswith(home + "/"):
-            first = os.path.join(home, loc[len(home) + 1:].split("/", 1)[0])
+        if pth.under(loc, home):
+            first = os.path.join(home, (pth.parts(pth.relative(loc, home)) or [""])[0])
             from caracal.explorer import places
             slots = {"user-desktop": "desktop", "folder-download": "downloads",
                      "folder-documents": "documents", "folder-pictures": "pictures",
@@ -175,20 +176,21 @@ class AddressBar(QFrame):
             # A drive: "This PC › Spazcat Drive › @Home", like Explorer's "Z:" drives
             base = root[0]
             segs = ([("This PC", "caracal:thispc")] if self.pc_crumb else []) + [(root[1], base)]
-            rel = loc[len(base):].strip("/")
-        elif loc.startswith(home + "/"):
+            rel = pth.relative(loc, base)
+        elif pth.under(loc, home):
             # Like Explorer: a folder in your home starts the trail ("Downloads › …").
-            first = loc[len(home) + 1:].split("/", 1)[0]
+            first = pth.parts(pth.relative(loc, home))[0]
             base = os.path.join(home, first)
             segs = [(first, base)]
-            rel = loc[len(base):].strip("/")
+            rel = pth.relative(loc, base)
         else:
+            top = pth.root_of(loc)
             segs = ([("This PC", "caracal:thispc")] if self.pc_crumb else []) + \
-                [("Local Disk (/)", "/")]
-            rel = loc.strip("/")
-            base = ""
-        for part in [p for p in rel.split("/") if p]:
-            base = base + "/" + part
+                [(pth.root_label(loc), top)]
+            rel = pth.relative(loc, top)
+            base = top
+        for part in pth.parts(rel):
+            base = os.path.join(base, part)
             segs.append((part, base))
         if len(segs) > 7:   # keep it readable: collapse the middle (keep the drive's name)
             keep = 2 if root and self.pc_crumb else 1
@@ -445,7 +447,7 @@ class PreviewPane(QFrame):
             self.image.setPixmap(theme.get().icon("file").pixmap(96, 96))
             self.title.setText("%d items selected" % len(paths))
         else:
-            name = os.path.basename(paths[0].rstrip("/")) or paths[0]
+            name = pth.name(paths[0]) or paths[0]
             self.title.setText(name)
             self.image.setPixmap(theme.get().name_icon(name, False).pixmap(96, 96))
         self.details.setText("<span style='color:%s'>Loading…</span>"

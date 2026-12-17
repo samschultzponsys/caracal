@@ -20,6 +20,7 @@ import re
 import sqlite3
 import time
 from dataclasses import dataclass, field
+from caracal import paths as pth
 
 SCHEMA_VERSION = 1
 
@@ -386,7 +387,7 @@ def matches(q, path, is_dir, size=0, mtime=0.0):
     """Whether one file meets a Query's name/type/size/date filters (the disk/share search,
     which has no index). Content and tag filters are left to the caller."""
     import fnmatch
-    name = os.path.basename(path.rstrip("/")).lower()
+    name = pth.name(path).lower()
     if any(w not in name for w in q.words):
         return False
     if q.path_words:
@@ -411,7 +412,7 @@ def matches(q, path, is_dir, size=0, mtime=0.0):
         return False
     if q.mtime_max is not None and mtime >= q.mtime_max:
         return False
-    if q.folder and not path.startswith(q.folder.rstrip("/") + "/"):
+    if q.folder and not pth.inside(path, q.folder):
         return False
     return True
 

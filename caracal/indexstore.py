@@ -15,13 +15,14 @@ session, Caracal falls back to memory-only rather than writing plaintext to disk
 No Qt imports."""
 
 import base64
-import fcntl
 import os
 import shutil
 import sqlite3
 import struct
 import subprocess
 import time
+
+from caracal import compat
 
 MODES = ("encrypted", "memory", "plain")
 DEFAULT_MODE = "encrypted"
@@ -55,7 +56,9 @@ def encrypted_path():
 
 
 def runtime_dir():
-    rt = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
+    if compat.WINDOWS:          # no RAM-backed per-user folder: the index stays in AppData
+        return None
+    rt = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % compat.getuid()
     return os.path.join(rt, "caracal") if os.path.isdir(rt) else None
 
 
@@ -281,11 +284,11 @@ class _Lock:
         self.fd = os.open(os.path.join(directory, ".lock"), os.O_RDWR | os.O_CREAT, 0o600)
 
     def __enter__(self):
-        fcntl.flock(self.fd, fcntl.LOCK_EX)
+        compat.lock(self.fd)
         return self
 
     def __exit__(self, *_a):
-        fcntl.flock(self.fd, fcntl.LOCK_UN)
+        compat.unlock(self.fd)
         os.close(self.fd)
 
 
@@ -295,8 +298,11 @@ def prepare():
     chosen = chosen_mode()
     rt = runtime_path()
     if chosen != "plain" and rt is None:
-        _state.update(mode="plain", note="No private memory folder ($XDG_RUNTIME_DIR) on "
-                      "this system, so the index can't be kept out of the disk.")
+        _state.update(mode="plain", note=(
+            "On Windows the index is kept in your user profile (AppData), which only your "
+            "account can read." if compat.WINDOWS else
+            "No private memory folder ($XDG_RUNTIME_DIR) on "
+            "this system, so the index can't be kept out of the disk."))
         return
     if chosen == "plain":
         _state.update(mode="plain", note="")

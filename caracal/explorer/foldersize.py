@@ -8,6 +8,7 @@ TIME_LIMIT seconds or MAX_ENTRIES items and shows the size so far with a "+"."""
 import os
 import threading
 import time
+from caracal import paths as pth
 
 TIME_LIMIT = 8.0
 MAX_ENTRIES = 300_000
@@ -87,5 +88,5 @@ def forget(path=None):
         if path is None:
             _cache.clear()
         else:
-            for k in [k for k in _cache if k == path or k.startswith(path.rstrip("/") + "/")]:
+            for k in [k for k in _cache if k == path or pth.under(k, path)]:
                 del _cache[k]

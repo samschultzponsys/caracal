@@ -13,6 +13,9 @@ import os
 import threading
 import time
 
+from caracal import compat
+from caracal import paths as pth
+
 REMOTE_FS = {"cifs", "smb3", "smbfs", "nfs", "nfs4", "fuse.sshfs", "sshfs", "fuse.rclone",
              "rclone", "davfs", "fuse.davfs2", "fuse.curlftpfs", "9p", "ceph", "glusterfs",
              "fuse.glusterfs", "afs", "fuse.gvfsd-fuse", "fuse.s3fs", "fuse.smbnetfs",
@@ -39,7 +42,12 @@ def mounts(max_age=2.0):
         if time.monotonic() - _mounts_at < max_age:
             return _mounts
     out = []
+    if compat.WINDOWS:
+        from caracal.win import volumes
+        out = volumes.mount_table()
     try:
+        if compat.WINDOWS:
+            raise OSError
         with open("/proc/self/mountinfo", encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 left, _, right = line.partition(" - ")
@@ -62,11 +70,14 @@ def invalidate():
 
 def mount_for(path):
     """(mount point, fstype) of the filesystem `path` is on, from the table alone."""
-    if not path or not path.startswith("/"):
+    if not path or not pth.is_fs(path):
         return ("", "")
     p = os.path.normpath(path)
+    if compat.WINDOWS and p.startswith("\\\\"):     # \\server\share\…: always remote
+        bits = pth.parts(p)
+        return ("\\\\" + "\\".join(bits[:2]) + "\\", "cifs")
     for mp, fstype in mounts():
-        if p == mp or p.startswith(mp.rstrip("/") + "/") or mp == "/":
+        if p == mp or pth.under(p, mp) or mp == "/":
             return (mp, fstype)
     return ("/", "")
 
@@ -79,7 +90,7 @@ def is_mounted(mount_point):
     """True if a real filesystem is mounted exactly at `mount_point` (an automount trap
     alone doesn't count). Reads the mount table only, so it never blocks."""
     mp = os.path.normpath(mount_point or "")
-    return any(m == mp and t != "autofs" for m, t in mounts())
+    return any(pth.same(m, mp) and t != "autofs" for m, t in mounts())
 
 
 def is_unresponsive(path):
@@ -167,7 +178,7 @@ def realpath(path):
 
 
 def statvfs(path, timeout=DEFAULT_TIMEOUT):
-    return call(os.statvfs, path, timeout=timeout, default=None)
+    return call(compat.statvfs, path, timeout=timeout, default=None)
 
 
 def listdirs(path, limit=500, timeout=4.0):

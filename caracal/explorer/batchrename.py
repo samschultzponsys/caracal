@@ -8,6 +8,7 @@ import os
 import re
 import time
 import uuid
+from caracal import paths as pth
 
 FIND, PATTERN, CASE, PHOTO = "find", "pattern", "case", "photo"
 PHOTO_FORMATS = (("%Y-%m-%d %H.%M.%S", "2024-05-31 14.22.10"),
@@ -98,7 +99,7 @@ def plan(paths, opts, existing=None):
     if want_taken and taken_of is None:
         from caracal.explorer.metadata import taken_time as taken_of
     for i, p in enumerate(paths):
-        name = os.path.basename(p.rstrip("/"))
+        name = pth.name(p)
         try:
             mtime = os.lstat(p).st_mtime
         except OSError:
@@ -130,7 +131,7 @@ def plan(paths, opts, existing=None):
         for row in rows:
             if row[2]:
                 continue
-            folder = os.path.dirname(row[0].rstrip("/"))
+            folder = pth.parent(row[0])
             key = (folder, row[1].lower())
             if key in used:
                 used[key] += 1
@@ -139,14 +140,14 @@ def plan(paths, opts, existing=None):
             else:
                 used[key] = 1
     # clashes: two items ending up with one name, or a name taken by a file not being renamed
-    moving = {os.path.join(os.path.dirname(p), os.path.basename(p.rstrip("/"))) for p in paths}
+    moving = {os.path.join(os.path.dirname(p), pth.name(p)) for p in paths}
     seen = {}
     cache = existing if existing is not None else {}
     for row in rows:
         p, nn, problem = row
         if problem:
             continue
-        folder = os.path.dirname(p.rstrip("/"))
+        folder = pth.parent(p)
         target = os.path.join(folder, nn)
         key = target if opts.get("match_case_fs", True) else target.lower()
         if key in seen:
@@ -166,8 +167,8 @@ def plan(paths, opts, existing=None):
 def apply(rows):
     """Rename every row that changes and has no problem. Two steps (through temporary
     names) so swaps and shifts like 1→2, 2→3 work. Returns (done [(old, new)], errors)."""
-    todo = [(p, os.path.join(os.path.dirname(p.rstrip("/")), nn)) for p, nn, problem in rows
-            if not problem and os.path.basename(p.rstrip("/")) != nn]
+    todo = [(p, os.path.join(pth.parent(p), nn)) for p, nn, problem in rows
+            if not problem and pth.name(p) != nn]
     tmp, errors = [], []
     tag = ".caracal-rename-%s-" % uuid.uuid4().hex[:8]
     for i, (old, new) in enumerate(todo):
@@ -342,7 +343,7 @@ def _dialog_class():
 
         def options(self):
             mode = (FIND, PATTERN, CASE, PHOTO)[self.tabs.currentIndex()]
-            folder = os.path.basename(os.path.dirname(self.paths[0].rstrip("/"))) if self.paths else ""
+            folder = os.path.basename(pth.parent(self.paths[0])) if self.paths else ""
             return {"mode": mode, "keep_ext": self.keep_ext.isChecked(),
                     "find": self.find.text(), "replace": self.replace.text(),
                     "regex": self.regex.isChecked(), "match_case": self.match_case.isChecked(),
@@ -368,7 +369,7 @@ def _dialog_class():
             changed = bad = 0
             red = QColor("#d9534f")
             for p, nn, problem in self.rows:
-                old = os.path.basename(p.rstrip("/"))
+                old = pth.name(p)
                 it = QTreeWidgetItem([old, nn, problem])
                 if problem:
                     bad += 1

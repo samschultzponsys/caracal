@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QStyle, QStyledItemDelegate, QToolButton, QVBoxLayout, QWidget,
 )
 
+from caracal import paths as pth
 from caracal import __version__
 from caracal.explorer import theme
 from caracal.explorer.model import GROUP_ROLE
@@ -458,8 +459,8 @@ class Ribbon(QWidget):
 
     def _choose_dest(self, kind):
         w = self.win
-        d = QFileDialog.getExistingDirectory(w, "Move items to" if kind == "move" else "Copy items to",
-                                             w.current_location() or os.path.expanduser("~"))
+        d = pth.native(QFileDialog.getExistingDirectory(w, "Move items to" if kind == "move" else "Copy items to",
+                                             w.current_location() or os.path.expanduser("~")))
         if d:
             w.run_op(kind, w.selected_paths(), d)
 

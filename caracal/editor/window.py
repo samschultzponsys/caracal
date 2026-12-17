@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFontDialog
                                QTabWidget, QTextEdit, QToolButton, QToolTip, QVBoxLayout,
                                QWidget)
 
+from caracal import paths as pth
 from caracal import APP_NAME, __version__
 from caracal.editor import formats, highlight
 
@@ -1015,6 +1016,7 @@ class NotepadWindow(QMainWindow):
                                                  "*.log *.csv *.py *.sh);;All files (*)",
                                                  "All files (*)")
         if paths:
+            paths = [pth.native(p) for p in paths]
             _settings().setValue("editor/last_dir", os.path.dirname(paths[0]))
             open_paths(paths, self)
 
@@ -1059,6 +1061,7 @@ class NotepadWindow(QMainWindow):
             path, _f = QFileDialog.getSaveFileName(self, "Save as", start)
             if not path:
                 return False
+            path = pth.native(path)
             _settings().setValue("editor/last_dir", os.path.dirname(path))
         elif doc.changed_on_disk() and QMessageBox.question(
                 self, TITLE, "%s was changed by another program since you opened it. "

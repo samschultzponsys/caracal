@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QToolButton, QTreeView, QVBoxLayout, QWidget,
 )
 
+from caracal import paths as pth
 from caracal import features, fsinfo, indexdb, user_mounts
 from caracal.background import run_async
 from caracal.explorer import fileops, hoverplay, openwith, places, theme, thumbs
@@ -813,7 +814,7 @@ class ExplorerWindow(QMainWindow):
 
     def _covering_root(self, path):
         idx = getattr(self.ctl, "index", None)
-        ids = idx.covering(path) if idx is not None and path.startswith("/") else []
+        ids = idx.covering(path) if idx is not None and pth.is_fs(path) else []
         return ids[0] if ids else None
 
     def _speed_summary(self, root_id):
@@ -831,8 +832,8 @@ class ExplorerWindow(QMainWindow):
 
     def _index_clicked(self):
         loc = self.current_location() or ""
-        if loc.startswith("/") and fsinfo.is_remote(loc) and not self._covering_root(loc):
-            name = os.path.basename(loc.rstrip("/")) or loc
+        if pth.is_fs(loc) and fsinfo.is_remote(loc) and not self._covering_root(loc):
+            name = pth.name(loc) or loc
             if QMessageBox.question(
                     self, "Explorer",
                     "Index “%s” for fast search?\n\nFolders inside it will then open "
@@ -853,7 +854,7 @@ class ExplorerWindow(QMainWindow):
                    if st.get("state", "").startswith(("Indexing", "Reading"))]
         queued = [i for i, st in status.items() if st.get("state") == "Queued"]
         loc = self.current_location() or ""
-        here = idx.root_status(loc) if loc.startswith("/") else None
+        here = idx.root_status(loc) if pth.is_fs(loc) else None
         if running:
             i, st = running[0]
             name = idx.drives[i].name if i in idx.drives else i
@@ -874,7 +875,7 @@ class ExplorerWindow(QMainWindow):
             if fsinfo.is_remote(loc):
                 tip += "\nFolders here open instantly from the index, then refresh from the share."
                 tip += self._speed_summary(here.get("id"))
-        elif loc.startswith("/") and fsinfo.is_remote(loc):
+        elif pth.is_fs(loc) and fsinfo.is_remote(loc):
             self.index_btn.setText("🔍 Not indexed")
             tip = ("This network folder isn't in the fast search index, so it's read from the "
                    "share every time and searches here scan the share.%s\n\nClick to index it."
@@ -942,9 +943,9 @@ class ExplorerWindow(QMainWindow):
     def location_moved(self, old, new):
         """A location now mounts somewhere else: follow it if we were inside."""
         loc = self.current_location()
-        if loc == old or loc.startswith(old + "/"):
+        if pth.under(loc, old):
             self.go(new + loc[len(old):])
-        self.nav.pinned = [new + p[len(old):] if p == old or p.startswith(old + "/") else p
+        self.nav.pinned = [new + p[len(old):] if pth.under(p, old) else p
                            for p in self.nav.pinned]
         self._drives_changed()
 
@@ -1046,14 +1047,14 @@ class ExplorerWindow(QMainWindow):
         loc = self.current_location()
         if not loc or loc in PSEUDO:
             return
-        if loc == "/":
+        if pth.is_root(loc):
             self.go("caracal:thispc")
             return
-        self.go(os.path.dirname(loc.rstrip("/")) or "/")
+        self.go(pth.parent(loc))
 
     def refresh(self):
         loc = self.current_location()
-        if loc and loc.startswith("/"):
+        if loc and pth.is_fs(loc):
             from caracal.explorer import foldersize
             foldersize.forget(loc)
         self.ctl.refresh()
@@ -1101,11 +1102,16 @@ class ExplorerWindow(QMainWindow):
             self.status.setText("Mounting %s…" % dev)
             run_async(self, lambda: places.mount_device(dev), self._device_mounted)
             return
+        if loc == "trash:" and pth.WINDOWS:
+            # Windows' Recycle Bin isn't a folder Caracal can list: Windows shows it
+            from caracal.win import shell
+            shell.open_recycle_bin()
+            return
         if loc == "trash:":
             os.makedirs(TRASH, exist_ok=True)
             loc = TRASH
         if loc not in PSEUDO:
-            loc = os.path.abspath(os.path.expanduser(loc))
+            loc = os.path.abspath(os.path.expanduser(pth.native(loc)))
             kind = fsinfo.call(lambda p: "file" if os.path.isfile(p) else
                                "dir" if os.path.exists(p) else "missing", loc, default="slow",
                                timeout=0.3, mark_dead=False)
@@ -1379,7 +1385,7 @@ class ExplorerWindow(QMainWindow):
 
     def in_trash(self):
         loc = self.current_location() or ""
-        return loc.startswith("/") and (fsinfo.realpath(loc) == fsinfo.realpath(TRASH) or
+        return pth.is_fs(loc) and (fsinfo.realpath(loc) == fsinfo.realpath(TRASH) or
                                         os.path.basename(os.path.dirname(loc)).startswith(".Trash"))
 
     def restore(self, paths):
@@ -1602,7 +1608,7 @@ class ExplorerWindow(QMainWindow):
     def _show_page(self, loc):
         sections = []
         if loc == "caracal:home":
-            pinned = [Tile(p, theme.get().icon("folder"), os.path.basename(p.rstrip("/")) or p,
+            pinned = [Tile(p, theme.get().icon("folder"), pth.name(p) or p,
                            p.replace(os.path.expanduser("~"), "~"))
                       for p in self.nav.pinned if fsinfo.isdir_or_assume(p)]
             folders = [Tile(path, theme.get().icon({"user-desktop": "desktop",
@@ -1618,7 +1624,7 @@ class ExplorerWindow(QMainWindow):
                                         ago(ts)))
                       for p, ts in (recent_files(16, self.settings)
                                     if features.on("features/show_recent") else [])]
-            frequent = [Tile(p, theme.get().icon("folder"), os.path.basename(p.rstrip("/")) or p,
+            frequent = [Tile(p, theme.get().icon("folder"), pth.name(p) or p,
                              p.replace(os.path.expanduser("~"), "~"))
                         for p in self.frequent_folders()]
             sections = [("Quick access", pinned + [t_ for t_ in folders
@@ -1628,7 +1634,7 @@ class ExplorerWindow(QMainWindow):
             from caracal import offline
             from caracal.explorer.navpane import offline_when
             items = [Tile(d["local"], theme.get().icon("folder"),
-                          os.path.basename(d["local"].rstrip("/")) or d["local"],
+                          pth.name(d["local"]) or d["local"],
                           "%s · from %s" % (offline_when(offline.last_synced(d)), d["remote"]))
                      for d in offline.load(self.settings)]
             sections = [("Offline copies", items)] if items else [(
@@ -1663,7 +1669,7 @@ class ExplorerWindow(QMainWindow):
                 if self.current_location() != loc:
                     return
                 items = [Tile(p, theme.get().icon("folder") if fsinfo.isdir_or_assume(p)
-                              else theme.file_info_icon(p), os.path.basename(p.rstrip("/")) or p,
+                              else theme.file_info_icon(p), pth.name(p) or p,
                               os.path.dirname(p).replace(os.path.expanduser("~"), "~"))
                          for p in sorted(paths or [], key=lambda p: os.path.basename(p).lower())]
                 self.tiles.set_sections(
@@ -1724,7 +1730,7 @@ class ExplorerWindow(QMainWindow):
     def _tile_menu(self, key, pos):
         m = QMenu(self)
         m.addAction(theme.get().icon("open"), "Open", lambda: self._tile_activated(key))
-        if key.startswith("/"):
+        if pth.is_fs(key):
             m.addAction("Open in new tab", lambda: self.new_tab(key))
             m.addAction(theme.get().icon("pin"), "Pin to Quick access", lambda: self.pin(key))
             if key in self.nav.pinned:
@@ -1737,13 +1743,13 @@ class ExplorerWindow(QMainWindow):
         elif key.startswith("net:"):
             self._net_actions(m, key)
         cur = self.current_location()
-        if key.startswith("/") and cur.startswith("caracal:tag:"):
+        if pth.is_fs(key) and cur.startswith("caracal:tag:"):
             name = cur[len("caracal:tag:"):]
             m.addSeparator()
             m.addAction("Open file location", lambda: (self.go(os.path.dirname(key)),
                                                        QTimer.singleShot(300, lambda: self.select_paths([key]))))
             m.addAction("Remove tag “%s”" % name, lambda: self.set_tag([key], name, False))
-        if key.startswith("/") and self.current_location() in ("caracal:recent", "caracal:home") \
+        if pth.is_fs(key) and self.current_location() in ("caracal:recent", "caracal:home") \
                 and not fsinfo.isdir(key):
             from caracal.explorer import recent
             m.addSeparator()
@@ -1838,7 +1844,7 @@ class ExplorerWindow(QMainWindow):
     def _nav_menu(self, loc, pos):
         t = theme.get()
         m = QMenu(self)
-        if loc.startswith("/"):
+        if pth.is_fs(loc):
             m.addAction(t.icon("open"), "Open", lambda: self.go(loc))
             m.addAction("Open in new tab", lambda: self.new_tab(loc))
             m.addAction("Open in new window", lambda: self.ctl.open_explorer(loc))
@@ -2256,7 +2262,7 @@ class ExplorerWindow(QMainWindow):
     def free_up(self, l_, path):
         """Remove this device's copy of one file or folder (it stays on the server)."""
         from caracal import cloudfiles
-        name = os.path.basename(path.rstrip("/")) or l_.name
+        name = pth.name(path) or l_.name
         if QMessageBox.question(
                 self, "Explorer", "Remove this device's copy of “%s”?\n\nIt stays on %s and "
                 "downloads again when you open it. %s briefly reconnects to do this."
@@ -2277,15 +2283,15 @@ class ExplorerWindow(QMainWindow):
     def _on_demand_location(self, path):
         """The files-on-demand location a path is inside, if any."""
         for l_ in getattr(self.nav, "locations", []):
-            mp = (l_.mount_point or "").rstrip("/")
+            mp = l_.mount_point or ""
             if mp and l_.kind in user_mounts.RCLONE_KINDS and l_.spec.get("vfs_full", True) \
-                    and (path == mp or path.startswith(mp + "/")):
+                    and pth.under(path, mp):
                 return l_
         return None
 
     def keep_on_device(self, folder):
         """Download everything in a folder of a files-on-demand location into its cache."""
-        name = os.path.basename(folder.rstrip("/")) or folder
+        name = pth.name(folder) or folder
         self._keep_cancel = False
         progress = {"n": 0, "b": 0}
 
@@ -2359,6 +2365,9 @@ class ExplorerWindow(QMainWindow):
 
     def add_network_location(self, address="", edit=None):
         """SMB/NFS go to Caracal's drive dialog; SFTP/FTP/WebDAV are user mounts."""
+        if pth.WINDOWS:            # every kind is a mapped drive on Windows
+            self.ctl.add_drive(address)
+            return
         if edit is None:
             low = address.lower()
             if low.startswith(("sftp://", "ssh://", "scp://", "ftp://", "ftps://", "http://", "https://", "dav")):
@@ -2606,7 +2615,7 @@ class ExplorerWindow(QMainWindow):
         """rclone-backed locations report a fake 1 PiB disk when the service has no quota
         through the mount; ask rclone for the service's own numbers (cached 5 min)."""
         l_ = next((l for l in getattr(self.nav, "locations", [])
-                   if l.mount_point and (loc == l.mount_point or loc.startswith(l.mount_point + "/"))
+                   if l.mount_point and pth.under(loc, l.mount_point)
                    and l.kind in user_mounts.RCLONE_KINDS), None)
         if l_ is None:
             return
@@ -2778,6 +2787,10 @@ class ExplorerWindow(QMainWindow):
         notepad.open_paths([path])
 
     def open_with(self, path):
+        if pth.WINDOWS:            # Windows' own "How do you want to open this file?"
+            from caracal.win import shell
+            shell.open_with_dialog(path)
+            return
         dlg = OpenWithDialog(path, self)
         if dlg.exec() and dlg.chosen():
             app = dlg.chosen()
@@ -2787,6 +2800,10 @@ class ExplorerWindow(QMainWindow):
 
     def open_terminal(self, path):
         custom = self.settings.value("explorer/terminal", "")
+        if pth.WINDOWS:
+            from caracal.win import shell
+            shell.open_terminal(path, custom)
+            return
         if custom:
             subprocess.Popen([custom], cwd=path, start_new_session=True)
             return
@@ -2909,13 +2926,13 @@ class ExplorerWindow(QMainWindow):
         md = QApplication.clipboard().mimeData()
         if md is None:
             return
-        paths = [u.toLocalFile() for u in md.urls() if u.isLocalFile()]
+        paths = [pth.native(u.toLocalFile()) for u in md.urls() if u.isLocalFile()]
         cut = False
         if md.hasFormat("x-special/gnome-copied-files"):
             raw = bytes(md.data("x-special/gnome-copied-files")).decode(errors="replace")
             cut = raw.startswith("cut")
             if not paths:
-                paths = [QUrl(u).toLocalFile() for u in raw.splitlines()[1:] if u]
+                paths = [pth.native(QUrl(u).toLocalFile()) for u in raw.splitlines()[1:] if u]
         elif md.hasFormat("application/x-kde-cutselection"):
             cut = bytes(md.data("application/x-kde-cutselection")).strip() == b"1"
         if not paths and md.hasImage():
@@ -3053,7 +3070,7 @@ class ExplorerWindow(QMainWindow):
         if other is None:
             return
         left, right = main.current_location(), other.current_location()
-        if not (left and right and left.startswith("/") and right.startswith("/")):
+        if not (left and right and pth.is_fs(left) and pth.is_fs(right)):
             main.status.setText("Both sides need to show a folder to compare them.")
             return
         hidden = explorer_setting(self.settings, "show_hidden", False)
@@ -3119,7 +3136,7 @@ class ExplorerWindow(QMainWindow):
         side = self.other_side()
         dest = side.current_location() if side is not None else None
         paths = self.selected_paths()
-        if not paths or not dest or not dest.startswith("/"):
+        if not paths or not dest or not pth.is_fs(dest):
             self.status.setText("The other side isn't showing a folder.")
             return
         self.run_op(kind, paths, dest)
@@ -3513,14 +3530,14 @@ class ExplorerWindow(QMainWindow):
             if str(self.settings.value("offline/ask_where", "false")).lower() in ("true", "1"):
                 chosen = QFileDialog.getExistingDirectory(
                     self, "Where should the offline copy of %s go?"
-                    % os.path.basename(folder.rstrip("/")),
+                    % pth.name(folder),
                     root if os.path.isdir(root) else os.path.expanduser("~"))
                 if not chosen:
                     return
                 root = chosen
         limit = offline.limit_bytes(self.settings)
         if not checked and (features.on("features/offline_size_check") or limit):
-            name = os.path.basename(folder.rstrip("/"))
+            name = pth.name(folder)
             self.status.setText("Checking how big %s is…" % name)
             pairs = offline.load(self.settings) if limit else []
 
@@ -3598,7 +3615,7 @@ class ExplorerWindow(QMainWindow):
         where = QFileDialog.getExistingDirectory(
             self, "Move the offline copy of %s to…" % os.path.basename(pair["remote"]),
             os.path.dirname(pair["local"]))
-        if not where or where.rstrip("/") == os.path.dirname(pair["local"]):
+        if not where or pth.same(where, os.path.dirname(pair["local"])):
             return
         if not self._offline_root_ready(where, lambda: self._move_offline_to(pair, where)):
             return
@@ -3631,7 +3648,7 @@ class ExplorerWindow(QMainWindow):
                 self.unpin(old)
                 self.pin(new)
             here = self.current_location()
-            if here == old or here.startswith(old + "/"):
+            if pth.under(here, old):
                 self.go(new + here[len(old):])
             self.status.setText("Offline copy moved to %s" % new)
             self.refresh_offline_nav()
@@ -3714,8 +3731,7 @@ class ExplorerWindow(QMainWindow):
                             % idx.drives[covering[0]].name)
             a.setEnabled(False)
         else:
-            drive = next((d for d in self.ctl.drives if d.mount_point.rstrip("/") ==
-                          path.rstrip("/")), None)
+            drive = next((d for d in self.ctl.drives if pth.same(d.mount_point, path)), None)
             if drive is not None:
                 m.addAction(t.icon("search"), "Index this drive for fast search",
                             lambda: idx.set_drive(drive.id, True, False))
@@ -3726,11 +3742,11 @@ class ExplorerWindow(QMainWindow):
     def _start_index(self, path):
         self.ctl.index.add_folder(path)
         self.status.setText("Indexing %s in the background. Searches here get faster once "
-                            "it's done." % (os.path.basename(path.rstrip("/")) or path))
+                            "it's done." % (pth.name(path) or path))
 
     def _paste_into(self, folder):
         md = QApplication.clipboard().mimeData()
-        paths = [u.toLocalFile() for u in md.urls() if u.isLocalFile()] if md else []
+        paths = [pth.native(u.toLocalFile()) for u in md.urls() if u.isLocalFile()] if md else []
         cut = md is not None and (
             bytes(md.data("x-special/gnome-copied-files")).startswith(b"cut")
             or bytes(md.data("application/x-kde-cutselection")).strip() == b"1")
@@ -3854,7 +3870,7 @@ class ExplorerWindow(QMainWindow):
             out.append(C("Empty Trash", self.empty_trash, "File"))
         # places
         for p in self.nav.pinned:
-            out.append(C(os.path.basename(p.rstrip("/")) or p, lambda p=p: self.go(p), "Go to", "",
+            out.append(C(pth.name(p) or p, lambda p=p: self.go(p), "Go to", "",
                          p))
         for name, path, _i in places.user_dirs():
             out.append(C(name, lambda p=path: self.go(p), "Go to", "", path))
@@ -4054,7 +4070,7 @@ class ExplorerWindow(QMainWindow):
             hits = cloudapi.Account(loc).search(max(q.words, key=len), limit=2000)
         except cloudapi.ApiError:
             return self._walk_search(gen, root, q)
-        prefix = root.rstrip("/") + "/"
+        prefix = pth.trail(root)
         rows = []
         for path, size, mtime, is_dir in hits:
             low = os.path.basename(path).lower()

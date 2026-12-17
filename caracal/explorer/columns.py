@@ -5,12 +5,12 @@ how to read its value from an Entry, format it, sort it, and bucket it for Group
 header filters. The first four (Name, Date modified, Type, Size) keep indices 0-3 so saved
 per-folder sort settings stay valid."""
 
-import grp
 import os
-import pwd
 import stat as stat_mod
 import time
 from dataclasses import dataclass
+
+from caracal import compat
 
 
 @dataclass(frozen=True)
@@ -80,19 +80,13 @@ _users, _groups = {}, {}
 
 def user_name(uid):
     if uid not in _users:
-        try:
-            _users[uid] = pwd.getpwuid(uid).pw_name
-        except (KeyError, OverflowError):
-            _users[uid] = str(uid)
+        _users[uid] = compat.user_name(uid)
     return _users[uid]
 
 
 def group_name(gid):
     if gid not in _groups:
-        try:
-            _groups[gid] = grp.getgrgid(gid).gr_name
-        except (KeyError, OverflowError):
-            _groups[gid] = str(gid)
+        _groups[gid] = compat.group_name(gid)
     return _groups[gid]
 
 

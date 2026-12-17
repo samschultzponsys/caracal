@@ -39,3 +39,25 @@ Optional, used if installed (not bundled):
   libwebp tools `cwebp`/`dwebp` (BSD-3-Clause).
 - **ffmpegthumbnailer** (GPL-2.0-or-later) or **ffmpeg** (LGPL-2.1-or-later / GPL) — run
   as separate programs to make video thumbnails. Not linked or shipped; optional.
+
+## Caracal for Windows
+
+The Windows installer (`caracal-windows-X.Y-setup.exe`) bundles these, unmodified:
+
+| Component | Used for | License | Notes |
+|---|---|---|---|
+| Python 3.13 runtime | Runtime | PSF-2.0 | Shipped inside the app folder by PyInstaller. |
+| Qt 6 and PySide6 / Shiboken6 | GUI toolkit | LGPL-3.0-only | Shipped as separate, unmodified DLLs and `.pyd` files in `_internal\`, so you can replace them with any compatible build. Source: https://download.qt.io/ and https://code.qt.io/. |
+| PyYAML | Full YAML check in Caracal Notepad | MIT | |
+| SQLite | Search index | Public domain | Part of the bundled Python. |
+| OpenSSL (via Python and Qt) | HTTPS for update checks | Apache-2.0 | |
+| PyInstaller bootloader | Starts `Caracal.exe` | GPL-2.0-or-later with the bootloader exception | The exception allows distributing it with programs under any license. |
+
+Build tools that are not shipped: PyInstaller (GPL-2.0 with the bootloader exception),
+Pillow (MIT-CMU, used to make the icon), and Inno Setup (Inno Setup License, a permissive
+license; it builds the installer, and its setup and uninstall stub is part of the
+installer).
+
+Optional programs Caracal for Windows uses when installed, never bundled: SSHFS-Win
+and WinFsp (GPL-3.0, for SFTP drives), 7-Zip (LGPL-2.1, for the 7-Zip menu), Windows
+Terminal.

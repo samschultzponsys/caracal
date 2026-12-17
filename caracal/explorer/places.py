@@ -8,6 +8,8 @@ import re
 import shutil
 import subprocess
 from dataclasses import dataclass
+from caracal import compat
+from caracal import paths as pth
 
 USER_DIRS = (("DESKTOP", "Desktop", "user-desktop"), ("DOWNLOAD", "Downloads", "folder-download"),
              ("DOCUMENTS", "Documents", "folder-documents"), ("PICTURES", "Pictures", "folder-pictures"),
@@ -24,7 +26,12 @@ def home():
 
 
 def user_dirs():
-    """[(name, path, icon)] from ~/.config/user-dirs.dirs (XDG), falling back to defaults."""
+    """[(name, path, icon)] from ~/.config/user-dirs.dirs (XDG), falling back to defaults.
+    On Windows: the known folders (which may be redirected, e.g. to OneDrive)."""
+    if compat.WINDOWS:
+        from caracal.win import volumes
+        found = volumes.user_dirs()
+        return [(label, found[key], icon) for key, label, icon in USER_DIRS if key in found]
     cfg = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(home(), ".config"),
                        "user-dirs.dirs")
     found = {}
@@ -45,6 +52,9 @@ def user_dirs():
 
 
 def templates_dir():
+    if compat.WINDOWS:
+        from caracal.win import volumes
+        return volumes.known_folder("TEMPLATES") or os.path.join(home(), "Templates")
     cfg = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(home(), ".config"),
                        "user-dirs.dirs")
     try:
@@ -79,6 +89,10 @@ def _unoctal(text):
 
 def mounted_volumes():
     """Local disks the user would see in This PC (no network, no system mounts)."""
+    if compat.WINDOWS:
+        from caracal.win import volumes
+        return [Volume(label, root, root[:2], "", removable, total, total - free)
+                for root, label, removable, total, free in volumes.local_volumes()]
     vols = {}
     try:
         with open("/proc/self/mountinfo", encoding="utf-8", errors="replace") as fh:
@@ -103,7 +117,7 @@ def mounted_volumes():
     for mp, source in vols.items():
         try:
             from caracal.model import space
-            size, free = space(os.statvfs(mp)) or (0, 0)
+            size, free = space(compat.statvfs(mp)) or (0, 0)
         except OSError:
             size = free = 0
         if mp == "/":
@@ -119,8 +133,9 @@ def mounted_volumes():
 
 
 def unmounted_devices():
-    """Partitions with a filesystem that aren't mounted (USB sticks etc.), via lsblk."""
-    if not shutil.which("lsblk"):
+    """Partitions with a filesystem that aren't mounted (USB sticks etc.), via lsblk.
+    (Windows gives every volume a letter itself: nothing to list.)"""
+    if compat.WINDOWS or not shutil.which("lsblk"):
         return []
     try:
         proc = subprocess.run(["lsblk", "-J", "-b", "-o",
@@ -156,8 +171,12 @@ def mount_device(device):
 
 
 def eject(path_or_device):
+    if compat.WINDOWS:
+        from caracal.win import shell
+        shell.eject(path_or_device)
+        return
     dev = path_or_device
-    if path_or_device.startswith("/") and not path_or_device.startswith("/dev/"):
+    if pth.is_fs(path_or_device) and not path_or_device.startswith("/dev/"):
         for v in mounted_volumes():
             if v.path == path_or_device:
                 dev = v.device

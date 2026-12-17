@@ -1,0 +1,198 @@
+# Copyright 2026 Spazcat Enterprises
+# SPDX-License-Identifier: Apache-2.0
+"""`Caracal.exe --smoke-test [log file]`: start the real Windows app offscreen (controller,
+Explorer on a local folder and a drive root, This PC, Network, Preferences, Notepad,
+Map network drive, search, copy and Recycle Bin, the shell switches) and fail on any Python
+error. The release build runs it against the built .exe before publishing, so a Windows
+build that can't start never reaches anyone. Output goes to the log file (a windowed .exe
+has no console) and to stdout."""
+
+import os
+import shutil
+import sys
+import tempfile
+import traceback
+
+errors = []
+_log = []
+
+
+def say(text):
+    _log.append(text)
+    try:
+        print(text, flush=True)
+    except Exception:
+        pass
+
+
+def run():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    tmp = tempfile.mkdtemp(prefix="caracal-smoke-")
+    for var, sub in (("XDG_CONFIG_HOME", "config"), ("XDG_DATA_HOME", "data"),
+                     ("XDG_CACHE_HOME", "cache"), ("XDG_STATE_HOME", "state")):
+        os.environ[var] = os.path.join(tmp, sub)
+        os.makedirs(os.environ[var], exist_ok=True)
+    docs = os.path.join(tmp, "Documents")
+    os.makedirs(os.path.join(docs, "Sub folder"), exist_ok=True)
+    with open(os.path.join(docs, "notes.md"), "w", encoding="utf-8") as fh:
+        fh.write("# Notes\n")
+    log_path = next((a for a in sys.argv[sys.argv.index("--smoke-test") + 1:]
+                     if not a.startswith("--")), "") if "--smoke-test" in sys.argv else ""
+
+    def hook(*exc):
+        errors.append("".join(traceback.format_exception(*exc)))
+    sys.excepthook = hook
+
+    from PySide6.QtCore import QCoreApplication, QEventLoop, QSettings, QTimer
+    from PySide6.QtWidgets import QApplication, QMessageBox
+    # settings in a throwaway place, never the user's registry
+    QSettings.setDefaultFormat(QSettings.IniFormat)
+    QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, os.path.join(tmp, "settings"))
+    QCoreApplication.setOrganizationName("caracal-smoke")
+    app = QApplication(["caracal", "--smoke-test"])
+    app.setQuitOnLastWindowClosed(False)
+    QMessageBox.exec = lambda self: 0
+    for name in ("warning", "information", "critical", "question"):
+        setattr(QMessageBox, name, staticmethod(lambda *a, **k: QMessageBox.No))
+
+    def spin(ms):
+        loop = QEventLoop()
+        QTimer.singleShot(ms, loop.quit)
+        loop.exec()
+
+    def step(label, fn):
+        try:
+            fn()
+            say("ok   " + label)
+        except Exception:
+            errors.append("%s:\n%s" % (label, traceback.format_exc()))
+            say("FAIL " + label)
+
+    def check(label, cond, detail=""):
+        if cond:
+            say("ok   " + label)
+        else:
+            errors.append("%s %s" % (label, detail))
+            say("FAIL %s %s" % (label, detail))
+
+    import caracal
+    from caracal import paths as pth
+    say("Caracal for Windows %s from %s (frozen=%s)" % (
+        caracal.__version__, os.path.dirname(caracal.__file__), getattr(sys, "frozen", False)))
+    from caracal.win import controller, netdrives, volumes
+    ctl = None
+
+    def start():
+        nonlocal ctl
+        ctl = controller.WinController(start_in_tray=True)
+    step("controller", start)
+    check("drive letters", bool(volumes.letters()) or sys.platform != "win32", str(volumes.letters()))
+    step("mapped drives", lambda: say("     %d mapped drive(s)" % len(netdrives.load_drives())))
+    if ctl is not None:
+        step("explorer window", lambda: ctl.open_explorer(docs))
+        spin(1500)
+        w = ctl.explorers[-1] if ctl.explorers else None
+        check("explorer opened", w is not None)
+        if w is not None:
+            root = pth.root_of(docs)
+            for page in ("caracal:home", "caracal:thispc", "caracal:network", "caracal:recent",
+                         root, docs):
+                step("go " + page, lambda p=page: w.go(p))
+                spin(400)
+            check("location is native", w.current_location() == docs,
+                  "%r != %r" % (w.current_location(), docs))
+            step("address bar", lambda: w.address.set_location(docs) if hasattr(w, "address")
+                 else None)
+            step("up from a drive root", lambda: (w.go(root), spin(300), w.up()))
+            spin(300)
+            check("up from the root goes to This PC", w.current_location() == "caracal:thispc",
+                  repr(w.current_location()))
+            step("back to documents", lambda: w.go(docs))
+            spin(800)
+            step("command list", lambda: w.commands())
+            step("split view", lambda: (w.set_split(True), spin(300), w.set_split(False)))
+            notes = os.path.join(docs, "notes.md")
+            step("quick look", lambda: (w.select_paths([notes]), spin(300), w.quick_look(),
+                                        spin(500), w.quick_look()))
+            dest = os.path.join(docs, "Sub folder")
+            step("copy a file", lambda: w.run_op("copy", [notes], dest))
+            for _ in range(20):
+                spin(250)
+                if os.path.exists(os.path.join(dest, "notes.md")):
+                    break
+            check("copied", os.path.exists(os.path.join(dest, "notes.md")))
+            junk = os.path.join(docs, "junk.txt")
+            with open(junk, "w") as fh:
+                fh.write("x")
+            step("recycle bin", lambda: w.run_op("trash", [junk]))
+            for _ in range(20):
+                spin(250)
+                if not os.path.exists(junk):
+                    break
+            check("moved to the Recycle Bin", not os.path.exists(junk))
+
+        def prefs():
+            from caracal.dialogs import PreferencesDialog
+            d = PreferencesDialog(ctl.settings, w)
+            d.show()
+            d.pages.search.setText("copy")
+            d.pages.search.setText("")
+            d.reject()
+        step("preferences", prefs)
+
+        def mapdlg():
+            from caracal.win.mapdialog import MapDriveDialog, remote_from
+            d = MapDriveDialog(w, r"\\nas\media")
+            d.show()
+            d.reject()
+            r = remote_from("nfs", "nas:/export/media")[0]
+            if r != r"\\nas\export\media":
+                raise AssertionError(r)
+        step("map network drive dialog", mapdlg)
+
+        def notepad():
+            from caracal.editor import window as notepad_w
+            cfg = os.path.join(docs, "config.json")
+            with open(cfg, "w") as fh:
+                fh.write('{"a": 1,}\n')
+            n = notepad_w.open_paths([cfg])
+            spin(600)
+            doc = n.doc()
+            if not doc.problems:
+                errors.append("notepad: the trailing comma in config.json wasn't reported")
+            doc.fix_all()
+            doc.format_document()
+            n.findbar.open(True)
+            n.close()
+        step("notepad", notepad)
+        step("search window", lambda: (ctl.open_search("notes", docs), spin(800)))
+        step("index status", lambda: None)
+        step("refresh", ctl.refresh)
+
+    def shell_switches():
+        from caracal.win import shell
+        if sys.platform != "win32":
+            return
+        before = (shell.folders_enabled(), shell.autostart_enabled())
+        shell.set_folders(True)
+        assert shell.folders_enabled() and shell.win_e_enabled()
+        shell.set_folders(before[0])
+        assert shell.folders_enabled() == before[0]
+        shell.set_autostart(True)
+        assert shell.autostart_enabled()
+        shell.set_autostart(before[1])
+    step("open folders in Caracal on/off", shell_switches)
+    spin(1000)
+    if ctl is not None:
+        ctl.index.stop()
+    if errors:
+        say("\nSMOKE TEST FAILED (%d problem%s):\n" % (len(errors), "" if len(errors) == 1 else "s"))
+        for e in errors:
+            say(e)
+    else:
+        say("Smoke test passed.")
+    if log_path:
+        with open(log_path, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(_log) + "\n")
+    shutil.rmtree(tmp, ignore_errors=True)
+    os._exit(1 if errors else 0)

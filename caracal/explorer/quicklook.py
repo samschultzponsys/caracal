@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QPlai
                                QPushButton, QSizePolicy, QSlider, QStackedWidget, QTextBrowser,
                                QVBoxLayout)
 
+from caracal import paths as pth
 from caracal import features
 from caracal.background import run_async
 from caracal.explorer import theme, thumbs
@@ -115,7 +116,7 @@ class QuickLook(QDialog):
         self.path = path
         self._gen += 1
         gen = self._gen
-        name = os.path.basename(path.rstrip("/")) or path
+        name = pth.name(path) or path
         self.setWindowTitle(name)
         self.caption.setText(name)
         self.info.setText("Loading…")

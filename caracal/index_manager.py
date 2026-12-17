@@ -16,6 +16,7 @@ import time
 
 from PySide6.QtCore import QObject, QSocketNotifier, QTimer, Signal
 
+from caracal import paths as pth
 from caracal import crawler, indexdb
 
 INDEX_DEFAULTS = {
@@ -59,7 +60,7 @@ class FolderRoot:
         import hashlib
         self.mount_point = path
         self.id = "folder-" + hashlib.sha1(path.encode()).hexdigest()[:16]
-        self.name = os.path.basename(path.rstrip("/")) or path
+        self.name = pth.name(path) or path
         self.kind = "folder"
         self.spec = {"id": self.id, "name": self.name, "mount_point": path}
 
@@ -187,7 +188,7 @@ class IndexManager(QObject):
         out = []
         for drive_id, d in self.drives.items():
             mp = (d.mount_point or "").rstrip("/")
-            if mp and self.is_enabled(drive_id) and (path == mp or path.startswith(mp + "/")):
+            if mp and self.is_enabled(drive_id) and pth.under(path, mp):
                 out.append(drive_id)
         return out
 

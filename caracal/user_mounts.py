@@ -18,6 +18,7 @@ import subprocess
 import uuid
 from dataclasses import dataclass
 
+from caracal import compat
 from caracal import fsinfo
 
 MANAGED_HEADER = "# Managed by Caracal"
@@ -346,7 +347,7 @@ def vfs_args(spec):
 # --------------------------------------------------------------------------
 
 def runtime_dir():
-    rt = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
+    rt = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % compat.getuid()
     return os.path.join(rt, "caracal")
 
 
@@ -711,6 +712,8 @@ def obscure(password):
 
 def load_locations():
     out = []
+    if compat.WINDOWS:          # SFTP/WebDAV are mapped drives there (caracal.win.netdrives)
+        return out
     try:
         names = sorted(os.listdir(unit_dir()))
     except OSError:

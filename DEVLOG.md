@@ -2,6 +2,56 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-17 — v4.6: Caracal for Windows (preview)
+
+Sam asked whether Caracal could replace Windows Explorer, then: "start this. Have it be
+its own thing with its own exe, but preserve all functions as much as possible; README
+must compare the two." Also: avoid Actions artifacts (free tier, may go private).
+- Shared code made cross-platform without changing Linux behaviour:
+  - caracal/paths.py (no Qt): is_fs (path vs pseudo location; replaced every
+    `loc.startswith("/")`), native (Qt "C:/x" -> "C:\\x"), strip/trail/under/inside/same
+    (case-insensitive on Windows), is_root/parent/name/parts/relative/root_of/root_label.
+    use_windows(True) switches to ntpath rules, so tests/test_windows.py checks the
+    Windows rules on Linux. Explorer modules import it as `pth` (several have a local
+    variable called `paths`).
+  - caracal/compat.py: getuid/getgid, statvfs (shutil.disk_usage on Windows),
+    user_name/group_name (pwd/grp optional), lock/unlock (fcntl optional).
+  - Windows branches: fsinfo.mounts (drive letters; UNC = remote), places (known folders,
+    volumes, eject via the shell verb), fileops.trash_item -> QFile.moveToTrash (Recycle
+    Bin), go("trash:") opens shell:RecycleBinFolder, open_with -> OpenAs_RunDLL,
+    open_terminal -> wt/PowerShell, add_network_location -> ctl.add_drive, the address bar
+    root crumb ("Local Disk (C:)"), up() from a root -> This PC, indexstore -> plain in
+    AppData (no XDG_RUNTIME_DIR), user_mounts.load_locations -> [], autostart -> HKCU Run,
+    fm1 -> shell.set_folders (opt-in, never automatic), PreferencesDialog hides the
+    Network drives page, the Open/Save dialogs group and the drive manager window group,
+    updater kind "win" -> caracal-windows-X.Y-setup.exe, no rollback on Windows yet.
+  - toLocalFile()/QFileDialog results wrapped in pth.native.
+- caracal/win/: boot (XDG_* -> %LOCALAPPDATA%\\Caracal\\…, AppUserModelID, stdout for
+  windowed exe, 7-Zip on PATH), volumes (ctypes: letters, drive types, labels, known
+  folders), netdrives (WNetAddConnection2/WNetCancelConnection2/WNetGetConnection,
+  HKCU\\Network for remembered drives, cmdkey for Credential Manager; drive id = letter,
+  names in QSettings windrives/<L>), shell (Recycle Bin, Open with, eject, terminal,
+  Run key, folder takeover: HKCU Classes Directory/Drive shell default verb "caracal" +
+  Win+E CLSID {52205fd8-…}\\shell\\opennewwindow with empty DelegateExecute;
+  refresh_registrations() at each start re-points them at the current exe),
+  mapdialog (MapDriveDialog, remote_from), controller (WinController: the ctl API
+  Explorer/Notepad/search use; Linux-only features show a "needs the Linux version"
+  message), update (silent Inno setup), app (single instance via QLocalServer
+  "caracal-win-<user>", "%V" folder argument, --autostart/--open-folders on|off for the
+  installer), smoke (--smoke-test [log]: offscreen run of every window, copy, Recycle
+  Bin, registry switches round trip; settings in a temp INI, never the real registry).
+- Packaging: packaging/windows/ (PyInstaller folder build — not one-file, so Win+E is
+  fast; Inno Setup per-user installer, [InstallDelete] _internal for a clean replace,
+  tasks: desktop icon, startup, open folders). release.yml job "windows" (needs build):
+  tests + source smoke + exe build + exe smoke + ISCC; when publishing it uploads the
+  setup and rewrites SHA256SUMS on the release (download, append, --clobber). No
+  artifacts.
+Open / not done: never tried by a person on real Windows (only the CI runner,
+offscreen). No index encryption on Windows (DPAPI would fit). No rollback, no
+desktop search integration, no FTP/cloud/offline copies/backups/sharing/watchdog on
+Windows. Wake-on-LAN and "only on these networks" have no UI for mapped drives.
+Network browsing (BrowseDialog) relies on WS-Discovery only; avahi/smbclient aren't
+there. Folder takeover doesn't cover "Show in folder" (explorer /select).
 ## 2026-12-17 — v4.5: Convert to (pictures, music, video) + convert and remove original
 
 Sam asked for right-click conversions (HEIC, JPEG XL, WebP… then audio and video), plus

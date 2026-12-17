@@ -177,6 +177,8 @@ class UpdateClient(QObject):
         def finish(*_a):
             self._downloading = False
             self.downloaded.emit(True, path, sha)
+        if self.kind == "win":        # the Windows installer has no "go back" yet
+            return finish()
         k = rollback.kept()
         if not features.on("features/rollback") or (k and k["version"] == __version__):
             return finish()

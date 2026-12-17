@@ -22,6 +22,8 @@ from PySide6.QtGui import QColor, QFont, QIcon, QImage, QImageReader, QPixmap
 from PySide6.QtWidgets import QApplication
 import shiboken6
 
+from caracal import paths as pth
+from caracal import compat
 from caracal import fsinfo
 from caracal.explorer import columns as cols, metadata, theme, thumbs
 from caracal.explorer.columns import (COLUMNS, DATE, NAME, SIZE, TYPE, date_bucket,  # noqa: F401
@@ -292,7 +294,7 @@ class DirModel(QAbstractItemModel):
         if not hit or not hit[0]:
             return
         self.timing["index_root"] = hit[1]
-        uid, gid = os.getuid(), os.getgid()
+        uid, gid = compat.getuid(), compat.getgid()
         entries = []
         for name, is_dir, size, mtime in hit[0]:
             e = Entry(name, os.path.join(root, name), is_dir, 0 if is_dir else size, mtime,
@@ -1079,7 +1081,7 @@ class DirModel(QAbstractItemModel):
             return False
         e = self.entry(parent)
         dest = e.path if (e and e.is_dir) else self.root
-        sources = [u.toLocalFile() for u in data.urls() if u.isLocalFile()]
+        sources = [pth.native(u.toLocalFile()) for u in data.urls() if u.isLocalFile()]
         sources = [s for s in sources if s != dest and (os.path.dirname(s) != dest)]
         if not sources:
             return False

@@ -15,6 +15,8 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDia
                                QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
                                QPushButton, QRadioButton, QVBoxLayout)
 
+from caracal import compat
+from caracal import paths as pth
 from caracal import shareplan
 from caracal.helper_client import HelperClient
 
@@ -36,7 +38,7 @@ def share_of(folder, shares=None):
 
 def can_share(folder):
     try:
-        return os.path.isdir(folder) and os.stat(folder).st_uid == os.getuid() and \
+        return os.path.isdir(folder) and os.stat(folder).st_uid == compat.getuid() and \
             not os.path.ismount(folder) and folder.rstrip("/") != os.path.expanduser("~")
     except OSError:
         return False
@@ -56,10 +58,10 @@ class ShareDialog(QDialog):
         self.helper.finished.connect(self._done)
         self._action = ""
         self._proto_touched = bool(self.existing)
-        self.setWindowTitle("Give access to — %s" % os.path.basename(folder.rstrip("/")))
+        self.setWindowTitle("Give access to — %s" % pth.name(folder))
         lay = QVBoxLayout(self)
         form = QFormLayout()
-        self.name = QLineEdit(self.existing or os.path.basename(folder.rstrip("/"))[:64])
+        self.name = QLineEdit(self.existing or pth.name(folder)[:64])
         form.addRow("Share name:", self.name)
         lay.addLayout(form)
         self.name.textChanged.connect(self._update)

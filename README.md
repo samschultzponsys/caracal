@@ -7,7 +7,11 @@ SFTP, FTP and WebDAV locations like **Map network drive** on Windows, browse the
 Explorer-style window, search them instantly, and edit config files in a Notepad that
 colours JSON and YAML and points out (and fixes) mistakes.
 
-Caracal creates persistent kernel mounts as systemd `.mount` / `.automount`
+There is also **[Caracal for Windows](#caracal-for-windows-preview)** (preview): the same
+Explorer, Notepad and instant search as a Windows app, with its own installer. It maps
+drives the Windows way and can open folders in place of File Explorer.
+
+On Linux, Caracal creates persistent kernel mounts as systemd `.mount` / `.automount`
 units. It never edits `/etc/fstab`, and it shows existing fstab network mounts
 read-only.
 
@@ -72,6 +76,78 @@ Ubuntu 24.04 and 25.x are not supported because they don't package PySide6.
 Only Fedora and Debian/Ubuntu are supported. There is no Flatpak: Caracal
 needs root access to the host to write systemd units, run `mount`, and install
 a polkit policy, and a sandbox blocks all of that.
+
+## Caracal for Windows (preview)
+
+A separate Windows app built from the same code. Download
+`caracal-windows-X.Y-setup.exe` from
+[Releases](https://github.com/samschultzponsys/caracal/releases) and run it. It installs
+for your account only, into `%LOCALAPPDATA%\Programs\Caracal`, with no admin prompt.
+It runs on Windows 10 and 11 (64-bit). Setup offers three options:
+
+- a desktop shortcut;
+- start in the tray at sign-in (on by default);
+- open folders in Caracal instead of File Explorer (off by default).
+
+Uninstall it from Settings → Apps. Uninstalling removes Caracal's start-at-sign-in
+entry and gives folders back to File Explorer.
+
+**Replacing File Explorer.** Turn on **Preferences → General → Open folders in Caracal
+instead of File Explorer**, or tick it during setup. Double-clicked folders and drives,
+Win+E, the File Explorer taskbar button and folders opened by other apps then open in
+Caracal. This only changes your account's settings (HKCU), and turning it off puts back
+exactly what was there. Windows still draws the desktop, the taskbar, Control Panel, the
+Recycle Bin and other apps' Open/Save dialogs itself: no supported way exists to replace
+those.
+
+**Network drives.** Explorer's **Map network drive…** (and the tray menu) maps a drive
+letter the same way File Explorer does. Drives you mapped elsewhere (File Explorer,
+`net use`, Group Policy) show up too. Windows remembers the drives and reconnects them at
+sign-in, and passwords go into Windows Credential Manager. Caracal itself stores neither.
+
+| Type | What Windows needs |
+|---|---|
+| SMB (Windows shares, Samba, NAS) | Built in |
+| WebDAV (Nextcloud, SharePoint, …) | Built in (the WebClient service) |
+| NFS | "Client for NFS", an optional feature of Windows Pro / Enterprise |
+| SFTP | [SSHFS-Win](https://github.com/winfsp/sshfs-win) and WinFsp (free) |
+
+**Where things are kept.** Settings go in the registry under `HKCU\Software\caracal`.
+Caches, the search index, themes and crash logs go in `%LOCALAPPDATA%\Caracal`.
+
+**Updates.** These work like on Linux: the version number gets a green dot, and
+**Install** downloads the new setup, checks it against `SHA256SUMS`, and runs it quietly.
+The installer closes Caracal, replaces the old files, keeps your shortcuts and switches
+pointing at the new version, and starts Caracal again.
+
+### Windows and Linux compared
+
+| | Linux | Windows (preview) |
+|---|---|---|
+| Install | RPM / DEB (system-wide) | `caracal-windows-X.Y-setup.exe` (your account, no admin) |
+| Explorer window: views, tabs, split view, compare, quick look, batch rename, tags, folder sizes, archives, space map, themes, shortcuts | ✓ | ✓ |
+| Caracal Notepad | ✓ | ✓ |
+| Instant search (index, search as you type) | ✓ | ✓ (the index is stored in AppData; no keyring encryption yet) |
+| Search from the desktop (KRunner, GNOME, file manager menus) | ✓ | — |
+| Map SMB / NFS drives | systemd mount units, with connect on first access, idle disconnect and Kerberos | Windows drive letters through Windows' own drive mapping (reconnect at sign-in) |
+| SFTP / WebDAV | ✓ (sshfs, rclone) | ✓ (SSHFS-Win, WebClient) |
+| FTP, cloud drives, files on demand, offline copies | ✓ (rclone) | — |
+| Mount watchdog, stuck mount check, drive health, "switch to faster NFS" | ✓ | — (Windows handles dropped drives itself) |
+| Give access to (share a folder over SMB/NFS) | ✓ | — (use the folder's Properties → Sharing in File Explorer) |
+| Wake-on-LAN, only on these networks | ✓ | — |
+| Backups and sync jobs | ✓ | — |
+| Replace the default file manager | ✓ (`xdg-mime` + FileManager1) | ✓ for folders, drives and Win+E (opt-in) |
+| Open/Save dialogs in other apps | ✓ (portal) | — (Windows doesn't allow it) |
+| Trash | freedesktop Trash, browsable in Explorer | Recycle Bin (Recycle Bin in the nav pane opens Windows' view) |
+| Open with | Caracal's app list | Windows' "How do you want to open this?" |
+| System tray, notifications, start at login, single instance | ✓ | ✓ |
+| In-app updates | `dnf` / `apt` through the helper | the installer, run quietly |
+| Going back to the previous version | ✓ | — (run an older setup from Releases) |
+| PDF thumbnails and text search, video/photo details | ✓ (poppler, ffprobe, exiftool) | when those tools are installed and on `PATH` |
+
+Features marked "—" are hidden on Windows, or they explain that they need the Linux
+version. The preview has passed the automated test on a Windows build machine, but it has
+had little everyday use yet. Please report problems as GitHub issues.
 
 ## Dependencies
 
@@ -701,6 +777,8 @@ for updates** checks on demand. Results are cached in
   password once. Caracal then offers to restart.
 
 If you run Caracal from source, the button opens the download page instead.
+Caracal for Windows updates through its installer (see
+[Caracal for Windows](#caracal-for-windows-preview)).
 If GitHub's API rate limit is hit, Caracal waits until the limit resets and
 says so in the changelog window.
 
@@ -758,6 +836,19 @@ python3 -m unittest -v
 PYTHONPATH=. python3 -m caracal
 ```
 
+Caracal for Windows from source (on Windows, with Python 3.13 and
+`pip install -r packaging/windows/requirements.txt`):
+
+```bash
+python -m caracal.win
+```
+
+`python -m caracal.win --smoke-test` opens every window offscreen and reports problems.
+The Windows code lives in `caracal/win/` (drive letters, mapped drives, shell
+integration, the installer updater, the entry point). Everything else is shared. Path
+handling that must work on both systems goes through `caracal/paths.py`, and POSIX-only
+calls go through `caracal/compat.py`.
+
 `CARACAL_UNIT_DIR`, `CARACAL_FSTAB` and `CARACAL_HELPER` override paths
 for testing the GUI. Packages are built by GitHub Actions
 (`.github/workflows/release.yml`) when a `v*` tag is pushed. A manual run does
@@ -771,8 +862,11 @@ a test build only.
 2. Push a `vX.Y` tag, or run the **Release** workflow manually with
    **publish** ticked (it creates the tag from the app version). The workflow
    builds the RPM and DEB, creates the GitHub Release with the changelog section
-   as notes, and attaches the packages and `SHA256SUMS`. A manual run without
-   **publish** is a test build only.
+   as notes, and attaches the packages and `SHA256SUMS`. A second job on a Windows
+   runner then builds `Caracal.exe` (PyInstaller) and the installer (Inno Setup),
+   smoke-tests the built exe, uploads the installer to the same release, and adds it to
+   `SHA256SUMS`. No Actions artifacts are used. A manual run without **publish** is a
+   test build only.
 
 ## License
 

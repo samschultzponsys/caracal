@@ -14,6 +14,7 @@ import subprocess
 import time
 from urllib.parse import urlsplit
 
+from caracal import paths as pth
 from caracal import fsinfo, user_mounts
 
 
@@ -273,7 +274,7 @@ def rewrite_paths(settings, old, new):
     def fix(p):
         if p == old:
             return new
-        if isinstance(p, str) and p.startswith(old + "/"):
+        if isinstance(p, str) and pth.under(p, old):
             return new + p[len(old):]
         return p
 

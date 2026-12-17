@@ -11,6 +11,7 @@ import os
 import shutil
 import stat
 import time
+from caracal import paths as pth
 
 STAMP = ".caracal-archive.json"
 KEEP_DAYS = 7
@@ -125,7 +126,7 @@ def open_view(path, max_bytes=0):
 
 def source_of(path):
     """(archive path, top folder of its view) when path is inside an archive view, else None."""
-    root = cache_root().rstrip("/") + "/"
+    root = pth.trail(cache_root())
     if not path or not path.startswith(root):
         return None
     slot = os.path.join(cache_root(), path[len(root):].split("/", 1)[0])
@@ -150,7 +151,7 @@ def cleanup(days=KEEP_DAYS, keep=()):
             t = os.stat(os.path.join(slot, STAMP)).st_mtime
         except OSError:
             t = 0
-        if t < cutoff and not any(k.startswith(slot + "/") for k in keep):
+        if t < cutoff and not any(pth.under(k, slot) for k in keep):
             remove_slot(slot)
             removed += 1
     return removed

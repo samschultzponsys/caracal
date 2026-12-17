@@ -12,6 +12,8 @@ import shutil
 import stat
 import threading
 import time
+from caracal import compat
+from caracal import paths as pth
 
 from PySide6.QtCore import QFile, QObject, Signal
 
@@ -132,10 +134,10 @@ def trash_dir_for(path):
     try:
         st = os.lstat(shared)
         if stat.S_ISDIR(st.st_mode) and not stat.S_ISLNK(st.st_mode) and st.st_mode & stat.S_ISVTX:
-            return os.path.join(shared, str(os.getuid()))
+            return os.path.join(shared, str(compat.getuid()))
     except OSError:
         pass
-    return os.path.join(top, ".Trash-%d" % os.getuid())
+    return os.path.join(top, ".Trash-%d" % compat.getuid())
 
 
 def trash_info_path(trashed):
@@ -153,7 +155,7 @@ def trash_original(trashed):
     except OSError:
         return None, ""
     path = unquote(info.get("Path", ""))
-    if path and not path.startswith("/"):        # relative to the disk's top folder
+    if path and not pth.is_fs(path):        # relative to the disk's top folder
         path = os.path.join(_mount_root(trashed), path)
     return path or None, info.get("DeletionDate", "").replace("T", " ")
 
@@ -243,12 +245,14 @@ def make_zip(paths, target):
 
 def trash_item(path):
     """Move one item to the trash. Returns the path inside Trash/files, or raises OSError."""
+    if compat.WINDOWS:
+        raise OSError("Windows: Qt moves it to the Recycle Bin")
     from urllib.parse import quote
     trash = trash_dir_for(path)
     files, info = os.path.join(trash, "files"), os.path.join(trash, "info")
     os.makedirs(files, mode=0o700, exist_ok=True)
     os.makedirs(info, mode=0o700, exist_ok=True)
-    name = os.path.basename(path.rstrip("/"))
+    name = pth.name(path)
     candidate, n = name, 1
     while True:
         try:
@@ -261,7 +265,7 @@ def trash_item(path):
             candidate = "%s.%d%s" % (base, n, ext)
     top = _mount_root(path)
     stored = os.path.abspath(path)
-    if trash != _home_trash() and stored.startswith(top.rstrip("/") + "/"):
+    if trash != _home_trash() and pth.under(stored, top):
         stored = os.path.relpath(stored, top)        # relative paths on removable disks
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write("[Trash Info]\nPath=%s\nDeletionDate=%s\n"
@@ -294,7 +298,7 @@ def unique_name(folder, name, style="copy"):
 
 def is_inside(child, parent):
     child, parent = os.path.realpath(child), os.path.realpath(parent)
-    return child == parent or child.startswith(parent.rstrip("/") + "/")
+    return child == parent or pth.under(child, parent)
 
 
 def same_device(a, b):
