@@ -2,6 +2,17 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-17 — v6.6: jump-to-top bar on scrolled lists
+
+Sam (screenshot of the nav pane scrolled down): "a little button up here that jumps to the top
+… maybe both sides … like a wide button with an up arrow icon or caret".
+- explorer/scrolltop.py: `install(view)` adds a QToolButton#ScrollTop child of the view, as
+  wide as the viewport (below the header, left of the scroll bar), theme "up" icon (⌃ text
+  fallback), shown while verticalScrollBar().value() > 0; click → value 0. Feature
+  `features/scroll_top` (default on). Installed on nav, details, icons, results (window.py)
+  and the Open/Save dialog's view/icons (filechooser.py).
+- Test: test_gui_nav ScrollTopTest.
+
 ## 2026-12-17 — v6.5: one-file backup named after the host
 
 Sam: "backup and sync functions should cover everything with checkboxes to include or omit

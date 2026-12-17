@@ -356,6 +356,9 @@ class FileChooserDialog(QDialog):
         self.icons = _DragOutList()
         self.icons.setObjectName("FileView")
         self.icons.setModel(self.model)
+        from caracal.explorer import scrolltop
+        for v_ in (self.view, self.icons):
+            scrolltop.install(v_)
         from caracal.explorer.ribbon import RenameDelegate
         self.icons.setItemDelegate(RenameDelegate(self.icons))
         self.icons.setSelectionModel(self.view.selectionModel())

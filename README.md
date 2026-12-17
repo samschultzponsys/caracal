@@ -276,6 +276,9 @@ in the tray menu and under Network in Explorer.
   the file, Space or Esc closes it. Videos loop; **scroll changes the volume** (start volume in
   Preferences) and **+ / − change the speed** (0.5×, 0.67×, 0.75×, 1×, 1.25×, 1.5×, 2×).
   Works in the Open/Save dialog too.
+- **Back to the top:** once the navigation pane or the file list is scrolled down, a wide bar
+  with an up arrow appears across its top; click it to jump back up (also in the Open/Save
+  dialog). Off switch: Preferences → Features → Views and previews.
 - **What's new to you is highlighted:** Preferences rows you've never had on screen are
   tinted (each category shows "· N new"); ribbon, command-bar and status-bar buttons you've
   never hovered or clicked have a small dot (Home/Share/View get one while something inside

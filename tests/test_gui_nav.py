@@ -559,6 +559,29 @@ class NewToYouTest(unittest.TestCase):
         b.deleteLater()
 
 
+class ScrollTopTest(unittest.TestCase):
+    def test_bar_shows_when_scrolled_and_jumps_up(self):
+        from caracal.explorer.window import ExplorerWindow
+        root = tempfile.mkdtemp(dir=_TMP.name)
+        for i in range(80):
+            os.makedirs(os.path.join(root, "Folder %02d" % i))
+        _fake_drive(root)
+        w = ExplorerWindow(_Ctl(), root)
+        w.resize(900, 500)
+        w.show()
+        self.assertTrue(wait(lambda: w.details.verticalScrollBar().maximum() > 0))
+        top = w.details._scroll_top
+        self.assertFalse(top.btn.isVisible())
+        w.details.verticalScrollBar().setValue(10)
+        self.assertTrue(top.btn.isVisible())
+        self.assertGreater(top.btn.width(), 200)           # wide, across the list
+        top.btn.click()
+        self.assertEqual(w.details.verticalScrollBar().value(), 0)
+        self.assertFalse(top.btn.isVisible())
+        self.assertIsNotNone(w.nav._scroll_top)
+        w.close()
+
+
 class CommandSearchTest(unittest.TestCase):
     def test_palette(self):
         from caracal.explorer.palette import CommandPalette

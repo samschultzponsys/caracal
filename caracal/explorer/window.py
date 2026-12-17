@@ -535,6 +535,9 @@ class ExplorerWindow(QMainWindow):
         # pressed look on items, so every click visibly registers
         from caracal.explorer import pressfx
         pressfx.install(self.nav, full_row=True)
+        from caracal.explorer import scrolltop
+        for v_ in (self.nav, self.details, self.icons, self.results):
+            scrolltop.install(v_)
         pressfx.install(self.details, full_row=True)
         pressfx.install(self.results, full_row=True)
         pressfx.install(self.icons)

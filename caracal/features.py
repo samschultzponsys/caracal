@@ -54,6 +54,9 @@ FEATURES = (
             "Open indexed network folders instantly from the index",
             "Shows the index's copy while the live listing loads."),
     # files and folders
+    Feature("features/scroll_top", "Views and previews", "Jump-to-top button on scrolled lists",
+            "Once the navigation pane or the file list is scrolled down, a wide bar with an "
+            "up arrow across its top takes you back to the top."),
     Feature("features/show_new", "Views and previews",
             "Highlight settings and commands I haven't looked at yet",
             "Preferences rows you've never had on screen are tinted, and ribbon and toolbar "

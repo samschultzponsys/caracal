@@ -2,6 +2,11 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [6.6] - 2026-12-17
+
+### Added
+- **Jump back to the top.** When the navigation pane or the file list is scrolled down, a wide bar with an up arrow appears across its top; click it to go straight back up. Works in the Open/Save dialog too, and can be switched off under Preferences → Features.
+
 ## [6.5] - 2026-12-17
 
 ### Changed
