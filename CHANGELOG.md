@@ -2,6 +2,11 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [5.5] - 2026-12-17
+
+### Fixed
+- **Tidy up → Merge seemed stuck on "Comparing…"** for big folders on a cloud drive. Caracal asked the server about every file one at a time. It now lists each folder on the drive once, several folders at a time, and the window shows "1,234 of 5,678 files compared". Nothing is changed until you confirm, so Cancel is always safe.
+
 ## [5.4] - 2026-12-17
 
 ### Added

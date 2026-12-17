@@ -285,6 +285,25 @@ class MergeLeftoverTests(unittest.TestCase):
         again = duplicates.plan_merge(self.src, self.dst)
         self.assertEqual(again["copy"], [])
 
+    def test_plan_lists_each_drive_folder_once_and_reports_progress(self):
+        from unittest import mock
+        from caracal import duplicates
+        for i in range(5):
+            self._write(self.src, "a/f%d.txt" % i, b"x")
+            self._write(self.src, "b/f%d.txt" % i, b"x")
+        self._write(self.dst, "a/f0.txt", b"x")
+        seen, ticks = [], []
+        real = duplicates._list_dir
+        with mock.patch.object(duplicates, "_list_dir",
+                               lambda p: seen.append(p) or real(p)):
+            plan = duplicates.plan_merge(self.src, self.dst,
+                                         progress=lambda d, t: ticks.append((d, t)))
+        self.assertEqual(sorted(seen), [os.path.join(self.dst, "a"), os.path.join(self.dst, "b")])
+        self.assertEqual(plan["same"], ["a/f0.txt"])
+        self.assertEqual(len(plan["copy"]), 9)
+        self.assertEqual(ticks[0], (0, 10))
+        self.assertEqual(ticks[-1], (10, 10))
+
     def test_kept_name_numbered(self):
         from caracal import duplicates
         first = duplicates.kept_copy_name("a/b.txt", "old X folder", self.dst, when=0)

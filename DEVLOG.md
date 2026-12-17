@@ -3,6 +3,15 @@
 Working notes for the next session. Newest first.
 
 
+## 2026-12-17 — v5.5: Merge compare was too slow on cloud drives
+
+Sam's ~/Spazcat Drive (an old copy with @Home/@Shares) sat on "Comparing…" for minutes: 5.4
+did one os.stat per file on the rclone mount (a PROPFIND each when the dir cache was cold)
+with no progress. `plan_merge` now walks src locally first (total count), then lists each
+matching drive folder once with os.scandir (`_list_dir`) in an 8-thread pool;
+progress(done, total) drives a determinate progress dialog. A file whose name is a
+folder/link on the drive counts as "differ" (kept as a second copy).
+
 ## 2026-12-17 — v5.4: Tidy up → Merge a leftover folder into its drive
 
 Sam (screenshot of the "~/Spazcat Drive isn't a drive" tidy box): wanted it to do more than a

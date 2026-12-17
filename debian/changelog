@@ -1,3 +1,10 @@
+caracal (5.5) unstable; urgency=medium
+
+  * Tidy up -> Merge: comparing with a cloud drive is much faster (one
+    listing per folder, several at once) and shows how many files are done.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Fri, 18 Dec 2026 03:00:00 +0000
+
 caracal (5.4) unstable; urgency=medium
 
   * Tidy up: a leftover folder named like a drive can now be merged into the

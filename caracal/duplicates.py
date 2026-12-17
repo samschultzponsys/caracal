@@ -399,43 +399,93 @@ def remove_leftover(path):
 MERGE_MTIME_SLACK = 2.0          # FAT, SMB and WebDAV round modification times
 
 
-def plan_merge(src, dst, should_stop=lambda: False):
+def _list_dir(path):
+    """{name: (is_regular_file, size, mtime)} for one folder on the drive (one listing, so a
+    cloud drive asks its server once per folder, not once per file). {} if it's missing."""
+    out = {}
+    try:
+        with os.scandir(path) as it:
+            for e in it:
+                try:
+                    st = e.stat(follow_symlinks=True)
+                except OSError:
+                    continue
+                out[e.name] = (_stat.S_ISREG(st.st_mode), st.st_size, st.st_mtime)
+    except (FileNotFoundError, NotADirectoryError):
+        return {}
+    return out
+
+
+def plan_merge(src, dst, should_stop=lambda: False, progress=lambda done, total: None,
+               workers=8):
     """Compare a leftover folder with the drive it was named after, without downloading
-    anything (only the drive's file details are read, and only for names in src).
+    anything: the folder is walked locally, then each matching folder on the drive is listed
+    once (several at a time). progress(files_compared, files_total) is called as it goes.
     Returns {"copy": [rel], "differ": [rel], "same": [rel], "skipped": [rel], "bytes": n}:
     copy = not on the drive; differ = on the drive with another size or date (both are kept);
     same = already there; skipped = links and special files, which are left alone."""
+    from concurrent.futures import ThreadPoolExecutor
     plan = {"copy": [], "differ": [], "same": [], "skipped": [], "bytes": 0}
+    groups = []                                     # (rel_dir, [(name, size, mtime)])
+    total = 0
     for dirpath, dirs, files in os.walk(src):
         if should_stop():
             raise InterruptedError
         dirs.sort()
+        rel_dir = os.path.relpath(dirpath, src)
+        rel_dir = "" if rel_dir == "." else rel_dir
+        mine = []
         for name in sorted(files):
-            p = os.path.join(dirpath, name)
-            rel = os.path.relpath(p, src)
+            rel = os.path.join(rel_dir, name)
             try:
-                st = os.lstat(p)
+                st = os.lstat(os.path.join(dirpath, name))
             except OSError:
                 plan["skipped"].append(rel)
                 continue
             if not _stat.S_ISREG(st.st_mode):
                 plan["skipped"].append(rel)
                 continue
-            try:
-                dst_st = os.stat(os.path.join(dst, rel))
-            except FileNotFoundError:
-                plan["copy"].append(rel)
-                plan["bytes"] += st.st_size
-                continue
-            except OSError:
-                plan["skipped"].append(rel)
-                continue
-            if dst_st.st_size == st.st_size and \
-                    abs(dst_st.st_mtime - st.st_mtime) <= MERGE_MTIME_SLACK:
-                plan["same"].append(rel)
-            else:
-                plan["differ"].append(rel)
-                plan["bytes"] += st.st_size
+            mine.append((name, st.st_size, st.st_mtime))
+        if mine:
+            groups.append((rel_dir, mine))
+            total += len(mine)
+    progress(0, total)
+    done = 0
+
+    def look(group):
+        if should_stop():
+            raise InterruptedError
+        rel_dir, _mine = group
+        return _list_dir(os.path.join(dst, rel_dir))
+
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        futures = []
+        for g in groups:
+            futures.append(pool.submit(look, g))
+        for (rel_dir, mine), fut in zip(groups, futures):
+            listing = fut.result()
+            for name, size, mtime in mine:
+                rel = os.path.join(rel_dir, name)
+                there = listing.get(name)
+                if there is None or not there[0]:
+                    if there is not None:          # a folder or link of that name: keep both
+                        plan["differ"].append(rel)
+                    else:
+                        plan["copy"].append(rel)
+                    plan["bytes"] += size
+                elif there[1] == size and abs(there[2] - mtime) <= MERGE_MTIME_SLACK:
+                    plan["same"].append(rel)
+                else:
+                    plan["differ"].append(rel)
+                    plan["bytes"] += size
+            done += len(mine)
+            progress(done, total)
+            if should_stop():
+                for f in futures:
+                    f.cancel()
+                raise InterruptedError
+    for k in ("copy", "differ", "same", "skipped"):
+        plan[k].sort()
     return plan
 
 

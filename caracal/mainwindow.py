@@ -848,22 +848,38 @@ class MainWindow(QMainWindow):
         dst = loc.mount_point
         home = os.path.expanduser("~")
         label = "~" + src[len(home):] if src.startswith(home + "/") else src
-        stop = {"stop": False}
-        wait = QProgressDialog("Comparing %s with %s…" % (label, loc.name), "Cancel", 0, 0, parent)
+        state = {"stop": False, "done": 0, "total": 0}
+        text = "Comparing %s with %s…" % (label, loc.name)
+        wait = QProgressDialog(text, "Cancel", 0, 0, parent)
         wait.setWindowTitle("Tidy up")
         wait.setMinimumDuration(300)
-        wait.canceled.connect(lambda: stop.update(stop=True))
+        wait.canceled.connect(lambda: state.update(stop=True))
+
+        def tick():
+            if state["total"]:
+                wait.setMaximum(state["total"])
+                wait.setValue(min(state["done"], state["total"]))
+                wait.setLabelText("%s\n%s of %s files compared. Nothing is changed until you "
+                                  "confirm." % (text, format(state["done"], ","),
+                                                format(state["total"], ",")))
+            else:
+                wait.setLabelText("%s\nCounting files…" % text)
+        timer = QTimer(wait)
+        timer.timeout.connect(tick)
+        timer.start(250)
 
         def planned(plan, err):
+            timer.stop()
             wait.close()
-            if stop["stop"] or isinstance(err, InterruptedError):
+            if state["stop"] or isinstance(err, InterruptedError):
                 return
             if err:
                 QMessageBox.warning(parent, "Tidy up", "Couldn't compare the folders: %s" % err)
                 return
             self._confirm_merge(item, plan, label, parent)
         run_async(self, lambda: duplicates.plan_merge(
-            src, dst, should_stop=lambda: stop["stop"]), planned)
+            src, dst, should_stop=lambda: state["stop"],
+            progress=lambda d, t: state.update(done=d, total=t)), planned)
 
     def _confirm_merge(self, item, plan, label, parent):
         from caracal.model import format_size
