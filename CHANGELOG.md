@@ -2,6 +2,12 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [6.5] - 2026-12-17
+
+### Changed
+- **Back up everything in one file.** Preferences → Backup and sync → **Back up to a file…** now saves one ZIP named after the computer (for example `caracal-cheetah-2026-12-17.zip`) with a tick box for each part: preferences, **appearance and theme** (including your custom icons, fonts, colours and the icon pack), feature switches, keyboard shortcuts, backup jobs, pinned folders, folder views, saved searches, tags, network drives and locations (no passwords), and the desktop look on KDE Plasma and GNOME. **Restore from a file…** brings back the parts you tick; drives and locations ask for their passwords, and the desktop look lets you choose what to apply. Settings files from older versions still restore.
+- The sync file has separate tick boxes for appearance, feature switches, keyboard shortcuts and backup jobs too (they were part of "Preferences" before and stay on if Preferences was on).
+
 ## [6.4] - 2026-12-17
 
 ### Added

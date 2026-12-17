@@ -1,3 +1,9 @@
+caracal (6.5) unstable; urgency=medium
+
+  * Back up everything (appearance and theme included) in one ZIP named after the host.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Fri, 18 Dec 2026 12:00:00 +0000
+
 caracal (6.4) unstable; urgency=medium
 
   * Highlight settings and commands you haven't looked at yet, with Mark all as seen.

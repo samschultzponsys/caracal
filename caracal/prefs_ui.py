@@ -361,30 +361,44 @@ class BackupPage:
     """Export / import settings to a file, and an optional sync file on a share."""
 
     def __init__(self, settings, dialog):
-        from caracal import settings_io
+        from caracal import backup_bundle, compat, features, settings_io
         self.settings, self.dialog = settings, dialog
         self.groups = {}
         rows = []
-        for key, label in settings_io.GROUPS:
+        look_ok = features.on("features/desktop_look", settings)
+        tips = {"drives": "Mapped SMB/NFS drives and SFTP/FTP/WebDAV/cloud locations. Passwords "
+                          "are never saved in the file: restoring asks for each one.",
+                "look": "The whole desktop's look, like Save this computer's look below. "
+                        "Restoring opens Compare or apply so you choose what changes.",
+                "appearance": "Caracal's theme settings plus the theme folder (colours, "
+                              "custom icons, fonts, extra styles) and the icon pack it uses "
+                              "when that's installed in your home folder."}
+        for key, label in backup_bundle.parts(compat.WINDOWS, look_ok):
             cb = QCheckBox(label)
             cb.setChecked(True)
+            cb.setToolTip(tips.get(key, "Include this in the backup file, and restore it from "
+                                         "one. Untick to leave it out either way."))
             self.groups[key] = cb
             rows.append((None, cb))
         btns = QWidget()
         bl = QHBoxLayout(btns)
         bl.setContentsMargins(0, 0, 0, 0)
-        exp = QPushButton("Export settings…")
+        exp = QPushButton("Back up to a file…")
+        exp.setToolTip("Saves everything ticked above in one ZIP named after this computer "
+                       "(%s)." % backup_bundle.default_name())
         exp.clicked.connect(self.export)
-        imp = QPushButton("Import settings…")
+        imp = QPushButton("Restore from a file…")
+        imp.setToolTip("Restores the ticked parts from a Caracal backup ZIP (or an older "
+                       "settings .json file).")
         imp.clicked.connect(self.import_)
         bl.addWidget(exp)
         bl.addWidget(imp)
         bl.addStretch(1)
         rows.append((None, btns))
-        self.what = group("Export and import", rows,
-                          "Save your settings to a file to move them to another computer or "
-                          "keep a copy. Window positions, open windows, recent files and the "
-                          "search index stay on this computer.")
+        self.what = group("Back up and restore", rows,
+                          "One file with everything you tick, named after this computer, to "
+                          "move to another computer or keep as a copy. Window positions, open "
+                          "windows, recent files and the search index stay on this computer.")
         self.sync = QLineEdit(settings_io.sync_path(settings))
         self.sync.setPlaceholderText("Off. Pick a file on a network drive or synced folder")
         browse = QPushButton("Choose…")
@@ -399,6 +413,7 @@ class BackupPage:
         sg_rows = [("Sync file:", row)]
         for key, label in settings_io.GROUPS:
             cb = QCheckBox(label)
+            cb.setToolTip("Keep this part the same on every computer that uses the sync file.")
             cb.setChecked(key in chosen)
             self.sync_groups[key] = cb
             sg_rows.append((None, cb))
@@ -407,7 +422,6 @@ class BackupPage:
                               "settings: Caracal reads the file when it starts (if it changed) "
                               "and writes it when you click OK here and when Caracal quits.")
         self.parts = [self.what, self.sync_box]
-        from caracal import compat, features
         if not compat.WINDOWS and features.on("features/desktop_look", settings):
             self.parts.append(self._look_group())
 
@@ -472,54 +486,192 @@ class BackupPage:
             self.sync.setText(p)
 
     def export(self):
-        from caracal import settings_io
-        groups = self._chosen(self.groups)
-        if not groups:
-            QMessageBox.information(self.dialog, "Export settings", "Tick at least one group.")
+        from caracal import backup_bundle
+        chosen = self._chosen(self.groups)
+        if not chosen:
+            QMessageBox.information(self.dialog, "Back up", "Tick at least one part.")
             return
-        p, _f = QFileDialog.getSaveFileName(self.dialog, "Export settings",
-                                            os.path.expanduser("~/caracal-settings.json"),
-                                            "Caracal settings (*.json)")
+        p, _f = QFileDialog.getSaveFileName(
+            self.dialog, "Back up Caracal",
+            os.path.join(os.path.expanduser("~"), backup_bundle.default_name()),
+            "Caracal backup (*.zip)")
         if not p:
             return
+        if not p.lower().endswith(".zip"):
+            p += ".zip"
         self.dialog.save_without_closing()
+        drives, locations = ([], [])
+        if "drives" in chosen:
+            drives, locations = _network_specs()
+        look_tmp = None
         try:
-            n = settings_io.export(self.settings, p, groups)
-        except OSError as exc:
-            QMessageBox.warning(self.dialog, "Export settings", "Couldn't write it: %s" % exc)
+            if "look" in chosen:
+                look_tmp = self._capture_look()
+            from caracal import look_ui
+            summary = look_ui.busy(self.dialog, "Writing the backup…", lambda: backup_bundle.export(
+                self.settings, p, chosen, drives, locations, look_tmp))
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self.dialog, "Back up", "Couldn't write it: %s" % exc)
             return
-        QMessageBox.information(self.dialog, "Export settings", "Saved %d settings to %s." % (n, p))
+        finally:
+            if look_tmp:
+                import shutil
+                shutil.rmtree(os.path.dirname(look_tmp), ignore_errors=True)
+        bits = ["%d settings" % summary["settings"]]
+        if summary["theme_files"]:
+            bits.append("%d theme files" % summary["theme_files"])
+        if summary["icon_theme"]:
+            bits.append("the %s icon pack" % summary["icon_theme"])
+        if summary["drives"] or summary["locations"]:
+            bits.append("%d network drives/locations" % (summary["drives"] + summary["locations"]))
+        if summary["look"]:
+            bits.append("the desktop look")
+        QMessageBox.information(self.dialog, "Back up", "Saved %s to %s." % (", ".join(bits), p))
+
+    def _capture_look(self):
+        """The desktop look in a temporary ZIP (None where it can't be read)."""
+        import tempfile
+        from caracal import desktop_look as dl, look_ui
+        if dl.desktop() == "other":
+            return None
+        d = tempfile.mkdtemp(prefix="caracal-look-")
+        path = os.path.join(d, "desktop-look.zip")
+        themes = getattr(self, "look_themes", None)
+        prof = look_ui.busy(self.dialog, "Reading this computer's look…",
+                            lambda: dl.capture(packages=True))
+        look_ui.busy(self.dialog, "Saving themes and pictures…",
+                     lambda: dl.save(prof, path, bundle=themes is None or themes.isChecked()))
+        return path
 
     def import_(self):
-        from caracal import settings_io
-        p, _f = QFileDialog.getOpenFileName(self.dialog, "Import settings", os.path.expanduser("~"),
-                                            "Caracal settings (*.json);;All files (*)")
+        from caracal import backup_bundle, settings_io
+        p, _f = QFileDialog.getOpenFileName(
+            self.dialog, "Restore Caracal", os.path.expanduser("~"),
+            "Caracal backup (*.zip *.json);;All files (*)")
         if not p:
             return
-        try:
-            data = settings_io.read(p)
-        except (OSError, ValueError) as exc:
-            QMessageBox.warning(self.dialog, "Import settings", "Couldn't read it: %s" % exc)
-            return
-        groups = [g for g in self._chosen(self.groups) if g in data.get("groups", [])]
-        if not groups:
-            QMessageBox.information(self.dialog, "Import settings",
-                                    "That file has none of the ticked groups.")
-            return
-        n = settings_io.apply(self.settings, data, groups)
+        chosen = self._chosen(self.groups)
+        if p.lower().endswith(".json"):          # an older settings-only export
+            try:
+                data = settings_io.read(p)
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(self.dialog, "Restore", "Couldn't read it: %s" % exc)
+                return
+            groups = [g for g in chosen if g in data.get("groups", []) or
+                      (int(data.get("version", 1)) < 2 and "prefs" in data.get("groups", [])
+                       and g in settings_io._SPLIT)]
+            if not groups:
+                QMessageBox.information(self.dialog, "Restore",
+                                        "That file has none of the ticked parts.")
+                return
+            n = settings_io.apply(self.settings, data, groups)
+            res = {"settings": n}
+        else:
+            try:
+                man = backup_bundle.read_manifest(p)
+                have = backup_bundle.contents(p)
+            except (OSError, ValueError, KeyError) as exc:
+                QMessageBox.warning(self.dialog, "Restore", "Couldn't read it: %s" % exc)
+                return
+            use = [c for c in chosen if c in have]
+            if not use:
+                QMessageBox.information(self.dialog, "Restore",
+                                        "That file has none of the ticked parts.")
+                return
+            labels = dict(backup_bundle.parts())
+            if QMessageBox.question(
+                    self.dialog, "Restore",
+                    "Restore from the backup of %s (%s)?\n\n%s" % (
+                        man.get("host", "?"), time_text(man.get("created")),
+                        "\n".join("• " + labels.get(c, c).split(" (")[0] for c in use))) \
+                    != QMessageBox.Yes:
+                return
+            try:
+                res = backup_bundle.restore(self.settings, p, use)
+            except (OSError, ValueError, KeyError) as exc:
+                QMessageBox.warning(self.dialog, "Restore", "Couldn't restore it: %s" % exc)
+                return
         self.settings.sync()
-        QMessageBox.information(self.dialog, "Import settings",
-                                "Imported %d settings. Preferences will close so they take "
-                                "effect; some apply to new windows." % n)
+        msg = "Restored %d settings" % res.get("settings", 0)
+        if res.get("theme_files"):
+            msg += " and %d theme files" % res["theme_files"]
+        msg += ". Preferences will close so they take effect; some apply to new windows."
+        later = []
+        if res.get("drives_file") or res.get("locations_file"):
+            later.append("network drives and locations (you'll be asked for each one's "
+                         "password)")
+        if res.get("look_file"):
+            later.append("the desktop look (you choose what to apply)")
+        if later:
+            msg += "\n\nNext: " + " and ".join(later) + "."
+        QMessageBox.information(self.dialog, "Restore", msg)
         self.dialog.imported = True
         self.dialog.reject()
+        if later:
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(300, lambda: _restore_later(res))
 
     def save(self):
         self.settings.setValue("settings/sync_file", self.sync.text().strip())
-        self.settings.setValue("settings/sync_groups", ",".join(self._chosen(self.sync_groups)))
+        self.settings.setValue("settings/sync_groups2",
+                               ",".join(self._chosen(self.sync_groups)) or "-")
         if self.sync.text().strip():
             from caracal import settings_io
             settings_io.bounded(settings_io.sync_out, self.settings)
+
+
+def time_text(ts):
+    import time
+    try:
+        return time.strftime("%Y-%m-%d %H:%M", time.localtime(float(ts)))
+    except (TypeError, ValueError):
+        return "unknown date"
+
+
+def _app_windows():
+    from PySide6.QtWidgets import QApplication
+    return QApplication.topLevelWidgets()
+
+
+def _network_specs():
+    """(drive specs, location specs) without ids or passwords, for a backup."""
+    drives = []
+    for w in _app_windows():
+        if hasattr(w, "import_drives") and hasattr(w, "drives"):
+            for d in w.drives or []:
+                spec = {k: v for k, v in (getattr(d, "spec", None) or {}).items()
+                        if k not in ("id", "spec_version")}
+                if isinstance(spec.get("smb"), dict):
+                    spec["smb"] = {k: v for k, v in spec["smb"].items() if k not in ("uid", "gid")}
+                if spec:
+                    drives.append(spec)
+            break
+    locations = []
+    try:
+        from caracal import user_mounts
+        for loc in user_mounts.load_locations():
+            locations.append({k: v for k, v in loc.spec.items() if k != "id"})
+    except Exception:  # noqa: BLE001 - a backup without them beats no backup
+        pass
+    return drives, locations
+
+
+def _restore_later(res):
+    """After Preferences closed: drives through the drive manager, locations through the
+    location dialog, the desktop look through Compare or apply."""
+    wins = _app_windows()
+    main = next((w for w in wins if hasattr(w, "import_drives") and hasattr(w, "drives")), None)
+    explorer = next((w for w in wins if hasattr(w, "import_locations") and w.isVisible()), None)
+    if explorer is None:
+        explorer = next((w for w in wins if hasattr(w, "import_locations")), None)
+    if res.get("drives_file") and main is not None:
+        main.show_window()
+        main.import_drives(res["drives_file"])
+    if res.get("locations_file") and explorer is not None:
+        explorer.import_locations(res["locations_file"])
+    if res.get("look_file"):
+        from caracal import look_ui
+        look_ui.open_look(explorer or main, res["look_file"])
 
 
 # -- Keyboard shortcuts -------------------------------------------------------------------

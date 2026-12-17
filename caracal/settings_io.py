@@ -12,10 +12,14 @@ import os
 import time
 
 FORMAT = "caracal-settings"
-VERSION = 1
+VERSION = 2          # 2: appearance, features, shortcuts and backup jobs split out of prefs
 
 GROUPS = (
-    ("prefs", "Preferences (all the options in this window)"),
+    ("prefs", "Preferences (the options on the other pages)"),
+    ("appearance", "Appearance and theme (Caracal's theme, colours, icons and fonts)"),
+    ("features", "Feature switches (Features page)"),
+    ("shortcuts", "Keyboard shortcuts"),
+    ("backups", "Backup jobs (what's backed up, where and when)"),
     ("pins", "Pinned folders, Quick access and toolbar"),
     ("views", "Folder views, columns and layout"),
     ("searches", "Saved searches"),
@@ -26,7 +30,9 @@ GROUPS = (
 _LOCAL = ("explorer/geometry", "explorer/session", "explorer/recent_", "explorer/visits",
           "explorer/previous_fm", "filechooser/geometry", "filechooser/last/", "search/geometry",
           "window/geometry", "notified_version", "tray_hint_shown", "rclone_seen", "index/",
-          "settings/", "update/", "explorer/view_default_reset")
+          "settings/", "update/", "explorer/view_default_reset", "seen/")
+_SPLIT = ("appearance", "features", "shortcuts", "backups")   # were part of prefs in v1 files
+_APPEARANCE = ("theme", "app_icon", "tray_icon_style")
 _PINS = ("explorer/pinned", "explorer/qat", "explorer/ribbon_pinned", "bookmarks",
          "explorer/nav_hidden", "explorer/nav")
 _VIEWS = ("explorer/folder_prefs", "explorer/view", "explorer/columns", "search/columns",
@@ -54,7 +60,9 @@ def group_of(key):
     if key in ("explorer/view_per_folder", "explorer/recent_track"):
         return "prefs"
     for name, prefixes in (("searches", _SEARCHES), ("tags", _TAGS), ("pins", _PINS),
-                           ("views", _VIEWS)):
+                           ("views", _VIEWS), ("appearance", _APPEARANCE),
+                           ("features", ("features/",)), ("shortcuts", ("shortcuts/",)),
+                           ("backups", ("backup/",))):
         if _starts(key, prefixes):
             return name
     return "prefs"
@@ -106,6 +114,8 @@ def apply(settings, data, groups=None, replace=False):
     """Write the file's settings for `groups`. With replace, keys of those groups that the
     file doesn't have are removed (so the result matches the file). Returns the count."""
     groups = set(groups or data.get("groups") or [g for g, _t in GROUPS])
+    if int(data.get("version", 1) or 1) < 2 and "prefs" in groups:
+        groups |= set(_SPLIT)        # an older file's "prefs" held these too
     incoming = {k: v for k, v in data["settings"].items() if group_of(k) in groups}
     if replace:
         for key in settings.allKeys():
@@ -123,9 +133,15 @@ def sync_path(settings):
 
 
 def sync_groups(settings):
-    raw = settings.value("settings/sync_groups", "") or ""
+    raw = settings.value("settings/sync_groups2", None)
+    if raw is None:                      # saved before 6.5: "prefs" included the split groups
+        old = [g for g in str(settings.value("settings/sync_groups", "") or "").split(",")
+               if g in dict(GROUPS)]
+        if "prefs" in old:
+            old += list(_SPLIT)
+        return old or [g for g, _t in GROUPS]
     got = [g for g in str(raw).split(",") if g in dict(GROUPS)]
-    return got or [g for g, _t in GROUPS]
+    return got if got or raw == "-" else [g for g, _t in GROUPS]
 
 
 def sync_in(settings):

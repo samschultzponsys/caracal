@@ -2426,6 +2426,24 @@ class ExplorerWindow(QMainWindow):
             return
         self._save_location(spec, pw)
 
+    def import_locations(self, path):
+        """Restore SFTP/FTP/WebDAV/cloud locations from a backup: each one opens in the
+        location dialog (for its password) unless one with the same address exists."""
+        import uuid
+        try:
+            with open(path, encoding="utf-8") as fh:
+                specs = [s for s in json.load(fh).get("locations", []) if isinstance(s, dict)]
+        except (OSError, ValueError, AttributeError):
+            return
+        have = {(l_.spec.get("type"), l_.spec.get("host"), l_.spec.get("url"),
+                 l_.spec.get("path")) for l_ in user_mounts.load_locations()}
+        for spec in specs:
+            if (spec.get("type"), spec.get("host"), spec.get("url"),
+                    spec.get("path")) in have:
+                continue
+            spec = dict(spec, id=str(uuid.uuid4()))
+            self.add_network_location(edit=user_mounts.Location(spec))
+
     def _save_location(self, spec, pw):
 
         def saved(loc, err):

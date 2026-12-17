@@ -944,11 +944,18 @@ explanation of what it does; buttons that are only an icon say what they do too.
 - **Keyboard shortcuts:** the keys for every Explorer command.
 - **Features:** an on/off switch for every feature, grouped by area, each with a short
   explanation; *Turn everything on/off* buttons. Everything is on by default.
-- **Backup and sync:** export or import your settings (preferences, pinned folders, folder
-  views, saved searches, tag colours; pick which) and an optional **sync file** on a network
-  drive that keeps several computers' settings the same. Window positions, open windows,
-  recent files and the search index always stay on each computer.
-  Also **Desktop look** (below).
+- **Backup and sync:** **Back up to a file…** saves everything you tick in **one ZIP named
+  after the computer** (`caracal-<host>-<date>.zip`): preferences, **appearance and theme**
+  (Caracal's theme settings, the theme folder with custom icons, fonts and colours, and the
+  icon pack when it's installed in your home folder), feature switches, keyboard shortcuts,
+  backup jobs, pinned folders, folder views, saved searches, tags, network drives and
+  locations (never passwords) and, on Linux with KDE Plasma or GNOME, the **desktop look**.
+  **Restore from a file…** puts back the ticked parts: settings and theme files at once, then
+  each network drive/location asks for its password, and the desktop look opens in Compare or
+  apply. Older settings `.json` exports still restore. An optional **sync file** on a network
+  drive keeps several computers' settings the same (same parts to tick; theme files and
+  drives aren't synced). Window positions, open windows, recent files, what you've looked at
+  and the search index always stay on each computer. Also **Desktop look** (below).
 
 ### Desktop look: make two computers look the same
 

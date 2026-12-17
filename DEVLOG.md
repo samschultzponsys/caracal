@@ -2,6 +2,29 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-17 — v6.5: one-file backup named after the host
+
+Sam: "backup and sync functions should cover everything with checkboxes to include or omit
+including appearance and theme so it should all be one file/zip named after the host."
+- caracal/backup_bundle.py: `caracal-<host>-<date>.zip` with manifest.json, settings.json
+  (settings_io format), theme/ (explorer-theme folder), icon-theme/<name>/ (only if the
+  theme.json icon pack is in ~/.local/share/icons or ~/.icons, ≤200 MB), drives.json
+  (MainWindow export format), locations.json (user_mounts specs minus id), desktop-look.zip
+  (desktop_look.save). restore(): settings + theme now (old theme kept as
+  explorer-theme.before-restore; icon pack only if not already there; zip-slip guarded);
+  drives/locations/look extracted to a temp dir and handed back.
+- settings_io v2: new groups appearance (theme, app_icon, tray_icon_style), features/,
+  shortcuts/, backup/ (were "prefs"); `seen/` is machine-local. v1 files with "prefs" apply
+  those too. Sync choices now in `settings/sync_groups2` ("-" = none); the old key with prefs
+  maps to prefs + the split groups.
+- prefs_ui.BackupPage: one checkbox per part (drives on all platforms; look only on Linux with
+  features/desktop_look), "Back up to a file…" / "Restore from a file…" (also old .json).
+  After restore, `_restore_later` runs MainWindow.import_drives(path) (now takes a path),
+  ExplorerWindow.import_locations(path) (new: LocationDialog per missing location) and
+  look_ui.open_look(path).
+- Not verified on real hardware: drive/location re-creation and the look step after restore.
+- Tests: tests/test_backup_bundle.py; test_settings_io updated.
+
 ## 2026-12-17 — v6.4: highlight settings and commands you haven't looked at
 
 Sam: "highlight settings I have never looked at to indicate they are new? same with functions?"

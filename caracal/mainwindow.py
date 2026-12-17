@@ -2094,9 +2094,10 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Exported %d drives (passwords are never exported)."
                                      % len(drives), 6000)
 
-    def import_drives(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Import drives", os.path.expanduser("~"),
-                                              "Caracal drives (*.json)")
+    def import_drives(self, path=None):
+        if not path:
+            path, _ = QFileDialog.getOpenFileName(self, "Import drives", os.path.expanduser("~"),
+                                                  "Caracal drives (*.json)")
         if not path:
             return
         try:

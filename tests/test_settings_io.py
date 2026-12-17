@@ -47,13 +47,13 @@ class SettingsIOTest(unittest.TestCase):
     def test_export_import_roundtrip(self):
         a = FakeSettings({"explorer/show_hidden": True, "explorer/pinned": "[\"/x\"]",
                           "explorer/session": "{}", "theme": "dark", "explorer/geometry": b"x"})
-        n = settings_io.export(a, self.path, ["prefs", "pins"])
+        n = settings_io.export(a, self.path, ["prefs", "pins", "appearance"])
         self.assertEqual(n, 3)
         b = FakeSettings({"explorer/pinned": "old", "explorer/saved_searches": "keep"})
         settings_io.apply(b, settings_io.read(self.path), ["pins"])
         self.assertEqual(b.d, {"explorer/pinned": "[\"/x\"]", "explorer/saved_searches": "keep"})
         c = FakeSettings({"explorer/single_click": True, "explorer/session": "mine"})
-        settings_io.apply(c, settings_io.read(self.path), ["prefs"], replace=True)
+        settings_io.apply(c, settings_io.read(self.path), ["prefs", "appearance"], replace=True)
         self.assertNotIn("explorer/single_click", c.d)          # replaced by the file's prefs
         self.assertEqual(c.d["explorer/session"], "mine")        # machine state untouched
         self.assertEqual(c.d["theme"], "dark")
