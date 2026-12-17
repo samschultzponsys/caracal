@@ -119,6 +119,21 @@ class PrefsTest(unittest.TestCase):
         self.assertEqual(self.s.value("settings/sync_file"), path)
         self.assertTrue(os.path.exists(path))
 
+    def test_windows_ok_saves(self):
+        """5.7 on Windows: pages Windows doesn't show were deleted by Qt and OK failed."""
+        import gc
+        with unittest.mock.patch("caracal.compat.WINDOWS", True), \
+                unittest.mock.patch("caracal.paths.WINDOWS", True), \
+                unittest.mock.patch("caracal.autostart.set_enabled"), \
+                unittest.mock.patch("caracal.win.shell.set_autostart", create=True), \
+                unittest.mock.patch("caracal.win.shell.set_folders", create=True):
+            d = self._dialog()
+            gc.collect()
+            app.processEvents()
+            d.x_row.setValue(d.x_row.value() + 1)
+            self.assertIsNot(d._save(), False)
+        self.assertIsNotNone(self.s.value("theme"))
+
 
 if __name__ == "__main__":
     unittest.main()

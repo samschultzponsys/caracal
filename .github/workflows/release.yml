@@ -124,6 +124,12 @@ jobs:
           python -m caracal.win --smoke-test smoke-src.log
           if ($LASTEXITCODE -ne 0) { Get-Content smoke-src.log; exit 1 }
 
+      - name: Look and drag-and-drop check on the real desktop (test builds only)
+        if: needs.build.outputs.publish != 'true'
+        continue-on-error: true
+        timeout-minutes: 6
+        run: python packaging/windows/diagnose.py
+
       - name: Build Caracal.exe
         run: |
           $v = python packaging/windows/version-info.py

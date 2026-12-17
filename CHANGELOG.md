@@ -2,6 +2,11 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [5.8] - 2026-12-17
+
+### Fixed
+- **Windows: OK in Preferences did nothing** and showed an error ("Internal C++ object (QLineEdit) already deleted"), so changes such as the theme on the Appearance page weren't saved. Settings Windows doesn't show (network drive folders, the drive manager window) were being thrown away while the window opened; they're kept now, and the Windows test build presses OK in Preferences before every release.
+
 ## [5.7] - 2026-12-17
 
 ### Changed

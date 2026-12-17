@@ -1011,6 +1011,7 @@ class PreferencesDialog(QDialog):
                                        (None, self.confirm)]),
         ]
         if compat.WINDOWS:     # no portal and no separate drive manager window on Windows
+            self._keep_hidden(general[1:])
             general = [general[0], g("Network drives", [(None, self.confirm)])]
         tabs.add_page("General", "preferences-system", general)
         self.x_arch_max = QSpinBox()
@@ -1085,6 +1086,8 @@ class PreferencesDialog(QDialog):
         ]
         if not compat.WINDOWS:     # Windows keeps mapped drives itself (no mount folders)
             tabs.add_page("Network drives", "network-server", network)
+        else:
+            self._keep_hidden(network)
         tabs.add_page("System tray", "preferences-desktop-notification", [
             g("Tray and notifications", [(None, self._tray_box)])])
         tabs.add_page("Appearance", "preferences-desktop-theme", [
@@ -1102,6 +1105,17 @@ class PreferencesDialog(QDialog):
                            "keyboard → Use my keyboard shortcuts is on.")])
         self.backup = prefs_ui.BackupPage(self.settings, self)
         tabs.add_page("Backup and sync", "document-save", self.backup.parts)
+
+    def _keep_hidden(self, groups):
+        """Settings a platform doesn't show still have to outlive the dialog's setup:
+        a group box with no parent is deleted by Qt along with its fields, and saving then
+        fails on the deleted widgets (OK did nothing on Windows in 5.7)."""
+        if not hasattr(self, "_hidden_box"):
+            self._hidden_box = QWidget(self)
+            self._hidden_box.hide()
+            QVBoxLayout(self._hidden_box)
+        for grp in groups:
+            self._hidden_box.layout().addWidget(grp)
 
     def _app_icon_picked(self, _i):
         if self.x_app_icon.currentData() != "custom":

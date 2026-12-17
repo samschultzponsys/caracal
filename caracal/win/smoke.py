@@ -137,6 +137,9 @@ def run():
             d.show()
             d.pages.search.setText("copy")
             d.pages.search.setText("")
+            d.pages.show_page("Appearance")
+            if d.save_without_closing() is False:     # OK did nothing in 5.7
+                raise AssertionError("Preferences didn't save")
             d.reject()
         step("preferences", prefs)
 

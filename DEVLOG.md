@@ -3,6 +3,23 @@
 Working notes for the next session. Newest first.
 
 
+
+## 2026-12-17 — v5.8: Windows Preferences OK fixed; Windows look pass started
+
+Sam (on 5.7 for Windows): "OK on Appearance does nothing" + traceback
+`dialogs.py _save: Internal C++ object (QLineEdit) already deleted`. Cause: on Windows the
+"Network drives" page isn't added and General drops three groups; those QGroupBoxes had
+no parent, Qt deleted them with their fields (mount_root, theme, refresh, x_dialogs…), and
+_save() died on the first one. Fix: PreferencesDialog._keep_hidden() parents them to a
+hidden widget. Test: tests/test_prefs_ui.py test_windows_ok_saves; the Windows smoke test
+now saves Preferences.
+Also complained about (to do next, see the following entry): icons, dragging files to
+other programs, default programs, no "Always" in Open with, and "should use all Windows
+theming, folder icons etc by default".
+packaging/windows/diagnose.py: test builds only (publish unticked), runs on the runner's real
+desktop and prints Qt style, missing icon names, file icon source, clipboard CF_HDROP, a
+real cross-process drag, and screenshots as base64 PNG in the log (no artifacts).
+
 ## 2026-12-17 — v5.7: louder update indicator, more frequent checks
 
 Sam: "the little green dot should be red and flashing when there's an update … check more
