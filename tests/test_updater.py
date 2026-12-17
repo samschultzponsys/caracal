@@ -49,8 +49,10 @@ class CacheTests(unittest.TestCase):
     def test_due_and_backoff(self):
         t = 1_800_000_000
         self.assertTrue(updater.check_due({}, now=t))
-        self.assertFalse(updater.check_due({"checked_at": t}, now=t + 3600))
-        self.assertTrue(updater.check_due({"checked_at": t}, now=t + 86400))
+        self.assertFalse(updater.check_due({"checked_at": t}, now=t + 1800))
+        self.assertTrue(updater.check_due({"checked_at": t}, now=t + 3600))   # hourly default
+        self.assertFalse(updater.check_due({"checked_at": t}, now=t + 3600, interval=6 * 3600))
+        self.assertTrue(updater.check_due({"checked_at": t}, now=t + 900, interval=900))
         self.assertFalse(updater.check_due({"backoff_until": t + 5000}, now=t))
         self.assertEqual(updater.rate_limit_backoff({"retry-after": "120"}, now=10), 130)
         self.assertEqual(updater.rate_limit_backoff({"x-ratelimit-reset": "9999"}, now=10), 9999)

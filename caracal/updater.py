@@ -18,7 +18,7 @@ from caracal import REPO, __version__
 
 API_URL = "https://api.github.com/repos/%s/releases/latest" % REPO
 RELEASES_URL = "https://github.com/%s/releases" % REPO
-CHECK_INTERVAL = 24 * 3600
+CHECK_INTERVAL = 3600          # default; Preferences → General can make it longer
 USER_AGENT = "Caracal/%s (update check)" % __version__
 
 
@@ -165,11 +165,11 @@ def save_cache(data):
     os.replace(tmp, cache_path())
 
 
-def check_due(cache, now=None):
+def check_due(cache, now=None, interval=None):
     now = time.time() if now is None else now
     if now < float(cache.get("backoff_until") or 0):
         return False
-    return now - float(cache.get("checked_at") or 0) >= CHECK_INTERVAL
+    return now - float(cache.get("checked_at") or 0) >= (interval or CHECK_INTERVAL)
 
 
 def available_update(cache):

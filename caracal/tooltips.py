@@ -145,9 +145,9 @@ TIPS = {
     "make it the default file manager (open folders and “show in folder” with it)":
         "Folders opened from other apps (Downloads, Show in folder…) open in Caracal. Off "
         "puts your previous file manager back.",
-    "check for updates automatically (once a day)":
-        "Looks for a new Caracal on GitHub at most once a day. Click the version number in "
-        "the status bar to check now.",
+    "check for updates automatically":
+        "Looks for a new Caracal on GitHub (every hour by default, and after sleep). A red "
+        "dot on the version number means one is ready; click it to update.",
     "ask before removing a drive": "Confirm before a drive is removed from Caracal (the share "
                                    "itself is never touched).",
     "accent color": "The highlight colour for selections and buttons. Empty uses your "

@@ -3,6 +3,18 @@
 Working notes for the next session. Newest first.
 
 
+## 2026-12-17 — v5.7: louder update indicator, more frequent checks
+
+Sam: "the little green dot should be red and flashing when there's an update … check more
+often". `version_html` now renders a red dot (#DC2626) + "Update to X.Y"; `dot_timer`
+(700 ms) toggles the dot transparent while `update_dot_flash` is on; all status-bar labels
+(drives window, Explorer `refresh_version`, Notepad `refresh_version` via `controller`) are
+refreshed on each tick. Checks: `updater.CHECK_INTERVAL` 1 h default, `check_due(...,
+interval)`, setting `update_check_hours` (1–24), a 10-min tick that treats a >20 min wall-clock
+gap as wake-from-sleep (check if older than 15 min), and `applicationStateChanged → Active`
+(same 15-min rule). Failed checks: `backoff_until = now + 900`. CLAUDE.md auto-update note
+updated to match.
+
 ## 2026-12-17 — v5.6: tooltips everywhere + merge space check
 
 Sam: "can we add hover tooltips? mainly on unlabelled buttons etc… across the board… and

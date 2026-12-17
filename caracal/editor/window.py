@@ -758,12 +758,20 @@ class NotepadWindow(QMainWindow):
         self.enc_btn.setToolTip("Text encoding of the file. Click to reopen or save in another.")
         self.lang_btn.setToolTip("Colour coding language. Click to pick another.")
         self.version = QLabel('<a href="changelog">v%s</a>' % __version__)
-        self.version.setToolTip("What's new (changelog)")
+        self.version.setToolTip("What's new and check for updates")
+        QTimer.singleShot(0, self.refresh_version)
         self.version.linkActivated.connect(lambda _l: version_clicked(self))
         for w in (self.problems_btn, self.pos_label, self.zoom_label, self.eol_btn,
                   self.enc_btn, self.lang_btn, self.version):
             sb.addPermanentWidget(w)
         sb.setVisible(_on("editor/statusbar"))
+
+    def refresh_version(self):
+        """Same version link as Explorer's (red flashing dot when an update is waiting)."""
+        if controller is not None and hasattr(controller, "version_html"):
+            html, tip = controller.version_html()
+            self.version.setText(html)
+            self.version.setToolTip(tip)
 
     def _act(self, menu, text, slot, keys=None, checkable=False, checked=False):
         a = QAction(text, self)

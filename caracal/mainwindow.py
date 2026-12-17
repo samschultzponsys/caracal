@@ -149,10 +149,19 @@ class MainWindow(QMainWindow):
         self._check_deps()
         self._refresh_version_label()
         # Update check: shortly after start, then hourly (it only hits the network once a day).
+        # updates: look every 10 min whether a check is due (Preferences: every N hours), and
+        # also right after waking from sleep and when the user comes back to Caracal
+        self._update_tick_wall = time.time()
         self.update_timer = QTimer(self)
-        self.update_timer.timeout.connect(self._auto_check)
-        self.update_timer.start(3600 * 1000)
+        self.update_timer.timeout.connect(self._update_tick)
+        self.update_timer.start(10 * 60 * 1000)
         QTimer.singleShot(8000, self._auto_check)
+        QApplication.instance().applicationStateChanged.connect(self._app_state_changed)
+        # the version number's red dot flashes while an update is waiting
+        self._dot_on = True
+        self.dot_timer = QTimer(self)
+        self.dot_timer.timeout.connect(self._flash_dot)
+        self._refresh_version_label()
 
         # Stuck network mounts (any, not only ours) stop Flatpak apps from opening: look for
         # them now and then, warn in Explorer, and offer "Check network mounts".
@@ -1647,6 +1656,8 @@ class MainWindow(QMainWindow):
 
     def _apply_settings(self):
         apply_theme(setting(self.settings, "theme"))
+        if hasattr(self, "dot_timer"):
+            self._refresh_version_label()                  # flash on/off may have changed
         self.timer.start(setting(self.settings, "refresh_seconds") * 1000)
         if self.tray is not None or self.isVisible():
             self._update_tray()
@@ -2376,18 +2387,39 @@ class MainWindow(QMainWindow):
 
     # -- updates ----------------------------------------------------------
 
-    def _auto_check(self):
+    def _auto_check(self, soon=False):
+        """Check for an update if one is due. soon: after sleep or coming back to Caracal,
+        a check older than 15 minutes counts as due."""
         if setting(self.settings, "auto_check_updates"):
-            self.updates.check()
+            hours = max(1, setting(self.settings, "update_check_hours"))
+            self.updates.check(interval=900 if soon else hours * 3600)
+
+    def _update_tick(self):
+        now = time.time()
+        slept = now - self._update_tick_wall > 20 * 60      # the 10-min timer missed a beat
+        self._update_tick_wall = now
+        self._auto_check(soon=slept)
+
+    def _app_state_changed(self, state):
+        if state == Qt.ApplicationActive:
+            self._auto_check(soon=True)
+
+    def _flash_dot(self):
+        self._dot_on = not self._dot_on
+        self._refresh_version_label(flash_only=True)
 
     def version_html(self):
         """Version link (to the changelog) with a dot when an update is available."""
         upd = self.updates.update
         if upd:
+            dot = "#DC2626" if getattr(self, "_dot_on", True) else "transparent"
             return ('<a href="changelog" style="text-decoration:none">v%s '
-                    '<span style="color:#16A34A">●</span></a>' % __version__,
-                    "Update available: %s — click for details" % upd["version"])
-        return '<a href="changelog">v%s</a>' % __version__, "What's new (changelog)"
+                    '<span style="color:%s">●</span> '
+                    '<span style="color:#DC2626;font-weight:600">Update to %s</span></a>'
+                    % (__version__, dot, upd["version"]),
+                    "Caracal %s is available — click to see what's new and update"
+                    % upd["version"])
+        return '<a href="changelog">v%s</a>' % __version__, "What's new and check for updates"
 
     def dialog_parent(self):
         """Parent for dialogs: an Explorer window when the drives window is hidden."""
@@ -2398,7 +2430,14 @@ class MainWindow(QMainWindow):
     def check_updates(self):
         self.updates.check(manual=True)
 
-    def _refresh_version_label(self):
+    def _refresh_version_label(self, flash_only=False):
+        if not flash_only and hasattr(self, "dot_timer"):
+            flash = bool(self.updates.update) and setting(self.settings, "update_dot_flash")
+            if flash and not self.dot_timer.isActive():
+                self.dot_timer.start(700)
+            elif not flash:
+                self.dot_timer.stop()
+                self._dot_on = True
         html, tip = self.version_html()
         self.version_label.setText(html)
         self.version_label.setToolTip(tip)
@@ -2407,6 +2446,12 @@ class MainWindow(QMainWindow):
                 w.refresh_version()
             except RuntimeError:
                 pass
+        try:
+            from caracal.editor import window as _ed
+            for n in _ed.windows():
+                n.refresh_version()
+        except (ImportError, RuntimeError, AttributeError):
+            pass
 
     def _update_checked(self, manual):
         self._refresh_version_label()

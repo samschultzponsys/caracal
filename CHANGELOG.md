@@ -2,6 +2,12 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [5.7] - 2026-12-17
+
+### Changed
+- **You can't miss an update now.** When a new version is out, the version number in the bottom-left corner shows a **red flashing dot** and **Update to X.Y** in red, in the drives window, every Explorer window and Notepad. Click it to see what's new and update. Preferences → General → "Flash the red dot…" keeps it steady if the flashing bothers you.
+- **Caracal checks for updates much more often**: every hour instead of once a day (Preferences → General → **Check every**, 1 to 24 hours), plus a few seconds after starting, right after the computer wakes from sleep, and when you come back to Caracal after 15 minutes away. A check that fails (offline, GitHub hiccup) is retried after 15 minutes. Asking GitHub about an unchanged release doesn't count against its rate limit.
+
 ## [5.6] - 2026-12-17
 
 ### Added

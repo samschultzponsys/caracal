@@ -52,8 +52,8 @@ read-only.
 - **Instant search** of indexed drives (like Everything on Windows): a local index of
   file names and, optionally, file contents, searched as you type from Caracal,
   KRunner, GNOME search, or the file manager's right-click menu. See below.
-- Updates itself from GitHub Releases: a green dot on the version number means
-  an update is ready, and one click downloads, verifies and installs it.
+- Updates itself from GitHub Releases: a flashing red dot and "Update to X.Y" next to the
+  version number mean an update is ready, and one click downloads, verifies and installs it.
 
 ## Install
 
@@ -125,7 +125,7 @@ working copy is used and wiped the next time. Preferences → Search → Index s
 offers **Don't keep it** (wiped on close, rebuilt at the next start) and **Not
 encrypted**.
 
-**Updates.** These work like on Linux: the version number gets a green dot, and
+**Updates.** These work like on Linux: the version number gets a flashing red dot, and
 **Install** downloads the new setup, checks it against `SHA256SUMS`, and runs it quietly.
 The installer closes Caracal, replaces the old files, keeps your shortcuts and switches
 pointing at the new version, and starts Caracal again.
@@ -845,11 +845,17 @@ the app first if you want them gone.
 ## Updates
 
 Caracal checks [GitHub Releases](https://github.com/samschultzponsys/caracal/releases)
-at most once a day. You can turn this off in Preferences, and **Help → Check
-for updates** checks on demand. Results are cached in
+every hour (Preferences → General → **Check every**, 1–24 hours), a few seconds after it
+starts, after the computer wakes from sleep, and when you come back to Caracal after 15
+minutes or more. An unchanged release costs nothing against GitHub's rate limit (it answers
+"not modified"); a failed check is retried after 15 minutes. You can turn checking off in
+Preferences, and **Help → Check for updates** (or clicking the version number) checks on
+demand. Results are cached in
 `~/.cache/caracal/update.json`. When an update exists:
 
-- the version number in the status bar shows a green dot, and the tray menu offers it;
+- the version number in every status bar (drives window, Explorer, Notepad) shows a red
+  dot that flashes (Preferences → General can keep it steady) and **Update to X.Y** in red,
+  you get one notification, and the tray menu offers it;
 - clicking the version number (in any Caracal window's status bar) opens **What's new**
   and checks for an update right then; the top of that window says whether you're up to
   date, or shows the new version with an **Update now** button and a link to its notes;

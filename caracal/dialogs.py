@@ -45,6 +45,8 @@ DEFAULTS = {
     "tray_icon_style": "color",
     "tray_show_status": True,
     "auto_check_updates": True,
+    "update_check_hours": 1,
+    "update_dot_flash": True,
     "default_bookmark": True,
     "explorer_mode": False,
     "tray_in_explorer_mode": False,
@@ -529,8 +531,21 @@ class PreferencesDialog(QDialog):
                                 "opening. Mounts that are only slow get a second chance first.")
         self.w_dead.toggled.connect(self.w_sweep.setEnabled)
         self.w_sweep.setEnabled(self.w_dead.isChecked())
-        self.auto_updates = QCheckBox("Check for updates automatically (once a day)")
+        self.auto_updates = QCheckBox("Check for updates automatically")
         self.auto_updates.setChecked(setting(settings, "auto_check_updates"))
+        self.update_hours = QSpinBox()
+        self.update_hours.setRange(1, 24)
+        self.update_hours.setSuffix(" h")
+        self.update_hours.setValue(setting(settings, "update_check_hours"))
+        self.update_hours.setToolTip("How often to ask GitHub for a new Caracal. Caracal also "
+                                     "checks right after starting, after waking from sleep and "
+                                     "when you come back to it after a while.")
+        self.auto_updates.toggled.connect(self.update_hours.setEnabled)
+        self.update_hours.setEnabled(self.auto_updates.isChecked())
+        self.update_flash = QCheckBox("Flash the red dot on the version number when an update "
+                                      "is ready")
+        self.update_flash.setChecked(setting(settings, "update_dot_flash"))
+        self.update_flash.setToolTip("Off: the dot stays red without flashing.")
         from caracal import prefs_ui
         self.pages = tabs = prefs_ui.SettingsPages()
         layout.addWidget(tabs, 1)
@@ -988,6 +1003,8 @@ class PreferencesDialog(QDialog):
             g("Caracal", [(None, self.x_mode), (None, self.x_default), (None, self.x_tray),
                           ("Reopen Explorer windows:", self.x_restore),
                           (None, self.auto_updates),
+                          ("Check every:", self.update_hours),
+                          (None, self.update_flash),
                           ("Warn about low space below:", self.low_space)]),
             g("Open/Save dialogs", [(None, self.x_dialogs), (None, self.x_dialogs_all)]),
             g("Drive manager window", [("Theme:", self.theme), ("Status refresh:", self.refresh),
@@ -1301,6 +1318,8 @@ class PreferencesDialog(QDialog):
         s.setValue("tray_icon_style", self.tray_style.currentData())
         s.setValue("tray_show_status", self.tray_status.isChecked())
         s.setValue("auto_check_updates", self.auto_updates.isChecked())
+        s.setValue("update_check_hours", self.update_hours.value())
+        s.setValue("update_dot_flash", self.update_flash.isChecked())
         s.setValue("index/rescan_minutes", self.rescan.value())
         s.setValue("index/full_hours", self.full.value())
         s.setValue("index/max_content_mb", self.max_content.value())

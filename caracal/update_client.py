@@ -60,10 +60,13 @@ class UpdateClient(QObject):
 
     # -- check ------------------------------------------------------------
 
-    def check(self, manual=False):
+    def check(self, manual=False, interval=None):
+        """manual: ask now and report. Otherwise only when the last check is older than
+        interval seconds (default updater.CHECK_INTERVAL). GitHub answers an unchanged release
+        with 304 (ETag), which doesn't count against its rate limit."""
         if self._checking:
             return
-        if not manual and not updater.check_due(self.cache):
+        if not manual and not updater.check_due(self.cache, interval=interval):
             self.checked.emit(False)
             return
         self._checking = True
@@ -103,8 +106,8 @@ class UpdateClient(QObject):
             self.cache.update(checked_at=now, error="", release=None)  # no releases yet
         else:
             msg = reply.errorString() if error != QNetworkReply.NoError else "HTTP %s" % status
-            # Try again in an hour rather than waiting a whole day.
-            self.cache.update(checked_at=now - updater.CHECK_INTERVAL + 3600,
+            # offline or GitHub hiccup: try again in 15 minutes, whatever the interval
+            self.cache.update(checked_at=0, backoff_until=now + 900,
                               error="Update check failed: %s" % msg)
         self._save()
         self.checked.emit(manual)
