@@ -16,6 +16,46 @@ bottom of the status bar.
 
 
 
+
+## 2026-12-17 — v6.0/6.1: Caracal for Windows looks and behaves like Windows
+
+(The code went out in 6.0, released by another session from main; notes added after. 6.1
+matches look.accent_button's fill to the File tab's new QSS margins from 6.0.)
+
+Follow-up to Sam's 5.7 complaints ("icons, drag and drop files to other programs, default
+programs, lack of always vs just once, … should use all windows theming, folder icons etc
+by default"). Found with packaging/windows/diagnose.py on the windows-latest runner
+(screenshots decoded from the job log):
+- Icons: Qt 6.12 on Windows has no icon theme; QIcon.fromTheme draws some names as Segoe
+  glyphs (so files were all outline pages) and 58 of 86 names were null.
+  caracal/win/look.py: shell icons via SHGetFileInfo(USEFILEATTRIBUTES) + system image
+  lists (IImageList::GetIcon, vtable 10; HICON→QImage through GetDIBits, mask fallback);
+  places by CSIDL, stock icons (SHGetStockIconInfo), known folders and exe/lnk/ico by path
+  on local drives only; GLYPHS map for command names Qt lacks. install() wraps
+  QIcon.fromTheme (shell icon first, then Qt, then glyph) only while no icon pack is
+  chosen (QIcon.themeName() == ""). Theme.name_icon and DirModel use it; type_name() from
+  SHGFI_TYPENAME. Accent: QPalette.Accent when theme accent is the default #0067C0.
+- Windows 11 style glitches: PE_PanelItemViewRow draws the accent bar per indent level in
+  QTreeView → look.fix_tree() proxy style drops State_Selected when rect.left() > 0. The
+  File tab's accent background is ignored → look.accent_button() paints it.
+- Drag-out: Qt's drag offered CF_HDROP plus UniformResourceLocatorW and text.
+  caracal/win/dragdrop.py: SHParseDisplayName → SHCreateShellItemArrayFromIDLists →
+  BindToHandler(BHID_DataObject) → SHDoDragDrop (Explorer's own data: Shell IDList Array,
+  FileGroupDescriptorW, drag image…). _TypeAhead.startDrag uses it on Windows, Qt's drag
+  as fallback. Verified on the runner: a Qt app in another process got the files; a drop
+  onto a folder inside Caracal moved the file.
+- Open with: caracal/win/assoc.py reads the registry (UserChoice, OpenWithProgids,
+  OpenWithList, PerceivedType lists), names via AssocQueryString/ApplicationName, launches
+  with ShellExecuteEx + lpClass. The chooser is SHOpenWithDialog with
+  OAIF_ALLOW_REGISTRATION|REGISTER_EXT|EXEC (rundll32 OpenAs_RunDLL only had "Just once").
+- Default programs: Feature.windows_default; editor/open_text is off on Windows. Notepad
+  "Make default" on Windows registers Caracal.Notepad (HKCU ProgID, OpenWithProgids,
+  Capabilities + RegisteredApplications) and opens ms-settings:defaultapps?registeredAppUser=Caracal.
+  Setup task "filetypes" (--file-types on/off, also on uninstall). Setup's [Run] switches
+  only run when not silent (updates used to re-enable start at sign-in).
+Open: the Windows 11 style may still disagree with other stylesheet bits; run a test build
+(publish unticked) and read the diagnose step's screenshots to check.
+
 ## 2026-12-17 — v5.9: the real FileRun 501 fix (4.9's didn't work)
 
 Sam still got the email every 5 min on 5.7 (both laptops updated). Read rclone master

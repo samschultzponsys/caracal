@@ -2,11 +2,27 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [6.1] - 2026-12-17
+
+### Fixed
+- Windows: the ribbon's File tab lines up with the Home/Share/View tabs again (its Windows colouring ignored the new spacing from 6.0).
+
 ## [6.0] - 2026-12-17
 
 ### Fixed
 - **The ribbon's File button lines up with Home, Share and View** again: same height, same baseline.
 - **Status bar text no longer gets cut off at the bottom** (for example "⚑ Tidy up Spazcat Drive"). The bar grows a little to fit the text.
+
+- Windows: the ribbon's File tab was white text on white, and a selected folder in the navigation pane had a row of blue bars in front of it.
+### Changed (Caracal for Windows: looks and behaves like Windows)
+- **Windows icons everywhere.** Files show the icons File Explorer shows for their type (Word, Excel, PDF, pictures…), folders are Windows' yellow folders, and This PC, Network, the Recycle Bin, drives and your Documents, Downloads, Pictures and other folders have their Windows icons. Programs and shortcuts on local drives show their own icons. Toolbar and menu icons come from Windows' own icon set. An icon pack picked in Preferences → Appearance still replaces them.
+- **Windows type names** in the Type column and the details pane ("Text Document", "Compressed (zipped) Folder") instead of "text/plain".
+- **Your Windows accent colour** is used unless you picked another one.
+- **Double-clicking a file opens it in the app Windows is set to use**, including text files (they used to open in Caracal Notepad). Preferences → Features → Notepad → "Open text files in Caracal Notepad" turns that back on.
+- **Open with** lists the apps Windows offers for that file type, with the default marked. **Choose another app…** opens Windows' own chooser, which now has **Always** as well as **Just once**.
+- **Dragging files to other programs** works like dragging from File Explorer: mail, chat apps, browsers, Office and the desktop take them as files (not as links or text), with Windows' drag picture.
+- **Caracal Notepad as a default app:** Notepad → Tools → Make Caracal Notepad the default now adds it to Windows' Open with lists and opens Settings → Default apps → Caracal, where you pick the types (Windows doesn't let apps make themselves the default). Setup also has an option for this.
+- Updates no longer turn "start at sign-in" back on after you switched it off.
 
 ## [5.9] - 2026-12-17
 

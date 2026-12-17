@@ -1,8 +1,17 @@
+caracal (6.1) unstable; urgency=medium
+
+  * Windows: the File tab lines up with the other ribbon tabs again.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Fri, 18 Dec 2026 07:30:00 +0000
+
 caracal (6.0) unstable; urgency=medium
 
   * Fix: the ribbon's File button lines up with the Home/Share/View tabs.
   * Fix: status bar buttons (Tidy up, duplicates, stuck drives) no longer
     have their text cut off at the bottom.
+  * Windows only: File Explorer's icons and type names, the Windows accent
+    colour, Open with from Windows (with Always), drag-out with the shell's
+    drag data, files open in the Windows default app. No change on Linux.
 
  -- Spazcat Enterprises <support@spazcat.com>  Fri, 18 Dec 2026 07:00:00 +0000
 

@@ -611,10 +611,11 @@ def accent_button(button):
             elif obj.underMouse():
                 c = c.lighter(112)
             p = QPainter(obj)
-            p.fillRect(obj.rect(), c)
+            box = obj.rect().adjusted(1, 2, -1, 0)      # the tab's style-sheet margins
+            p.fillRect(box, c)
             p.setPen(QColor("#000000" if t.high_contrast() else "#FFFFFF"))
             p.setFont(obj.font())
-            p.drawText(obj.rect(), Qt.AlignCenter, obj.text())
+            p.drawText(box, Qt.AlignCenter, obj.text())
             p.end()
             return True
     button.setAttribute(Qt.WA_Hover)
