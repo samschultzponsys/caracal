@@ -37,13 +37,34 @@ VIDEO_EXTS = {"mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv", "flv", "mpg", "m
               "m2ts", "3gp", "3g2", "ogv", "vob", "mxf", "divx", "asf", "f4v"}
 
 
+PDF_EXTS = {"pdf"}
+DOCUMENT_EXTS = {"doc", "docx", "odt", "rtf", "wpd", "pages", "fodt", "dotx", "dot", "ott"}
+SPREADSHEET_EXTS = {"xls", "xlsx", "ods", "xlsm", "fods", "numbers", "ots", "xltx"}
+PRESENTATION_EXTS = {"ppt", "pptx", "odp", "pps", "ppsx", "fodp", "key", "otp", "potx"}
+OFFICE_KINDS = ("document", "spreadsheet", "presentation")
+
+
 @dataclass(frozen=True)
 class Target:
-    key: str        # unique id, e.g. "jxl", "mp4-hevc"
-    kind: str       # image / audio / video
+    key: str        # unique id within its kind, e.g. "jxl", "mp4-hevc"
+    kind: str       # image / audio / video / pdf / document / spreadsheet / presentation
     label: str      # menu text
-    ext: str        # file extension written
+    ext: str        # file extension written ("" = the original's)
     note: str = ""  # shown in the menu after the label
+    fmt: str = ""   # the format actually made, when key is a preset ("jpg-share" → "jpg")
+    suffix: str = ""          # added to the name: "photo (small).jpg"
+    removable: bool = True    # offered under "Convert and remove original"
+    srcs: tuple = ()          # kinds of file it takes (default: its own kind)
+    preset: tuple = ()        # Options fields it forces, as (name, value) pairs
+    folder: bool = False      # makes a folder of files (one per page)
+
+    @property
+    def format(self):
+        return self.fmt or self.key
+
+    @property
+    def sources(self):
+        return self.srcs or (self.kind,)
 
 
 IMAGE_TARGETS = (
@@ -56,6 +77,9 @@ IMAGE_TARGETS = (
     Target("tiff", "image", "TIFF", "tiff", "lossless, for print"),
     Target("gif", "image", "GIF", "gif"),
     Target("bmp", "image", "BMP", "bmp"),
+    Target("jpg-share", "image", "JPEG for sharing", "jpg", "1920 px, no location", fmt="jpg",
+           suffix=" (small)", removable=False,
+           preset=(("max_edge", 1920), ("strip", True), ("quality", "balanced"))),
 )
 AUDIO_TARGETS = (
     Target("mp3", "audio", "MP3", "mp3", "plays everywhere"),
@@ -65,6 +89,8 @@ AUDIO_TARGETS = (
     Target("flac", "audio", "FLAC", "flac", "lossless"),
     Target("wav", "audio", "WAV", "wav", "uncompressed"),
 )
+AUDIO_TARGETS = tuple(Target(t.key, t.kind, t.label, t.ext, t.note, srcs=("audio", "video"))
+                      for t in AUDIO_TARGETS)
 VIDEO_TARGETS = (
     Target("mp4", "video", "MP4 (H.264)", "mp4", "plays everywhere"),
     Target("mp4-hevc", "video", "MP4 (H.265 / HEVC)", "mp4", "half the size"),
@@ -72,10 +98,45 @@ VIDEO_TARGETS = (
     Target("mkv-av1", "video", "MKV (AV1)", "mkv", "smallest, slow"),
     Target("mkv", "video", "MKV (same streams)", "mkv", "fast, no quality loss"),
     Target("gif", "video", "Animated GIF", "gif", "short clips"),
+    Target("mp4-share", "video", "MP4 for sharing", "mp4", "720p, small", fmt="mp4",
+           suffix=" (small)", removable=False,
+           preset=(("max_height", 720), ("quality", "small"), ("strip", True))),
+    Target("nosound", "video", "Same video without sound", "", "fast, no quality loss",
+           suffix=" (no sound)", removable=False),
+    Target("frame", "video", "Picture from the video (JPEG)", "jpg", "a frame from 10% in",
+           removable=False),
 )
-TARGETS = {("image", t.key): t for t in IMAGE_TARGETS}
-TARGETS.update({("audio", t.key): t for t in AUDIO_TARGETS})
-TARGETS.update({("video", t.key): t for t in VIDEO_TARGETS})
+PDF_TARGETS = (
+    Target("pages-png", "pdf", "PNG pictures, one per page", "png", folder=True, removable=False),
+    Target("pages-jpg", "pdf", "JPEG pictures, one per page", "jpg", folder=True, removable=False),
+    Target("split", "pdf", "Separate PDFs, one per page", "pdf", folder=True, removable=False),
+    Target("txt", "pdf", "Text (.txt)", "txt", "the words only", removable=False),
+    Target("docx", "pdf", "Word (.docx)", "docx", "editable, via LibreOffice", removable=False),
+)
+DOCUMENT_TARGETS = (
+    Target("pdf", "document", "PDF", "pdf", "for sharing and printing"),
+    Target("docx", "document", "Word (.docx)", "docx"),
+    Target("odt", "document", "OpenDocument (.odt)", "odt"),
+    Target("rtf", "document", "Rich text (.rtf)", "rtf"),
+    Target("txt", "document", "Plain text (.txt)", "txt", "words only", removable=False),
+)
+SPREADSHEET_TARGETS = (
+    Target("pdf", "spreadsheet", "PDF", "pdf", "for sharing and printing", removable=False),
+    Target("xlsx", "spreadsheet", "Excel (.xlsx)", "xlsx"),
+    Target("ods", "spreadsheet", "OpenDocument (.ods)", "ods"),
+    Target("csv", "spreadsheet", "CSV", "csv", "first sheet only", removable=False),
+)
+PRESENTATION_TARGETS = (
+    Target("pdf", "presentation", "PDF", "pdf", "for sharing and printing", removable=False),
+    Target("pptx", "presentation", "PowerPoint (.pptx)", "pptx"),
+    Target("odp", "presentation", "OpenDocument (.odp)", "odp"),
+)
+ALL_TARGETS = (IMAGE_TARGETS + AUDIO_TARGETS + VIDEO_TARGETS + PDF_TARGETS + DOCUMENT_TARGETS
+               + SPREADSHEET_TARGETS + PRESENTATION_TARGETS)
+TARGETS = {(t.kind, t.key): t for t in ALL_TARGETS}
+KIND_NAMES = {"image": "picture", "audio": "music file", "video": "video", "pdf": "PDF",
+              "document": "document", "spreadsheet": "spreadsheet",
+              "presentation": "presentation"}
 
 QUALITIES = ("small", "balanced", "high")
 IMAGE_QUALITY = {"small": 75, "balanced": 88, "high": 95}
@@ -87,19 +148,23 @@ def ext_of(path):
 
 
 def kind_of(path):
-    """"image", "audio", "video" or None, from the file name."""
+    """"image", "audio", "video", "pdf", "document", "spreadsheet", "presentation" or None,
+    from the file name."""
     e = ext_of(path)
-    if e in IMAGE_EXTS:
-        return "image"
-    if e in AUDIO_EXTS:
-        return "audio"
-    if e in VIDEO_EXTS:
-        return "video"
+    for kind, exts in (("image", IMAGE_EXTS), ("audio", AUDIO_EXTS), ("video", VIDEO_EXTS),
+                       ("pdf", PDF_EXTS), ("document", DOCUMENT_EXTS),
+                       ("spreadsheet", SPREADSHEET_EXTS), ("presentation", PRESENTATION_EXTS)):
+        if e in exts:
+            return kind
     return None
 
 
 def same_format(path, target):
     e = ext_of(path)
+    if target.suffix or target.folder or target.kind == "pdf":
+        return False
+    if target.kind in OFFICE_KINDS:
+        return e == target.ext
     if target.kind == "image":
         alias = {"jpeg": "jpg", "jpe": "jpg", "jfif": "jpg", "tif": "tiff", "heif": "heic", "hif": "heic"}
         return alias.get(e, e) == target.key
@@ -122,11 +187,29 @@ PACKAGES = {
     "cwebp": ("libwebp-tools", "webp"),
     "dwebp": ("libwebp-tools", "webp"),
     "ffmpeg": ("ffmpeg-free", "ffmpeg"),
+    "soffice": ("libreoffice-writer libreoffice-calc libreoffice-impress",
+                "libreoffice-writer libreoffice-calc libreoffice-impress"),
+    "pdftoppm": ("poppler-utils", "poppler-utils"),
+    "pdftotext": ("poppler-utils", "poppler-utils"),
+    "pdfseparate": ("poppler-utils", "poppler-utils"),
+    "pdfunite": ("poppler-utils", "poppler-utils"),
 }
+WINGET = {"ffmpeg": "Gyan.FFmpeg", "magick": "ImageMagick.ImageMagick",
+          "soffice": "TheDocumentFoundation.LibreOffice"}
 
 
 @lru_cache(maxsize=None)
 def which(tool):
+    if tool == "soffice":
+        p = shutil.which("soffice") or shutil.which("libreoffice")
+        if not p and os.name == "nt":
+            for base in (os.environ.get("ProgramFiles", ""), os.environ.get("ProgramFiles(x86)", "")):
+                cand = os.path.join(base, "LibreOffice", "program", "soffice.exe")
+                if base and os.path.isfile(cand):
+                    return cand
+        return p
+    if tool == "magick" and os.name == "nt":
+        return shutil.which("magick")     # Windows' own convert.exe formats disks
     if tool == "magick":
         p = shutil.which("magick")
         if p:
@@ -223,6 +306,9 @@ def _qt_writes(ext):
 
 
 def install_hint(tools):
+    if os.name == "nt":
+        ids = sorted({WINGET[t] for t in tools if t in WINGET})
+        return ("winget install " + " ".join(ids)) if ids else ""
     from caracal import deps
     fed = deps.is_fedora_like()
     pkgs = sorted({PACKAGES[t][0 if fed else 1] for t in tools if t in PACKAGES})
@@ -310,6 +396,20 @@ def can_read_image(ext):
 
 def availability(target, sources=()):
     """(ok, why_not, install_command) for converting to target."""
+    if target.kind in OFFICE_KINDS or (target.kind == "pdf" and target.key == "docx"):
+        if not which("soffice"):
+            return False, "Needs LibreOffice.", install_hint(["soffice"])
+        return True, "", ""
+    if target.kind == "pdf":
+        tool = {"pages-png": "pdftoppm", "pages-jpg": "pdftoppm", "split": "pdfseparate",
+                "txt": "pdftotext"}[target.key]
+        if not which(tool):
+            return False, "Needs %s (Poppler)." % tool, install_hint([tool])
+        return True, "", ""
+    if target.key == "frame" or target.key == "nosound":
+        if not which("ffmpeg"):
+            return False, "FFmpeg isn't installed.", install_hint(["ffmpeg"])
+        return True, "", ""
     if target.kind in ("audio", "video"):
         if not which("ffmpeg"):
             return False, "FFmpeg isn't installed.", install_hint(["ffmpeg"])
@@ -317,21 +417,21 @@ def availability(target, sources=()):
                 "webm": ("libvpx-vp9",), "mkv-av1": ("libsvtav1", "libaom-av1", "librav1e"),
                 "mp3": ("libmp3lame", "libshine"), "m4a": ("aac", "libfdk_aac"),
                 "opus": ("libopus", "opus"), "ogg": ("libvorbis", "vorbis"), "gif": ("gif",)}
-        enc = need.get(target.key)
+        enc = need.get(target.format)
         if enc and not ff_has(*enc):
             if target.key == "mp4-hevc":
                 return False, ("Your FFmpeg can't make H.265 video (Fedora: install ffmpeg from "
                                "RPM Fusion)."), ""
             return False, "Your FFmpeg can't make %s." % target.label, ""
         return True, "", ""
-    tools = ENCODERS[target.key]
-    if target.key == "heic" and which("heif-enc") and "HEIC" not in heif_encoders():
+    tools = ENCODERS[target.format]
+    if target.format == "heic" and which("heif-enc") and "HEIC" not in heif_encoders():
         # ImageMagick uses the same libheif, so it can't either
         from caracal import deps
         return False, ("Your libheif has no HEIC encoder (%s)." % (
             "install libheif-freeworld from RPM Fusion" if deps.is_fedora_like()
             else "install libheif-plugin-x265")), ""
-    if not any(_encoder_ok(t, target.key) for t, _ in tools):
+    if not any(_encoder_ok(t, target.format) for t, _ in tools):
         names = [t for t, _ in tools if t in PACKAGES]
         return False, "Needs a program that can write %s." % target.label, install_hint(names[:1])
     bad = [s for s in sources if kind_of(s) == "image" and not can_read_image(ext_of(s))]
@@ -359,6 +459,20 @@ class Job:
         self.cancelled = False
         self._procs = set()
         self._lock = threading.Lock()
+
+    _tmp = None
+
+    def tempdir(self):
+        """A folder for this job's scratch files (LibreOffice's profile), removed by close()."""
+        with self._lock:
+            if self._tmp is None:
+                self._tmp = tempfile.mkdtemp(prefix="caracal-job-")
+            return self._tmp
+
+    def close(self):
+        if self._tmp:
+            shutil.rmtree(self._tmp, ignore_errors=True)
+            self._tmp = None
 
     def cancel(self):
         self.cancelled = True
@@ -418,6 +532,10 @@ class Options:
     keep_dates: bool = True
     full_check: bool = True            # decode the whole new file before removing the original
     jxl_lossless_jpeg: bool = True     # JPEG → JPEG XL repacks without loss
+    max_edge: int = 0                  # pictures: longest side in pixels (0 = as is)
+    max_height: int = 0                # videos: 720 = 720p, the short side (0 = as is)
+    strip: bool = False                # leave out location, camera and other details
+    normalize: bool = False            # music/sound: even out the volume (EBU R128)
 
 
 @dataclass
@@ -445,7 +563,9 @@ def unique(path):
 def dest_for(src, target, out_dir=""):
     d = out_dir or os.path.dirname(src)
     base = os.path.splitext(os.path.basename(src))[0]
-    return os.path.join(d, "%s.%s" % (base, target.ext))
+    if target.folder:
+        return os.path.join(d, "%s (pages)" % base)
+    return os.path.join(d, "%s%s.%s" % (base, target.suffix, target.ext or ext_of(src)))
 
 
 # several files convert at once: picking a free name and moving into it happen under this lock
@@ -453,10 +573,17 @@ def dest_for(src, target, out_dir=""):
 _PLACE = threading.Lock()
 
 
-def part_for(dest):
+def part_for(dest, folder=False):
     d, name = os.path.split(dest)
-    base, ext = os.path.splitext(name)
+    base, ext = os.path.splitext(name) if not folder else (name, "")
     return os.path.join(d, ".%s.caracal-part-%s%s" % (base, os.urandom(3).hex(), ext))
+
+
+def _discard(path):
+    if os.path.isdir(path):
+        shutil.rmtree(path, ignore_errors=True)
+    else:
+        _unlink(path)
 
 
 def _unlink(path):
@@ -511,7 +638,15 @@ def media_info(path, info=None):
         pass
     return {"duration": dur, "video": bool(vids), "audio": bool(auds), "audio_count": len(auds),
             "width": v.get("width"), "height": v.get("height"), "fps": fps,
-            "vcodec": v.get("codec_name"), "acodecs": [a.get("codec_name") for a in auds]}
+            "vcodec": v.get("codec_name"), "acodecs": [a.get("codec_name") for a in auds],
+            "sample_rate": _int((auds[0] if auds else {}).get("sample_rate"))}
+
+
+def _int(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
 
 
 def jpeg_orientation(path):
@@ -723,17 +858,20 @@ def _quality(opts):
 def _encode_image(src, dest, target, opts, job, tmpdir):
     """Write src as target (picture) to dest. Tries each encoder in turn."""
     q = _quality(opts)
+    fmt = target.format
     s_ext = _norm(ext_of(src))
+    resize, strip = opts.max_edge > 0, opts.strip
+    lossless = opts.jxl_lossless_jpeg and not resize and not strip
     rotated = s_ext == "jpg" and jpeg_orientation(src) not in (0, 1)
     errors = []
     png = None
-    order = list(ENCODERS[target.key])
-    if s_ext == "gif" and target.key in ("webp", "avif", "jxl"):
+    order = list(ENCODERS[fmt])
+    if s_ext == "gif" and fmt in ("webp", "avif", "jxl"):
         order.sort(key=lambda td: td[0] not in ("magick", "cjxl"))   # keep the animation
     for tool, direct in order:
         if job.cancelled:
             raise Cancelled()
-        if not _encoder_ok(tool, target.key):
+        if not _encoder_ok(tool, fmt):
             continue
         _unlink(dest)
         try:
@@ -741,21 +879,25 @@ def _encode_image(src, dest, target, opts, job, tmpdir):
             # camera's turn), else a decoded PNG
             def decoded():
                 nonlocal png
-                png = png or decode_image(src, job, tmpdir)
+                if not png:
+                    png = decode_image(src, job, tmpdir)
+                    if resize:
+                        png = _shrink_png(png, opts.max_edge, tmpdir)
                 return png
             if tool == "magick":
                 inp = src if magick_can(s_ext, "r") else decoded()
             elif tool == "qt":
-                inp = src if _qt_reads(s_ext) else decoded()
-            elif tool == "cjxl" and s_ext == "jpg" and opts.jxl_lossless_jpeg:
+                inp = src if _qt_reads(s_ext) and not resize else decoded()
+            elif tool == "cjxl" and s_ext == "jpg" and lossless:
                 inp = src                          # repack the JPEG itself, bit for bit
             elif tool.startswith("ffmpeg"):
-                inp = src if s_ext in ("png", "bmp", "ppm") else decoded()
+                inp = src if s_ext in ("png", "bmp", "ppm") and not resize else decoded()
             else:
-                inp = src if direct and s_ext in direct and not rotated else decoded()
+                inp = src if direct and s_ext in direct and not (rotated or resize or strip) \
+                    else decoded()
             if tool == "cjxl":
                 cmd = [which("cjxl"), inp, dest]
-                if inp == src and s_ext == "jpg" and opts.jxl_lossless_jpeg:
+                if inp == src and s_ext == "jpg" and lossless:
                     cmd += ["--lossless_jpeg=1"]
                 else:
                     cmd += ["-q", str(q)]
@@ -764,21 +906,25 @@ def _encode_image(src, dest, target, opts, job, tmpdir):
                 job.run([which("avifenc"), "-q", str(q), "-s", "6", inp, dest], timeout=1800)
             elif tool == "heif-enc":
                 cmd = [which("heif-enc"), "-q", str(q), inp, "-o", dest]
-                if target.key == "avif":
+                if fmt == "avif":
                     cmd.insert(1, "--avif")
                 job.run(cmd, timeout=1800)
             elif tool == "cwebp":
-                job.run([which("cwebp"), "-quiet", "-q", str(q), "-metadata", "exif,icc,xmp",
+                job.run([which("cwebp"), "-quiet", "-q", str(q), "-metadata", "icc" if strip else "exif,icc,xmp",
                          inp, "-o", dest], timeout=1800)
             elif tool == "magick":
-                frame = inp + ("[0]" if target.key not in ("gif", "webp") and
+                frame = inp + ("[0]" if fmt not in ("gif", "webp") and
                                s_ext in ("gif", "tiff", "psd", "ico") else "")
                 cmd = [which("magick"), frame, "-auto-orient"]
-                if target.key in ("jpg", "webp", "avif", "heic", "jxl"):
+                if resize and inp == src:
+                    cmd += ["-resize", "%dx%d>" % (opts.max_edge, opts.max_edge)]
+                if strip:
+                    cmd += ["-strip"]
+                if fmt in ("jpg", "webp", "avif", "heic", "jxl"):
                     cmd += ["-quality", str(q)]
-                if target.key == "jpg":
+                if fmt == "jpg":
                     cmd += ["-background", "white", "-alpha", "remove", "-alpha", "off"]
-                cmd.append("%s:%s" % (_MAGICK_NAME.get(target.key, target.key.upper()), dest))
+                cmd.append("%s:%s" % (_MAGICK_NAME.get(fmt, fmt.upper()), dest))
                 job.run(cmd, timeout=1800)
             elif tool.startswith("ffmpeg:"):
                 enc = ff_has(*tool[7:].split("|"))
@@ -797,17 +943,17 @@ def _encode_image(src, dest, target, opts, job, tmpdir):
                     cmd += ["-c:v", enc, "-q:v", str(max(2, round((100 - q) / 5))), "-pix_fmt", "yuvj444p"]
                 else:
                     cmd += ["-c:v", enc]
-                if target.key in ("avif",):
+                if fmt in ("avif",):
                     cmd += ["-f", "avif"]
-                elif target.key in ("png", "bmp", "tiff", "jpg", "webp", "jxl", "gif"):
+                elif fmt in ("png", "bmp", "tiff", "jpg", "webp", "jxl", "gif"):
                     cmd += ["-update", "1", "-f", "image2"]
                 cmd.append(dest)
                 job.run(cmd, timeout=1800)
             elif tool == "qt":
                 img = _qt_read(inp)
                 from PySide6.QtGui import QImageWriter
-                fmt = {"jpg": "jpeg"}.get(target.key, target.key)
-                if target.key == "jpg" and img.hasAlphaChannel():
+                fmt = {"jpg": "jpeg"}.get(fmt, fmt)
+                if fmt == "jpg" and img.hasAlphaChannel():
                     from PySide6.QtGui import QImage, QPainter
                     from PySide6.QtCore import Qt
                     flat = QImage(img.size(), QImage.Format_RGB32)
@@ -821,7 +967,7 @@ def _encode_image(src, dest, target, opts, job, tmpdir):
                 if not w.write(img):
                     raise ConvertError(w.errorString())
             if os.path.isfile(dest) and os.path.getsize(dest) > 0:
-                if tool == "qt" and target.key == "jpg":
+                if tool == "qt" and fmt == "jpg" and not strip:
                     _copy_exif(src, dest)
                 return tool
             errors.append("%s made an empty file" % tool)
@@ -831,6 +977,28 @@ def _encode_image(src, dest, target, opts, job, tmpdir):
             errors.append("%s: %s" % (tool if not tool.startswith("ffmpeg") else "FFmpeg", exc))
     _unlink(dest)
     raise ConvertError("; ".join(errors) or "No program here can write %s." % target.label)
+
+
+def _shrink_png(png, edge, tmpdir):
+    """The decoded picture made to fit edge×edge (never bigger)."""
+    from PySide6.QtCore import Qt
+    img = _qt_read(png)
+    if max(img.width(), img.height()) <= edge:
+        return png
+    out = os.path.join(tmpdir, "resized.png")
+    small = img.scaled(edge, edge, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+    if not small.save(out, "PNG"):
+        raise ConvertError("Couldn't make the picture smaller.")
+    return out
+
+
+def fitted(size, edge):
+    """(w, h) after fitting into edge×edge without growing."""
+    w, h = size
+    if not edge or max(w, h) <= edge:
+        return w, h
+    f = edge / max(w, h)
+    return max(1, round(w * f)), max(1, round(h * f))
 
 
 def _copy_exif(src, dest):
@@ -873,8 +1041,9 @@ def _audio_args(key, quality):
 
 def _audio_cmd(src, part, target, opts, src_info):
     ff = which("ffmpeg")
-    base = [ff, "-nostdin", "-hide_banner", "-v", "error", "-y", "-i", src, "-map_metadata", "0"]
-    art = target.key in ("mp3", "m4a", "flac") and _has_cover(src_info)
+    base = [ff, "-nostdin", "-hide_banner", "-v", "error", "-y", "-i", src,
+            "-map_metadata", "-1" if opts.strip else "0"]
+    art = target.key in ("mp3", "m4a", "flac") and _has_cover(src_info) and not opts.strip
     maps = ["-map", "0:a:0"]
     if art:
         maps += ["-map", "0:v:0", "-c:v", "copy", "-disposition:v:0", "attached_pic"]
@@ -882,8 +1051,17 @@ def _audio_cmd(src, part, target, opts, src_info):
         maps += ["-vn"]
     fmt = {"m4a": "ipod", "opus": "opus", "ogg": "ogg", "mp3": "mp3", "flac": "flac", "wav": "wav"}[target.key]
     extra = ["-id3v2_version", "3"] if target.key == "mp3" else []
+    extra += _loudnorm(opts, src_info, target.key)
     return base + maps + ["-sn", "-dn"] + _audio_args(target.key, opts.quality) + extra + \
         ["-f", fmt, "-progress", "pipe:1", "-nostats", part], art
+
+
+def _loudnorm(opts, info, key):
+    """Even out the volume (EBU R128, -16 LUFS: what streaming services use)."""
+    if not opts.normalize:
+        return []
+    rate = 48000 if key in ("opus", "webm", "mkv-av1") else (info or {}).get("sample_rate") or 48000
+    return ["-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-ar", str(min(int(rate), 96000))]
 
 
 def _has_cover(info):
@@ -902,8 +1080,17 @@ VIDEO_CRF = {  # quality -> crf per encoder
 def _video_cmd(src, part, target, opts, info):
     ff = which("ffmpeg")
     q = opts.quality if opts.quality in QUALITIES else "balanced"
-    cmd = [ff, "-nostdin", "-hide_banner", "-v", "error", "-y", "-i", src, "-map_metadata", "0"]
-    key = target.key
+    meta = ["-map_metadata", "-1", "-map_chapters", "-1"] if opts.strip else ["-map_metadata", "0"]
+    key = target.format
+    if key == "frame":
+        at = "%.3f" % ((info.get("duration") or 0) * 0.1)
+        return [ff, "-nostdin", "-hide_banner", "-v", "error", "-y", "-ss", at, "-i", src,
+                "-map", "0:V:0", "-frames:v", "1", "-q:v", "2", "-update", "1", "-f", "image2",
+                "-c:v", "mjpeg", "-pix_fmt", "yuvj444p", part]
+    cmd = [ff, "-nostdin", "-hide_banner", "-v", "error", "-y", "-i", src] + meta
+    if key == "nosound":
+        return cmd + ["-map", "0", "-map", "-0:a", "-c", "copy", "-progress", "pipe:1",
+                      "-nostats", part]
     if key == "mkv":
         return cmd + ["-map", "0", "-c", "copy", "-f", "matroska", "-progress", "pipe:1",
                       "-nostats", part]
@@ -923,7 +1110,7 @@ def _video_cmd(src, part, target, opts, info):
             v = ["-c:v", enc, "-b:v", str(int(rate)), "-pix_fmt", "yuv420p"]
         else:
             raise ConvertError("Your FFmpeg can't make H.264 video.")
-        a = ["-c:a", "aac", "-b:a", "192k"]
+        a = ["-c:a", "aac", "-b:a", "128k" if q == "small" else "192k"]
         tail = ["-movflags", "+faststart", "-f", "mp4"]
     elif key == "mp4-hevc":
         enc = ff_has("libx265")
@@ -952,8 +1139,14 @@ def _video_cmd(src, part, target, opts, info):
     else:
         raise ConvertError("Unknown video format %s" % key)
     maps = ["-map", "0:V:0", "-map", "0:a?"]      # V: not a cover picture
-    even = ["-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"]   # 4:2:0 video needs even sizes
-    return cmd + maps + even + v + a + ["-sn", "-dn"] + tail + ["-progress", "pipe:1", "-nostats", part]
+    vf = "scale=trunc(iw/2)*2:trunc(ih/2)*2"       # 4:2:0 video needs even sizes
+    if opts.max_height:
+        m = int(opts.max_height)                  # the short side, so phone videos work too
+        vf = ("scale=w='if(gt(iw,ih),-2,min(iw,%d))':h='if(gt(iw,ih),min(ih,%d),-2)':"
+              "flags=lanczos," % (m, m)) + vf
+    if info.get("audio"):
+        a = a + _loudnorm(opts, info, key)
+    return cmd + maps + ["-vf", vf] + v + a + ["-sn", "-dn"] + tail + ["-progress", "pipe:1", "-nostats", part]
 
 
 def _source_info(src):
@@ -966,8 +1159,9 @@ def _source_info(src):
 
 # -- checking ---------------------------------------------------------------------------------
 
-def verify(src, out, target, job, src_info=None, full=True):
-    """Raise ConvertError when out isn't a complete, readable copy of src as target."""
+def verify(src, out, target, job, src_info=None, full=True, tol=0):
+    """Raise ConvertError when out isn't a complete, readable copy of src as target. tol: how
+    many pixels a made-smaller picture may be off (rounding differs between programs)."""
     if not os.path.isfile(out):
         raise ConvertError("The new file isn't there.")
     if os.path.getsize(out) == 0:
@@ -981,15 +1175,28 @@ def verify(src, out, target, job, src_info=None, full=True):
             got = image_size(out, job, full=full)
         except ConvertError as exc:
             raise ConvertError("The new picture can't be opened (%s)." % exc) from exc
-        if tuple(got) != tuple(want) and tuple(got) != tuple(reversed(want)):
+        def near(a, b):
+            return all(abs(x - y) <= tol for x, y in zip(a, b))
+        if not near(got, want) and not near(got, tuple(reversed(want))):
             raise ConvertError("The new picture is %d×%d but the original is %d×%d." % (*got, *want))
         return
     info = src_info or media_info(src)
+    if target.format == "frame":
+        try:
+            check_image(out, job)
+        except ConvertError as exc:
+            raise ConvertError("The new picture can't be opened (%s)." % exc) from exc
+        return
     try:
         new = media_info(out)
     except ConvertError as exc:
         raise ConvertError("The new file can't be opened (%s)." % exc) from exc
-    if target.kind == "video":
+    if target.format == "nosound":
+        if not new["video"]:
+            raise ConvertError("The new file has no picture.")
+        if new["audio"]:
+            raise ConvertError("The new file still has sound.")
+    elif target.kind == "video":
         if not new["video"]:
             raise ConvertError("The new file has no picture.")
         if target.key != "gif" and info.get("audio") and not new["audio"]:
@@ -1026,25 +1233,36 @@ def convert_one(src, target, opts, job, progress=None, trash=None):
         res.skipped = True
         res.error = "Already %s." % target.label
         return res
+    if target.preset:
+        import dataclasses
+        opts = dataclasses.replace(opts, **dict(target.preset))
+    if not target.removable:
+        import dataclasses
+        opts = dataclasses.replace(opts, remove_original=False)
     d = opts.out_dir or os.path.dirname(src)
     dest = unique(dest_for(src, target, d))
-    part = part_for(dest)
+    part = part_for(dest, target.folder)
     st = None
     try:
         st = os.stat(src)
-        if target.kind == "image":
+        if target.kind == "pdf" or target.kind in OFFICE_KINDS:
+            _document(src, part, target, opts, job, res, progress)
+        elif target.kind == "image":
             with tempfile.TemporaryDirectory(prefix="caracal-convert-") as tmp:
                 tool = _encode_image(src, part, target, opts, job, tmp)
                 if progress:
                     progress(0.8)
-                if tool == "cjxl" and opts.jxl_lossless_jpeg and _norm(ext_of(src)) == "jpg":
+                if tool == "cjxl" and opts.jxl_lossless_jpeg and _norm(ext_of(src)) == "jpg" \
+                        and not opts.max_edge and not opts.strip:
                     res.notes.append("repacked without loss")
                 try:
-                    src_size = image_size(src, job)
+                    src_size = fitted(image_size(src, job), opts.max_edge)
                 except ConvertError:
                     src_size = None
+                tol = 1 if opts.max_edge else 0
                 _check(res, opts, lambda: verify(src, part, target, job, src_info=src_size,
-                                                 full=opts.full_check and opts.remove_original))
+                                                 full=opts.full_check and opts.remove_original,
+                                                 tol=tol))
         else:
             info = _source_info(src)
             if target.kind == "audio" and not info["audio"]:
@@ -1073,10 +1291,11 @@ def convert_one(src, target, opts, job, progress=None, trash=None):
         if job.cancelled:
             raise Cancelled()
         try:
-            os.chmod(part, st.st_mode & 0o777)
+            if not target.folder:
+                os.chmod(part, st.st_mode & 0o777)
         except OSError:
             pass
-        if opts.keep_dates:
+        if opts.keep_dates and not target.folder:
             try:
                 os.utime(part, ns=(st.st_atime_ns, st.st_mtime_ns))
             except OSError:
@@ -1086,11 +1305,11 @@ def convert_one(src, target, opts, job, progress=None, trash=None):
             os.replace(part, dest)
         res.output = dest
     except Cancelled:
-        _unlink(part)
+        _discard(part)
         res.error = "Cancelled."
         return res
     except (ConvertError, OSError) as exc:
-        _unlink(part)
+        _discard(part)
         res.error = str(exc) or exc.__class__.__name__
         return res
     if opts.remove_original:
@@ -1153,11 +1372,8 @@ def plan(paths, target):
     audio), not already in that format."""
     todo, skip = [], []
     for p in paths:
-        k = kind_of(p)
-        ok = (k == target.kind) or (target.kind == "audio" and k == "video")
-        if not ok:
-            skip.append((p, "not a %s" % {"image": "picture", "audio": "music file",
-                                           "video": "video"}[target.kind]))
+        if kind_of(p) not in target.sources:
+            skip.append((p, "not a %s" % KIND_NAMES[target.kind]))
         elif same_format(p, target):
             skip.append((p, "already %s" % target.label))
         else:
@@ -1166,8 +1382,9 @@ def plan(paths, target):
 
 
 def workers_for(target, count):
-    if target.kind == "video":
-        return 1
+    if target.kind == "video" or target.kind in OFFICE_KINDS or \
+            (target.kind == "pdf" and target.key == "docx"):
+        return 1      # FFmpeg uses every core; LibreOffice runs one at a time
     cpus = os.cpu_count() or 2
     return max(1, min(count, max(1, cpus // 2), 4))
 
@@ -1179,3 +1396,235 @@ def warm():
             fn()
         except Exception:  # noqa: BLE001 - only a head start
             pass
+
+
+# -- PDFs and office documents ----------------------------------------------------------------
+
+def pdf_pages(path):
+    """Number of pages (pdfinfo), or None when pdfinfo isn't there."""
+    exe = shutil.which("pdfinfo")
+    if not exe:
+        return None
+    try:
+        p = subprocess.run([exe, path], capture_output=True, text=True, timeout=120,
+                           stdin=subprocess.DEVNULL, errors="replace")
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r"^Pages:\s+(\d+)", p.stdout, re.M)
+    if p.returncode != 0 or not m:
+        raise ConvertError("not a readable PDF (%s)" % ((p.stderr.strip().splitlines() or ["?"])[-1]))
+    return int(m.group(1))
+
+
+def check_pdf(path, pages=None):
+    """Raise ConvertError unless path is a complete PDF (with `pages` pages, if given)."""
+    with open(path, "rb") as fh:
+        head = fh.read(5)
+        fh.seek(max(0, os.path.getsize(path) - 2048))
+        tail = fh.read()
+    if head != b"%PDF-" or b"%%EOF" not in tail:
+        raise ConvertError("the PDF is cut short")
+    n = pdf_pages(path)
+    if n is not None and pages is not None and n != pages:
+        raise ConvertError("the PDF has %d pages, expected %d" % (n, pages))
+    if n == 0:
+        raise ConvertError("the PDF has no pages")
+    return n
+
+
+def _check_office(path, ext):
+    import zipfile
+    if ext == "pdf":
+        check_pdf(path)
+    elif ext in ("docx", "xlsx", "pptx", "odt", "ods", "odp"):
+        try:
+            with zipfile.ZipFile(path) as zf:
+                bad = zf.testzip()
+                names = set(zf.namelist())
+        except (zipfile.BadZipFile, OSError) as exc:
+            raise ConvertError("the new file is damaged (%s)" % exc) from exc
+        if bad:
+            raise ConvertError("the new file is damaged (%s)" % bad)
+        if not ({"[Content_Types].xml", "mimetype"} & names):
+            raise ConvertError("the new file isn't a document")
+    elif os.path.getsize(path) == 0:
+        raise ConvertError("The new file is empty.")
+
+
+def _soffice(src, ext, job, outdir, infilter=None):
+    """LibreOffice → outdir/<name>.<ext>. Each job has its own LibreOffice profile, so this works
+    while LibreOffice is open."""
+    from urllib.parse import quote
+    profile = os.path.join(job.tempdir(), "lo-profile")
+    url = "file://" + quote(profile if os.name != "nt" else "/" + profile.replace("\\", "/"))
+    filt = {"txt": "txt:Text (encoded):UTF8", "csv": "csv:Text - txt - csv (StarCalc):44,34,76,1"
+            }.get(ext, ext)
+    cmd = [which("soffice"), "-env:UserInstallation=" + url, "--headless", "--norestore",
+           "--nolockcheck"]
+    if infilter:
+        cmd.append("--infilter=" + infilter)
+    job.run(cmd + ["--convert-to", filt, "--outdir", outdir, src], timeout=600)
+    out = os.path.join(outdir, os.path.splitext(os.path.basename(src))[0] + "." + ext)
+    if not os.path.isfile(out):
+        raise ConvertError("LibreOffice couldn't convert it.")
+    return out
+
+
+def _document(src, part, target, opts, job, res, progress):
+    """PDF and office conversions. Writes part (a file, or a folder for one-per-page)."""
+    if target.kind in OFFICE_KINDS or target.key == "docx":
+        with tempfile.TemporaryDirectory(prefix="caracal-office-") as tmp:
+            # a PDF opens in Draw by default; Writer's import makes it editable text
+            out = _soffice(src, target.ext, job, tmp,
+                           infilter="writer_pdf_import" if target.kind == "pdf" else None)
+            if progress:
+                progress(0.8)
+            _check(res, opts, lambda: _check_office(out, target.ext))
+            shutil.move(out, part)
+        return
+    if target.key == "txt":
+        job.run([which("pdftotext"), "-layout", "-enc", "UTF-8", src, part], timeout=600)
+        if not os.path.isfile(part):
+            raise ConvertError("pdftotext made nothing.")
+        if not open(part, "rb").read(4096).strip(b"\x0c\n\r\t "):
+            res.notes.append("no text found — a scanned PDF has only pictures of pages")
+        return
+    pages = pdf_pages(src)
+    os.makedirs(part)
+    base = os.path.splitext(os.path.basename(src))[0]
+    if target.key == "split":
+        job.run([which("pdfseparate"), src, os.path.join(part, base + " - page %d.pdf")],
+                timeout=1800)
+    else:
+        dpi = {"small": 100, "balanced": 150, "high": 300}.get(opts.quality, 150)
+        cmd = [which("pdftoppm"), "-r", str(dpi)]
+        cmd += ["-png"] if target.key == "pages-png" else ["-jpeg", "-jpegopt", "quality=90"]
+        job.run(cmd + [src, os.path.join(part, base + " - page")], timeout=3600)
+    made = sorted(os.listdir(part))
+    if pages is not None and len(made) != pages:
+        raise ConvertError("made %d files for %d pages" % (len(made), pages))
+    if not made:
+        raise ConvertError("nothing was made")
+    for i, name in enumerate(made):
+        f = os.path.join(part, name)
+        try:
+            if target.key == "split":
+                check_pdf(f, 1)
+            elif opts.full_check:
+                check_image(f, job)
+            elif not _tail_ok(f, _norm(ext_of(f))):
+                raise ConvertError("cut short")
+        except ConvertError as exc:
+            raise ConvertError("%s: %s" % (name, exc)) from exc
+        if progress:
+            progress(0.8 + 0.2 * (i + 1) / len(made))
+    res.verified = True
+    res.notes.append("%d page%s" % (len(made), "" if len(made) == 1 else "s"))
+
+
+# -- combine into one PDF ---------------------------------------------------------------------
+
+PAGE_SIZES = ("fit", "a4", "letter")
+
+
+def combine_pdf(paths, dest, job, page="fit", progress=None):
+    """Pictures and PDFs, in the order given, as one PDF at dest (never overwritten: a free name
+    is used). Returns a Result whose source is the first file."""
+    res = Result(paths[0] if paths else "")
+    dest = unique(dest)
+    part = part_for(dest)
+    try:
+        with tempfile.TemporaryDirectory(prefix="caracal-combine-") as tmp:
+            pieces, expect = [], 0
+            run = []                       # consecutive pictures go in one Qt-made PDF
+            n = len(paths)
+
+            def flush():
+                nonlocal expect
+                if run:
+                    out = os.path.join(tmp, "pics-%d.pdf" % len(pieces))
+                    _pictures_pdf(list(run), out, job, tmp, page)
+                    pieces.append(out)
+                    expect += len(run)
+                    run.clear()
+            for i, p in enumerate(paths):
+                if job.cancelled:
+                    raise Cancelled()
+                k = kind_of(p)
+                if k == "pdf":
+                    flush()
+                    pieces.append(p)
+                    np_ = pdf_pages(p)
+                    expect = None if np_ is None or expect is None else expect + np_
+                elif k == "image":
+                    run.append(p)
+                else:
+                    res.notes.append("left out %s (not a picture or PDF)" % os.path.basename(p))
+                if progress:
+                    progress(0.8 * (i + 1) / max(1, n))
+            flush()
+            if not pieces:
+                raise ConvertError("No pictures or PDFs to combine.")
+            if len(pieces) == 1:
+                shutil.copyfile(pieces[0], part)
+            else:
+                exe = which("pdfunite")
+                if not exe:
+                    raise ConvertError("Combining PDFs needs pdfunite (Poppler).")
+                job.run([exe] + pieces + [part], timeout=1800)
+            check_pdf(part, expect)
+        res.verified = True
+        with _PLACE:
+            dest = unique(dest)
+            os.replace(part, dest)
+        res.output = dest
+    except Cancelled:
+        _unlink(part)
+        res.error = "Cancelled."
+    except (ConvertError, OSError) as exc:
+        _unlink(part)
+        res.error = str(exc)
+    if progress:
+        progress(1.0)
+    return res
+
+
+def _pictures_pdf(paths, out, job, tmp, page):
+    """One page per picture, made with Qt (photos are stored as JPEG inside)."""
+    from PySide6.QtCore import QMarginsF, QRectF, QSizeF, Qt
+    from PySide6.QtGui import QPageLayout, QPageSize, QPainter, QPdfWriter
+    w = QPdfWriter(out)
+    w.setCreator("Caracal")
+    painter = None
+    try:
+        for i, p in enumerate(paths):
+            if job.cancelled:
+                raise Cancelled()
+            ext = _norm(ext_of(p))
+            src = p if _qt_reads(ext) else decode_image(p, job, tmp)
+            img = _qt_read(src)
+            if page == "fit":
+                dpi = 150
+                size = QPageSize(QSizeF(img.width() * 72 / dpi, img.height() * 72 / dpi),
+                                 QPageSize.Point, "", QPageSize.ExactMatch)
+                layout = QPageLayout(size, QPageLayout.Portrait, QMarginsF(0, 0, 0, 0))
+            else:
+                size = QPageSize(QPageSize.A4 if page == "a4" else QPageSize.Letter)
+                orient = QPageLayout.Landscape if img.width() > img.height() else QPageLayout.Portrait
+                layout = QPageLayout(size, orient, QMarginsF(28, 28, 28, 28), QPageLayout.Point)
+            w.setPageLayout(layout)
+            if painter is None:
+                painter = QPainter(w)
+                if not painter.isActive():
+                    raise ConvertError("Couldn't write the PDF.")
+            else:
+                w.newPage()
+            area = painter.viewport()
+            scaled = QSizeF(img.width(), img.height()).scaled(QSizeF(area.width(), area.height()),
+                                                              Qt.KeepAspectRatio)
+            x = area.x() + (area.width() - scaled.width()) / 2
+            y = area.y() + (area.height() - scaled.height()) / 2
+            painter.drawImage(QRectF(x, y, scaled.width(), scaled.height()), img)
+    finally:
+        if painter is not None:
+            painter.end()

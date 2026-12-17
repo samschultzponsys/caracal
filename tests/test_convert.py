@@ -283,3 +283,123 @@ class UiTests(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+HAVE_POPPLER = bool(shutil.which("pdftoppm") and shutil.which("pdfinfo") and shutil.which("pdfunite"))
+HAVE_LO = bool(convert.which("soffice"))
+
+
+class MoreTests(Base):
+    def test_resize_and_strip(self):
+        src = self.picture("big.jpg", 400, 200)
+        res = convert.convert_one(src, T[("image", "png")],
+                                  convert.Options(max_edge=100, strip=True), self.job)
+        self.assertEqual(res.error, "")
+        self.assertTrue(res.verified)
+        self.assertEqual(convert.image_size(res.output, self.job), (100, 50))
+
+    def test_share_copy_never_removes(self):
+        src = self.picture("big.jpg", 3000, 1000)
+        res = convert.convert_one(src, T[("image", "jpg-share")],
+                                  convert.Options(remove_original=True), self.job,
+                                  trash=lambda p: os.unlink(p))
+        self.assertEqual(res.error, "")
+        self.assertFalse(res.removed)
+        self.assertTrue(os.path.exists(src))
+        self.assertEqual(os.path.basename(res.output), "big (small).jpg")
+        self.assertEqual(convert.image_size(res.output, self.job), (1920, 640))
+
+    def test_fitted(self):
+        self.assertEqual(convert.fitted((4000, 3000), 1920), (1920, 1440))
+        self.assertEqual(convert.fitted((800, 600), 1920), (800, 600))
+        self.assertEqual(convert.fitted((800, 600), 0), (800, 600))
+
+    def test_new_kinds(self):
+        self.assertEqual(convert.kind_of("a.PDF"), "pdf")
+        self.assertEqual(convert.kind_of("a.docx"), "document")
+        self.assertEqual(convert.kind_of("a.xlsx"), "spreadsheet")
+        self.assertEqual(convert.kind_of("a.pptx"), "presentation")
+        self.assertTrue(convert.same_format("a.odt", T[("document", "odt")]))
+        self.assertEqual(os.path.basename(convert.dest_for("/d/a.mov", T[("video", "nosound")])),
+                         "a (no sound).mov")
+        self.assertEqual(os.path.basename(convert.dest_for("/d/a.pdf", T[("pdf", "split")])),
+                         "a (pages)")
+
+
+@unittest.skipUnless(HAVE_FF, "ffmpeg not installed")
+class MoreMediaTests(Base):
+    def clip(self, size="320x240"):
+        return self.media("clip.mkv", ["-f", "lavfi", "-i", "testsrc=size=%s:rate=10:duration=2" % size,
+                                       "-f", "lavfi", "-i", "sine=duration=2", "-shortest",
+                                       "-c:v", "ffv1", "-c:a", "flac"])
+
+    def test_no_sound(self):
+        res = convert.convert_one(self.clip(), T[("video", "nosound")], convert.Options(), self.job)
+        self.assertEqual(res.error, "")
+        info = convert.media_info(res.output)
+        self.assertTrue(info["video"])
+        self.assertFalse(info["audio"])
+
+    def test_frame(self):
+        res = convert.convert_one(self.clip(), T[("video", "frame")], convert.Options(), self.job)
+        self.assertEqual(res.error, "")
+        self.assertEqual(convert.image_size(res.output, self.job), (320, 240))
+
+    def test_smaller_video_and_even_volume(self):
+        if not convert.availability(T[("video", "webm")])[0]:
+            self.skipTest("no VP9")
+        res = convert.convert_one(self.clip("640x480"), T[("video", "webm")],
+                                  convert.Options(max_height=240, normalize=True), self.job)
+        self.assertEqual(res.error, "")
+        info = convert.media_info(res.output)
+        self.assertEqual((info["width"], info["height"]), (320, 240))
+        self.assertTrue(info["audio"])
+
+
+@unittest.skipUnless(HAVE_POPPLER, "poppler-utils not installed")
+class PdfTests(Base):
+    def pdf(self, name="doc.pdf", pages=2):
+        out = os.path.join(self.tmp, name)
+        res = convert.combine_pdf([self.picture("p%d.png" % i, 50, 70) for i in range(pages)],
+                                  out, self.job)
+        self.assertEqual(res.error, "")
+        return res.output
+
+    def test_combine_counts_pages(self):
+        a = self.pdf("a.pdf", 2)
+        self.assertEqual(convert.pdf_pages(a), 2)
+        res = convert.combine_pdf([a, self.picture("x.jpg"), a], os.path.join(self.tmp, "all.pdf"),
+                                  self.job, page="a4")
+        self.assertEqual(res.error, "")
+        self.assertTrue(res.verified)
+        self.assertEqual(convert.pdf_pages(res.output), 5)
+
+    def test_pages_and_split(self):
+        src = self.pdf(pages=3)
+        for key, ext in (("pages-png", ".png"), ("split", ".pdf")):
+            res = convert.convert_one(src, T[("pdf", key)], convert.Options(), self.job)
+            self.assertEqual(res.error, "", key)
+            files = sorted(os.listdir(res.output))
+            self.assertEqual(len(files), 3)
+            self.assertTrue(all(f.endswith(ext) for f in files))
+
+    def test_cut_short_pdf(self):
+        src = self.pdf()
+        data = open(src, "rb").read()
+        with open(src, "wb") as fh:
+            fh.write(data[:len(data) // 2])
+        with self.assertRaises(convert.ConvertError):
+            convert.check_pdf(src)
+
+
+@unittest.skipUnless(HAVE_LO, "LibreOffice not installed")
+class OfficeTests(Base):
+    def test_rtf_to_docx_and_pdf(self):
+        src = os.path.join(self.tmp, "letter.rtf")
+        with open(src, "w") as fh:
+            fh.write(r"{\rtf1\ansi Hello from Caracal.\par}")
+        for key in ("docx", "pdf"):
+            res = convert.convert_one(src, T[("document", key)], convert.Options(), self.job)
+            self.assertEqual(res.error, "", key)
+            self.assertTrue(res.verified, key)
+        self.job.close()

@@ -20,7 +20,13 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog,
 from caracal import convert
 
 KIND_WORDS = {"image": ("picture", "pictures"), "audio": ("music file", "music files"),
-              "video": ("video", "videos")}
+              "video": ("video", "videos"), "pdf": ("PDF", "PDFs"),
+              "document": ("document", "documents"), "spreadsheet": ("spreadsheet", "spreadsheets"),
+              "presentation": ("presentation", "presentations")}
+EDGES = ((0, "Keep their size"), (3840, "3840 px (4K)"), (2560, "2560 px"), (1920, "1920 px"),
+         (1280, "1280 px"), (800, "800 px"))
+HEIGHTS = ((0, "Keep their size"), (2160, "2160p (4K)"), (1080, "1080p (Full HD)"),
+           (720, "720p (HD)"), (480, "480p"))
 QUALITY_LABELS = (("small", "Smaller files"), ("balanced", "Balanced (recommended)"),
                   ("high", "Best quality"))
 
@@ -65,25 +71,39 @@ def wanted(paths):
     return bool(kinds(paths[:2000]))
 
 
-def _sections(paths):
+def _sections(paths, remove=False):
     ks = kinds(paths)
     out = []
     if "image" in ks:
         out.append(("Pictures", convert.IMAGE_TARGETS))
     if "video" in ks:
         out.append(("Video", convert.VIDEO_TARGETS))
-    if "audio" in ks or "video" in ks:
+    if "audio" in ks or ("video" in ks and not remove):   # never remove a video for its sound
         out.append(("Music" if "audio" in ks else "Sound only", convert.AUDIO_TARGETS))
+    if "pdf" in ks:
+        out.append(("PDF", convert.PDF_TARGETS))
+    for kind, title, targets in (("document", "Documents", convert.DOCUMENT_TARGETS),
+                                 ("spreadsheet", "Spreadsheets", convert.SPREADSHEET_TARGETS),
+                                 ("presentation", "Presentations", convert.PRESENTATION_TARGETS)):
+        if kind in ks:
+            out.append((title, targets))
+    if remove:
+        out = [(title, tuple(t for t in ts if t.removable)) for title, ts in out]
+        out = [(title, ts) for title, ts in out if ts]
     return out
 
 
 def _fill_targets(win, m, paths, remove):
-    secs = _sections(paths)
+    secs = _sections(paths, remove)
     m.setToolTipsVisible(True)
     for title, targets in secs:
         if len(secs) > 1:
             m.addSection(title)
+        extras = False
         for t in targets:
+            if not t.removable and not extras and not remove and t.kind not in ("pdf",):
+                extras = True
+                m.addSeparator()          # the sharing copies and other extras
             todo, _skip = convert.plan(paths, t)
             ok, why, hint = convert.availability(t, todo)
             text = t.label + ("  —  " + t.note if t.note else "")
@@ -105,9 +125,18 @@ def fill(win, m, paths):
     sub = m.addMenu(menu_icon(), "Convert to")
     _fill_targets(win, sub, paths, remove=False)
     sub.addSeparator()
-    many = len(paths) > 1
-    rm = sub.addMenu("Convert and remove original%s" % ("s" if many else ""))
-    _fill_targets(win, rm, paths, remove=True)
+    pdfable = [p for p in paths if convert.kind_of(p) in ("image", "pdf")]
+    if pdfable:
+        a = sub.addAction("Combine into one PDF…" if len(pdfable) > 1 else "Make a PDF…",
+                          lambda: combine_dialog(win, pdfable))
+        if any(convert.kind_of(p) == "pdf" for p in pdfable) and len(pdfable) > 1 \
+                and not convert.which("pdfunite"):
+            a.setEnabled(False)
+            a.setToolTip("Needs pdfunite (Poppler).")
+    if _sections(paths, remove=True):
+        many = len(paths) > 1
+        rm = sub.addMenu("Convert and remove original%s" % ("s" if many else ""))
+        _fill_targets(win, rm, paths, remove=True)
     sub.addAction("More options…", lambda: options_dialog(win, paths))
 
 
@@ -115,12 +144,16 @@ def fill(win, m, paths):
 
 def start(win, paths, target, remove, opts=None):
     opts = opts or load_options(remove)
-    opts.remove_original = remove
+    opts.remove_original = remove and target.removable
     todo, skipped = convert.plan(paths, target)
+    if opts.remove_original and target.kind == "audio":
+        skipped += [(p, "a video isn't removed for its sound") for p in todo
+                    if convert.kind_of(p) == "video"]
+        todo = [p for p in todo if convert.kind_of(p) != "video"]
     if not todo:
         QMessageBox.information(win, "Convert", "Nothing here to convert to %s." % target.label)
         return None
-    if remove and not _confirm_remove(win, todo, target, opts):
+    if opts.remove_original and not _confirm_remove(win, todo, target, opts):
         return None
     dlg = ProgressWindow(win, todo, target, opts, skipped)
     dlg.show()
@@ -164,6 +197,11 @@ class _Relay(QObject):
 
 
 def _trash(path):
+    if os.name == "nt":
+        from PySide6.QtCore import QFile
+        if not QFile.moveToTrash(path):
+            raise OSError("couldn't move it to the Recycle Bin")
+        return
     from caracal.explorer import fileops
     fileops.trash_item(path)
 
@@ -171,8 +209,9 @@ def _trash(path):
 class ProgressWindow(QDialog):
     """Converts a list of files in the background; shows how far it's got and what happened."""
 
-    def __init__(self, win, paths, target, opts, skipped=()):
+    def __init__(self, win, paths, target, opts, skipped=(), runner=None, title=None):
         super().__init__(win)
+        self.runner = runner        # runner(path, job, progress) -> Result, instead of convert_one
         self.win, self.paths, self.target, self.opts = win, list(paths), target, opts
         self.skipped = list(skipped)
         self.job = convert.Job()
@@ -183,9 +222,10 @@ class ProgressWindow(QDialog):
         self.setAttribute(Qt.WA_DeleteOnClose, True)
         n = len(self.paths)
         verb = "Converting and checking" if opts.remove_original else "Converting"
-        self.setWindowTitle("%s to %s" % (verb, target.label))
+        self.setWindowTitle(title or "%s to %s" % (verb, target.label))
         lay = QVBoxLayout(self)
-        self.head = QLabel("%s %d file%s to %s…" % (verb, n, "" if n == 1 else "s", target.label))
+        self.head = QLabel(title or "%s %d file%s to %s…" % (verb, n, "" if n == 1 else "s",
+                                                               target.label))
         self.head.setWordWrap(True)
         lay.addWidget(self.head)
         self.bar = QProgressBar()
@@ -225,15 +265,19 @@ class ProgressWindow(QDialog):
         workers = convert.workers_for(self.target, len(self.paths))
         relay, job, target, opts = self.relay, self.job, self.target, self.opts
         trash = _trash if opts.remove_original and opts.remove_to_trash else None
+        runner = self.runner
 
         def one(i, path):
             if job.cancelled:
                 res = convert.Result(path, error="Cancelled.")
             else:
                 try:
-                    res = convert.convert_one(path, target, opts, job,
-                                              progress=lambda f: relay.progress.emit(i, f),
-                                              trash=trash)
+                    prog = lambda f: relay.progress.emit(i, f)  # noqa: E731
+                    if runner:
+                        res = runner(path, job, prog)
+                    else:
+                        res = convert.convert_one(path, target, opts, job, progress=prog,
+                                                  trash=trash)
                 except Exception as exc:  # report, don't lose the rest of the batch
                     res = convert.Result(path, error="%s: %s" % (exc.__class__.__name__, exc))
             relay.one_done.emit(i, res)
@@ -242,6 +286,7 @@ class ProgressWindow(QDialog):
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 for i, p in enumerate(self.paths):
                     pool.submit(one, i, p)
+            job.close()
             relay.all_done.emit()
 
         threading.Thread(target=run, daemon=True).start()
@@ -407,7 +452,29 @@ class OptionsDialog(QDialog):
         where.addWidget(self.out, 1)
         where.addWidget(browse)
         form.addRow("Save to:", where)
+        ks = kinds(paths)
+        self.edge = QComboBox()
+        for v, label in EDGES:
+            self.edge.addItem(label, v)
+        self.edge.setCurrentIndex(max(0, self.edge.findData(int(s.value("convert/max_edge", 0) or 0))))
+        if "image" in ks:
+            form.addRow("Pictures:", self.edge)
+        self.height = QComboBox()
+        for v, label in HEIGHTS:
+            self.height.addItem(label, v)
+        self.height.setCurrentIndex(max(0, self.height.findData(int(s.value("convert/max_height", 0)
+                                                                    or 0))))
+        if "video" in ks:
+            form.addRow("Videos:", self.height)
         lay.addLayout(form)
+        self.strip = QCheckBox("Leave out location, camera and other hidden details")
+        self.strip.setChecked(_bool(s.value("convert/strip"), False))
+        self.strip.setVisible(bool(ks & {"image", "audio", "video"}))
+        lay.addWidget(self.strip)
+        self.norm = QCheckBox("Even out the volume (music and sound)")
+        self.norm.setChecked(_bool(s.value("convert/normalize"), False))
+        self.norm.setVisible(bool(ks & {"audio", "video"}))
+        lay.addWidget(self.norm)
 
         lay.addWidget(QLabel("<b>After converting</b>"))
         self.keep = QRadioButton("Keep the originals")
@@ -439,11 +506,20 @@ class OptionsDialog(QDialog):
 
     def _fmt_changed(self, *_):
         t = self.fmt.currentData()
+        removable = bool(t) and t.removable
+        for b in (self.trash, self.delete, self.full):
+            b.setEnabled(removable)
+        if not removable:
+            self.keep.setChecked(True)
+        self.edge.setEnabled(bool(t) and t.kind == "image" and not t.preset)
+        self.height.setEnabled(bool(t) and t.kind == "video" and not t.preset
+                               and t.key not in ("mkv", "nosound", "frame", "gif"))
         self.jxl.setVisible(bool(t) and t.kind == "image" and t.key == "jxl" and
                             any(convert.ext_of(p) in ("jpg", "jpeg", "jpe", "jfif")
                                 for p in self.paths))
-        self.quality.setEnabled(bool(t) and t.key not in ("png", "tiff", "bmp", "flac", "wav",
-                                                           "mkv", "gif"))
+        self.quality.setEnabled(bool(t) and not t.preset and t.key not in (
+            "png", "tiff", "bmp", "flac", "wav", "mkv", "gif", "nosound", "frame", "split", "txt",
+            "docx", "odt", "rtf", "xlsx", "ods", "csv", "pptx", "odp", "pdf"))
 
     def _browse(self):
         d = QFileDialog.getExistingDirectory(self, "Save converted files in",
@@ -459,7 +535,11 @@ class OptionsDialog(QDialog):
                             remove_original=not self.keep.isChecked(),
                             remove_to_trash=not self.delete.isChecked(),
                             keep_dates=self.dates.isChecked(), full_check=self.full.isChecked(),
-                            jxl_lossless_jpeg=self.jxl.isChecked())
+                            jxl_lossless_jpeg=self.jxl.isChecked(),
+                            max_edge=self.edge.currentData() or 0,
+                            max_height=self.height.currentData() or 0,
+                            strip=self.strip.isChecked() and self.strip.isVisibleTo(self),
+                            normalize=self.norm.isChecked() and self.norm.isVisibleTo(self))
         return o
 
     def save(self):
@@ -475,6 +555,10 @@ class OptionsDialog(QDialog):
         s.setValue("convert/full_check", self.full.isChecked())
         s.setValue("convert/keep_dates", self.dates.isChecked())
         s.setValue("convert/jxl_lossless", self.jxl.isChecked())
+        s.setValue("convert/max_edge", self.edge.currentData() or 0)
+        s.setValue("convert/max_height", self.height.currentData() or 0)
+        s.setValue("convert/strip", self.strip.isChecked())
+        s.setValue("convert/normalize", self.norm.isChecked())
 
 
 def options_dialog(win, paths):
@@ -488,3 +572,70 @@ def options_dialog(win, paths):
         return None
     return start(win, paths, dlg.target(), opts.remove_original, opts)
 
+
+# -- combine into one PDF -----------------------------------------------------------------
+
+class CombineDialog(QDialog):
+    PAGES = (("fit", "Same size as each picture"), ("a4", "A4"), ("letter", "Letter"))
+
+    def __init__(self, parent, paths):
+        super().__init__(parent)
+        self.setWindowTitle("Combine into one PDF" if len(paths) > 1 else "Make a PDF")
+        s = _settings()
+        lay = QVBoxLayout(self)
+        n = len(paths)
+        lab = QLabel(("%d files, one after another in name order (1, 2, … 10)." % n) if n > 1
+                     else os.path.basename(paths[0]))
+        lab.setWordWrap(True)
+        lay.addWidget(lab)
+        form = QFormLayout()
+        self.name = QLineEdit(self.default_name(paths))
+        form.addRow("Name:", self.name)
+        self.page = QComboBox()
+        for key, label in self.PAGES:
+            self.page.addItem(label, key)
+        self.page.setCurrentIndex(max(0, self.page.findData(str(s.value("convert/pdf_page", "fit")))))
+        if any(convert.kind_of(p) == "image" for p in paths):
+            form.addRow("Page size for pictures:", self.page)
+        lay.addLayout(form)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.button(QDialogButtonBox.Ok).setText("Make PDF")
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+        self.resize(420, 10)
+
+    @staticmethod
+    def default_name(paths):
+        if len(paths) == 1:
+            return os.path.splitext(os.path.basename(paths[0]))[0] + ".pdf"
+        folder = os.path.basename(os.path.dirname(paths[0]).rstrip("/\\")) or "Combined"
+        return folder + ".pdf"
+
+
+def combine_dialog(win, paths):
+    paths = sorted(paths, key=lambda p: _natural(os.path.basename(p)))
+    dlg = CombineDialog(win, paths)
+    if dlg.exec() != QDialog.Accepted:
+        return None
+    name = dlg.name.text().strip() or CombineDialog.default_name(paths)
+    if not name.lower().endswith(".pdf"):
+        name += ".pdf"
+    name = name.replace("/", "-").replace("\\", "-")
+    page = dlg.page.currentData()
+    _settings().setValue("convert/pdf_page", page)
+    dest = os.path.join(os.path.dirname(paths[0]), name)
+    target = convert.Target("combine", "pdf", "PDF", "pdf", removable=False)
+
+    def runner(_path, job, progress):
+        return convert.combine_pdf(paths, dest, job, page=page, progress=progress)
+    dlg = ProgressWindow(win, [dest], target, convert.Options(), runner=runner,
+                         title="Making “%s”" % os.path.basename(dest))
+    dlg.show()
+    dlg.begin()
+    return dlg
+
+
+def _natural(name):
+    import re
+    return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", name)]
