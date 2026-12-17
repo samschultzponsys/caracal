@@ -500,7 +500,11 @@ class PreviewPane(QFrame):
             return
         path = res["path"]
         mt = self.mime.mimeTypeForFile(path, QMimeDatabase.MatchExtension)
-        rows = [("Type", "File folder" if res["is_dir"] else mt.comment() or mt.name())]
+        kind = mt.comment() or mt.name()
+        if pth.WINDOWS and not res["is_dir"]:
+            from caracal.win import look
+            kind = look.type_name(os.path.splitext(path)[1][1:]) or kind
+        rows = [("Type", "File folder" if res["is_dir"] else kind)]
         if res.get("video"):
             v = res["video"]
             if v.get("length"):

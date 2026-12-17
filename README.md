@@ -83,14 +83,36 @@ A separate Windows app built from the same code. Download
 `caracal-windows-X.Y-setup.exe` from
 [Releases](https://github.com/samschultzponsys/caracal/releases) and run it. It installs
 for your account only, into `%LOCALAPPDATA%\Programs\Caracal`, with no admin prompt.
-It runs on Windows 10 and 11 (64-bit). Setup offers three options:
+It runs on Windows 10 and 11 (64-bit). Setup offers four options:
 
 - a desktop shortcut;
 - start in the tray at sign-in (on by default);
-- open folders in Caracal instead of File Explorer (off by default).
+- open folders in Caracal instead of File Explorer (off by default);
+- offer Caracal Notepad in Open with for text files (on by default; it doesn't take over
+  any file type).
 
-Uninstall it from Settings → Apps. Uninstalling removes Caracal's start-at-sign-in
-entry and gives folders back to File Explorer.
+Updates keep whatever you've since switched on or off in Caracal. Uninstall it from
+Settings → Apps. Uninstalling removes Caracal's start-at-sign-in entry, its Open with
+entries, and gives folders back to File Explorer.
+
+**Looks like Windows.** Caracal uses Windows' own style and colours (light, dark and
+your accent colour), and the icons File Explorer shows: file types, folders, drives,
+This PC, Network, the Recycle Bin and your Documents, Downloads and other folders, plus
+program and shortcut icons on local drives. Command icons come from Windows' icon font.
+The Type column uses Windows' names ("Text Document"). An icon pack picked in
+Preferences → Appearance, or icons in the theme folder, replace them.
+
+**Opening files.** Double-clicking a file opens it in the app Windows is set to use for
+it. Right-click → **Open with** lists the apps Windows offers for that type, default
+first. **Choose another app…** opens Windows' own chooser, with **Always** and **Just
+once**. Windows only lets you pick default apps yourself: to make Caracal Notepad the
+default, use Notepad → Tools → Make Caracal Notepad the default (it opens Settings →
+Default apps → Caracal), or choose it with **Always**. To open text files in Caracal
+Notepad from Caracal anyway, turn on Preferences → Features → Notepad → Open text files
+in Caracal Notepad.
+
+**Dragging files out.** Files dragged from Caracal carry the same data as a drag from
+File Explorer, so mail, chat, browsers, Office and the desktop take them as files.
 
 **Replacing File Explorer.** Turn on **Preferences → General → Open folders in Caracal
 instead of File Explorer**, or tick it during setup. Double-clicked folders and drives,
@@ -150,7 +172,9 @@ pointing at the new version, and starts Caracal again.
 | Replace the default file manager | ✓ (`xdg-mime` + FileManager1) | ✓ for folders, drives and Win+E (opt-in) |
 | Open/Save dialogs in other apps | ✓ (portal) | — (Windows doesn't allow it) |
 | Trash | freedesktop Trash, browsable in Explorer | Recycle Bin (Recycle Bin in the nav pane opens Windows' view) |
-| Open with | Caracal's app list | Windows' "How do you want to open this?" |
+| Open with | Caracal's app list | Windows' apps for the type, and Windows' chooser with Always / Just once |
+| Icons and type names | your desktop's icon theme | File Explorer's icons and type names (Windows 11 style, your accent colour) |
+| Drag files to other apps | ✓ | ✓ (the same drag data as File Explorer) |
 | System tray, notifications, start at login, single instance | ✓ | ✓ |
 | In-app updates | `dnf` / `apt` through the helper | the installer, run quietly |
 | Going back to the previous version | ✓ | — (run an older setup from Releases) |

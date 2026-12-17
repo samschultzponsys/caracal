@@ -569,15 +569,18 @@ def fix_tree(view):
     (|  |  | before a nested folder). Draw the branch area without the selection state."""
     if not WINDOWS:
         return
-    from PySide6.QtWidgets import QProxyStyle, QStyle, QStyleOption
-    base = view.style()
-    if base.name().lower() != "windows11":
+    from PySide6.QtWidgets import QApplication, QProxyStyle, QStyle, QStyleOptionViewItem
+    # the view's own style() is the style-sheet wrapper by now: ask the application's
+    if QApplication.style().name().lower() != "windows11":
         return
 
     class TreeStyle(QProxyStyle):
+        # Windows 11 draws the accent bar in PE_PanelItemViewRow, which QTreeView paints
+        # once per indent level: keep only the leftmost one, like File Explorer.
         def drawPrimitive(self, el, opt, painter, widget=None):
-            if el == QStyle.PE_IndicatorBranch and opt.state & QStyle.State_Selected:
-                o = QStyleOption(opt)
+            if el == QStyle.PE_PanelItemViewRow and opt.state & QStyle.State_Selected and \
+                    opt.rect.left() > 0:
+                o = QStyleOptionViewItem(opt)
                 o.state = o.state & ~QStyle.State_Selected
                 return super().drawPrimitive(el, o, painter, widget)
             return super().drawPrimitive(el, opt, painter, widget)
@@ -587,13 +590,32 @@ def fix_tree(view):
     view.setStyle(style)
 
 
-def plain_button(button):
-    """Coloured buttons (the ribbon's File tab) lose their background in the Windows 11
-    style: draw them with the classic Windows style, which honours style sheets."""
+def accent_button(button):
+    """The ribbon's File tab: Qt's Windows 11 style ignores its accent background (white
+    text on white), so it paints itself: accent fill, white text, like File Explorer's."""
     if not WINDOWS:
         return
-    from PySide6.QtWidgets import QStyleFactory
-    style = QStyleFactory.create("windowsvista") or QStyleFactory.create("Fusion")
-    if style is not None:
-        style.setParent(button)
-        button.setStyle(style)
+    from PySide6.QtCore import QEvent, QObject, Qt
+    from PySide6.QtGui import QColor, QPainter
+
+    class Painter(QObject):
+        def eventFilter(self, obj, ev):
+            if ev.type() != QEvent.Paint:
+                return False
+            from caracal.explorer import theme
+            t = theme.get()
+            c = QColor(t.data.get("accent") or DEFAULT_ACCENT)
+            menu = obj.menu()
+            if obj.isDown() or (menu is not None and menu.isVisible()):
+                c = c.darker(120)
+            elif obj.underMouse():
+                c = c.lighter(112)
+            p = QPainter(obj)
+            p.fillRect(obj.rect(), c)
+            p.setPen(QColor("#000000" if t.high_contrast() else "#FFFFFF"))
+            p.setFont(obj.font())
+            p.drawText(obj.rect(), Qt.AlignCenter, obj.text())
+            p.end()
+            return True
+    button.setAttribute(Qt.WA_Hover)
+    button.installEventFilter(Painter(button))
