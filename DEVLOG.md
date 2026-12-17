@@ -2,6 +2,30 @@
 
 Working notes for the next session. Newest first.
 
+
+## 2026-12-17 — v5.2: Windows index encryption (DPAPI)
+
+Sam asked for index encryption on Windows with DPAPI.
+- caracal/win/dpapi.py: CryptProtectData/CryptUnprotectData via ctypes (CurrentUser,
+  UI forbidden, fixed entropy "Caracal search index key v1").
+- indexstore on Windows: runtime_dir() = data_dir()/session (no RAM folder there);
+  keyring_available() = DPAPI; load_key() -> _load_key_dpapi(): 32 random bytes,
+  DPAPI blob in data_dir()/index.key, written via .tmp + replace and read back before
+  use; an unreadable blob (another account) means a new key (old snapshot dropped, as
+  after a keyring reset). forget_key() deletes it. Same AES-256-GCM chunk format as Linux.
+- end_session() (Windows, encrypted/memory): wipes the working copy; called by
+  IndexManager.stop() after the last save() and after closing its read-only
+  connection. Also app.aboutToQuit -> index.stop() unless quit() already did it (logoff).
+  prepare() drops a leftover working copy without the SQLite header (zeroed by _wipe but
+  not deletable because a handle was still open).
+- "memory" on Windows = not kept after Caracal closes. Preferences labels/tooltip and
+  describe() say so. Default mode stays "encrypted" (existing Windows users' plain
+  index is migrated in and wiped by the existing logic).
+- cryptography (51.0.1) is now bundled in the Windows build (was excluded).
+- Tests: tests/test_indexstore.py WindowsIndexStoreTests (fake DPAPI, compat.WINDOWS
+  patched); the Windows smoke test does a real DPAPI round trip and the encrypted lifecycle.
+Open: if a second process held the working copy open at quit, it's zeroed but stays as
+a file until the next start (then dropped).
 ## 2026-12-17 — v5.1: version number → What's new + update check
 
 Sam: "clicking the version in the bottom left should trigger a whats new and update if ones
@@ -181,7 +205,7 @@ must compare the two." Also: avoid Actions artifacts (free tier, may go private)
   setup and rewrites SHA256SUMS on the release (download, append, --clobber). No
   artifacts.
 Open / not done: never tried by a person on real Windows (only the CI runner,
-offscreen). No index encryption on Windows (DPAPI would fit). No rollback, no
+offscreen). (Index encryption on Windows: done in 5.2.) No rollback, no
 desktop search integration, no FTP/cloud/offline copies/backups/sharing/watchdog on
 Windows. Wake-on-LAN and "only on these networks" have no UI for mapped drives.
 Network browsing (BrowseDialog) relies on WS-Discovery only; avahi/smbclient aren't

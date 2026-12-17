@@ -115,6 +115,16 @@ sign-in, and passwords go into Windows Credential Manager. Caracal itself stores
 **Where things are kept.** Settings go in the registry under `HKCU\Software\caracal`.
 Caches, the search index, themes and crash logs go in `%LOCALAPPDATA%\Caracal`.
 
+**Encrypted search index.** By default the index is encrypted on disk with AES-256-GCM,
+the same as on Linux. Its key is protected by Windows (DPAPI), so only your Windows
+account can unlock it, and Caracal stores no password. Windows has no RAM-only folder
+like Linux's, so while Caracal runs the working copy sits in
+`%LOCALAPPDATA%\Caracal\data\caracal\session`. When Caracal closes, it saves the
+encrypted copy and overwrites and deletes the working copy. If Caracal crashes, the
+working copy is used and wiped the next time. Preferences → Search → Index storage also
+offers **Don't keep it** (wiped on close, rebuilt at the next start) and **Not
+encrypted**.
+
 **Updates.** These work like on Linux: the version number gets a green dot, and
 **Install** downloads the new setup, checks it against `SHA256SUMS`, and runs it quietly.
 The installer closes Caracal, replaces the old files, keeps your shortcuts and switches
@@ -127,7 +137,8 @@ pointing at the new version, and starts Caracal again.
 | Install | RPM / DEB (system-wide) | `caracal-windows-X.Y-setup.exe` (your account, no admin) |
 | Explorer window: views, tabs, split view, compare, quick look, batch rename, tags, folder sizes, archives, space map, themes, shortcuts | ✓ | ✓ |
 | Caracal Notepad | ✓ | ✓ |
-| Instant search (index, search as you type) | ✓ | ✓ (the index is stored in AppData; no keyring encryption yet) |
+| Instant search (index, search as you type) | ✓ | ✓ |
+| Encrypted search index | ✓ (key in the desktop keyring; working copy in RAM) | ✓ (key protected by Windows DPAPI; the working copy in your profile is wiped when Caracal closes) |
 | Search from the desktop (KRunner, GNOME, file manager menus) | ✓ | — |
 | Map SMB / NFS drives | systemd mount units, with connect on first access, idle disconnect and Kerberos | Windows drive letters through Windows' own drive mapping (reconnect at sign-in) |
 | SFTP / WebDAV | ✓ (sshfs, rclone) | ✓ (SSHFS-Win, WebClient) |
@@ -317,8 +328,9 @@ in the tray menu and under Network in Explorer.
   right-click → Show in navigation pane); map SMB/NFS drives and add SFTP/FTP/WebDAV
   locations straight from its right-click menu.
 - **Encrypted search index:** on disk it's only an AES-256-GCM encrypted file with the key in
-  your desktop keyring; the working copy stays in memory while you're logged in. Or keep it
-  in memory only, or unencrypted (Preferences → Search → Index storage).
+  your desktop keyring (on Windows, protected by DPAPI for your account); the working copy
+  stays in memory while you're logged in. Or keep it in memory only, or unencrypted
+  (Preferences → Search → Index storage).
 - **Search box:** press Enter to search (or turn on *Search as I type* in Preferences →
   Explorer).
 - **Indexed network folders open instantly** from the index while the live listing refreshes

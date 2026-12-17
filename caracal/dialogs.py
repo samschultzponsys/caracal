@@ -605,11 +605,21 @@ class PreferencesDialog(QDialog):
         self.storage = _combo((("encrypted", "Encrypted (key in my keyring)"),
                                ("memory", "In memory only (rebuilt after each login)"),
                                ("plain", "Not encrypted")), indexstore.chosen_mode())
-        self.storage.setToolTip(
-            "The index holds the names (and, if enabled, the contents) of files on your "
-            "indexed drives. Encrypted: on disk it's unreadable without the key in your "
-            "desktop keyring, and the working copy stays in memory. In memory only: nothing "
-            "is written to disk at all.")
+        if compat.WINDOWS:
+            self.storage.setItemText(0, "Encrypted (key protected by Windows)")
+            self.storage.setItemText(1, "Don't keep it (wiped when Caracal closes)")
+            self.storage.setToolTip(
+                "The index holds the names (and, if enabled, the contents) of files on your "
+                "indexed drives. Encrypted: on disk it's unreadable without a key that only "
+                "your Windows account can unlock (DPAPI); while Caracal runs a working copy "
+                "sits in your profile and is wiped when Caracal closes. Don't keep it: the "
+                "index is rebuilt each time Caracal starts.")
+        else:
+            self.storage.setToolTip(
+                "The index holds the names (and, if enabled, the contents) of files on your "
+                "indexed drives. Encrypted: on disk it's unreadable without the key in your "
+                "desktop keyring, and the working copy stays in memory. In memory only: "
+                "nothing is written to disk at all.")
         storage_note = QLabel(indexstore.describe() + (("\n⚠ " + indexstore.note())
                                                        if indexstore.note() else ""))
         storage_note.setWordWrap(True)

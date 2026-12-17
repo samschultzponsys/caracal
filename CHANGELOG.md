@@ -2,6 +2,11 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [5.2] - 2026-12-17
+
+### Added
+- **Windows: the search index is encrypted.** It's encrypted on disk the same way as on Linux. The key is protected by Windows for your account (DPAPI), so no one else can read it, even with the disk in another computer. Caracal saves the encrypted copy and wipes its working copy when it closes. Existing unencrypted indexes are moved in and the old file is wiped. Preferences → Search → Index storage also offers **Don't keep it** (rebuilt each start) and **Not encrypted**.
+
 ## [5.1] - 2026-12-17
 
 ### Changed

@@ -136,3 +136,112 @@ class IndexStoreTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _fake_protect(data, entropy=b""):
+    """Stand-in for DPAPI: reversible, and tied to a fake "account" so a key file from
+    another account fails to unlock."""
+    return b"ACCT1" + bytes(b ^ 0x5A for b in data)
+
+
+def _fake_unprotect(data, entropy=b""):
+    if not data.startswith(b"ACCT1"):
+        raise OSError("not this account's data")
+    return bytes(b ^ 0x5A for b in data[5:])
+
+
+@unittest.skipUnless(indexstore.crypto_available(), "python3-cryptography not installed")
+class WindowsIndexStoreTests(unittest.TestCase):
+    """The Windows rules, run on Linux: the key kept with DPAPI (faked), the working copy
+    in the profile and wiped by end_session()."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.patches = [
+            mock.patch.dict(os.environ, {"XDG_DATA_HOME": os.path.join(self.tmp, "data"),
+                                         "XDG_CONFIG_HOME": os.path.join(self.tmp, "config")}),
+            mock.patch("caracal.compat.WINDOWS", True),
+            mock.patch("caracal.win.dpapi.available", lambda: True),
+            mock.patch("caracal.win.dpapi.protect", _fake_protect),
+            mock.patch("caracal.win.dpapi.unprotect", _fake_unprotect),
+        ]
+        for p in self.patches:
+            p.start()
+        indexstore._state.update(mode=None, note="")
+
+    def tearDown(self):
+        for p in reversed(self.patches):
+            p.stop()
+        indexstore._state.update(mode=None, note="")
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _write_db(self, path, value):
+        con = sqlite3.connect(path)
+        con.execute("CREATE TABLE IF NOT EXISTS t(v TEXT)")
+        con.execute("INSERT INTO t VALUES(?)", (value,))
+        con.commit()
+        con.close()
+
+    def test_encrypted_lifecycle(self):
+        self.assertEqual(indexstore.effective_mode(), "encrypted")
+        rt = indexstore.active_path()
+        self.assertTrue(rt.startswith(os.path.join(self.tmp, "data")))
+        self._write_db(rt, "secret-file-name.docx")
+        self.assertTrue(indexstore.save())
+        with open(indexstore.encrypted_path(), "rb") as fh:
+            self.assertNotIn(b"secret-file-name", fh.read())
+        with open(indexstore.key_file(), "rb") as fh:
+            raw = fh.read()
+        self.assertTrue(raw.startswith(b"ACCT1"))          # stored protected, never raw
+        indexstore.end_session()
+        self.assertFalse(os.path.exists(rt))               # nothing readable left behind
+        # next start: decrypted back into the working copy
+        indexstore._state.update(mode=None, note="")
+        rt2 = indexstore.active_path()
+        con = sqlite3.connect(rt2)
+        self.assertEqual(con.execute("SELECT v FROM t").fetchall(), [("secret-file-name.docx",)])
+        con.close()
+
+    def test_old_plain_index_moves_in_and_is_wiped(self):
+        os.makedirs(indexstore.data_dir(), exist_ok=True)
+        self._write_db(indexstore.plain_path(), "old")
+        self.assertEqual(indexstore.effective_mode(), "encrypted")
+        self.assertFalse(os.path.exists(indexstore.plain_path()))
+        con = sqlite3.connect(indexstore.active_path())
+        self.assertEqual(con.execute("SELECT v FROM t").fetchall(), [("old",)])
+        con.close()
+
+    def test_key_from_another_account_starts_over(self):
+        os.makedirs(indexstore.data_dir(), exist_ok=True)
+        with open(indexstore.key_file(), "wb") as fh:
+            fh.write(b"OTHERACCOUNTKEY")
+        key = indexstore.load_key(create=True)
+        self.assertEqual(len(key), 32)
+        self.assertEqual(indexstore.load_key(), key)
+
+    def test_zeroed_leftover_working_copy_is_dropped(self):
+        rt = indexstore.runtime_path()
+        os.makedirs(os.path.dirname(rt), exist_ok=True)
+        with open(rt, "wb") as fh:
+            fh.write(b"\0" * 4096)
+        self.assertEqual(indexstore.effective_mode(), "encrypted")
+        con = sqlite3.connect(indexstore.active_path())
+        con.execute("CREATE TABLE x(a)")         # a usable database again
+        con.close()
+
+    def test_memory_mode_wipes_on_quit(self):
+        indexstore.set_chosen_mode("memory")
+        self.assertEqual(indexstore.effective_mode(), "memory")
+        rt = indexstore.active_path()
+        self._write_db(rt, "x")
+        indexstore.end_session()
+        self.assertFalse(os.path.exists(rt))
+        self.assertFalse(os.path.exists(indexstore.encrypted_path()))
+
+    def test_forget_key_and_describe(self):
+        indexstore.load_key(create=True)
+        self.assertTrue(os.path.exists(indexstore.key_file()))
+        indexstore.forget_key()
+        self.assertFalse(os.path.exists(indexstore.key_file()))
+        indexstore._state.update(mode=None, note="")
+        self.assertIn("protected by Windows", indexstore.describe())

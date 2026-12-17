@@ -56,8 +56,10 @@ def encrypted_path():
 
 
 def runtime_dir():
-    if compat.WINDOWS:          # no RAM-backed per-user folder: the index stays in AppData
-        return None
+    if compat.WINDOWS:
+        # Windows has no RAM-backed per-user folder: the working copy lives in the profile
+        # while Caracal runs and end_session() wipes it on quit (see end_session)
+        return os.path.join(data_dir(), "session")
     rt = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % compat.getuid()
     return os.path.join(rt, "caracal") if os.path.isdir(rt) else None
 
@@ -116,7 +118,46 @@ def crypto_available():
 
 
 def keyring_available():
+    if compat.WINDOWS:
+        from caracal.win import dpapi
+        return dpapi.available()
     return shutil.which("secret-tool") is not None
+
+
+def key_file():
+    """Windows: the index key, encrypted with DPAPI for this Windows account."""
+    return os.path.join(data_dir(), "index.key")
+
+
+def _load_key_dpapi(create):
+    from caracal.win import dpapi
+    path = key_file()
+    try:
+        with open(path, "rb") as fh:
+            key = dpapi.unprotect(fh.read())
+        if len(key) == 32:
+            return key
+    except FileNotFoundError:
+        pass
+    except OSError:
+        # another account's key (copied profile) or damage: a new key, the old snapshot is
+        # then unreadable and gets rebuilt like after a keyring reset
+        pass
+    if not create:
+        return None
+    try:
+        key = os.urandom(32)
+        blob = dpapi.protect(key)
+        os.makedirs(data_dir(), mode=0o700, exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "wb") as fh:
+            fh.write(blob)
+        os.replace(tmp, path)
+        # read it back: proves Windows can unlock it before we encrypt with it
+        with open(path, "rb") as fh:
+            return key if dpapi.unprotect(fh.read()) == key else None
+    except OSError:
+        return None
 
 
 def _secret_tool(args, data=None, timeout=60):
@@ -127,7 +168,10 @@ def _secret_tool(args, data=None, timeout=60):
 
 def load_key(create=False):
     """The 32-byte index key from the keyring; a new one is made and stored if asked.
-    Returns None if the keyring can't be used (locked, absent, refused)."""
+    Returns None if the keyring can't be used (locked, absent, refused). On Windows the
+    key is kept with DPAPI instead (only this Windows account can unlock it)."""
+    if compat.WINDOWS:
+        return _load_key_dpapi(create)
     if not keyring_available():
         return None
     try:
@@ -151,6 +195,12 @@ def load_key(create=False):
 
 
 def forget_key():
+    if compat.WINDOWS:
+        try:
+            os.remove(key_file())
+        except OSError:
+            pass
+        return
     if keyring_available():
         try:
             _secret_tool(["clear"] + KEY_ATTRS)
@@ -298,12 +348,11 @@ def prepare():
     chosen = chosen_mode()
     rt = runtime_path()
     if chosen != "plain" and rt is None:
-        _state.update(mode="plain", note=(
-            "On Windows the index is kept in your user profile (AppData), which only your "
-            "account can read." if compat.WINDOWS else
-            "No private memory folder ($XDG_RUNTIME_DIR) on "
-            "this system, so the index can't be kept out of the disk."))
+        _state.update(mode="plain", note="No private memory folder ($XDG_RUNTIME_DIR) on "
+                      "this system, so the index can't be kept out of the disk.")
         return
+    if compat.WINDOWS and rt and os.path.exists(rt) and not _is_sqlite(rt):
+        _wipe(rt)          # a working copy end_session() zeroed but couldn't delete
     if chosen == "plain":
         _state.update(mode="plain", note="")
         if rt and os.path.exists(rt) and not os.path.exists(plain_path()):
@@ -322,9 +371,13 @@ def prepare():
             # store one either, so then we fall back to memory and keep the snapshot.
             key = load_key(create=True)
             if key is None:
-                _state.update(mode="memory", note="The keyring couldn't be used (locked, not "
-                              "running, or secret-tool missing), so this session keeps the "
-                              "index in memory only. Nothing unencrypted is written to disk.")
+                _state.update(mode="memory", note=(
+                    "Windows couldn't protect the index key, so this session's index is "
+                    "wiped when Caracal closes instead of being saved encrypted."
+                    if compat.WINDOWS else
+                    "The keyring couldn't be used (locked, not "
+                    "running, or secret-tool missing), so this session keeps the "
+                    "index in memory only. Nothing unencrypted is written to disk."))
             else:
                 _state.update(mode="encrypted", note="")
                 if not os.path.exists(rt) and os.path.exists(encrypted_path()):
@@ -344,6 +397,25 @@ def prepare():
             os.remove(encrypted_path())
     if _state["mode"] == "encrypted" and os.path.exists(rt) and not os.path.exists(encrypted_path()):
         save()
+
+
+def _is_sqlite(path):
+    try:
+        with open(path, "rb") as fh:
+            return fh.read(16) == b"SQLite format 3\x00"
+    except OSError:
+        return False
+
+
+def end_session():
+    """Windows only (Linux's RAM folder is cleared at logout): after the last save(), wipe
+    the working copy so nothing readable stays on disk while Caracal isn't running. Call
+    with every connection to the index closed."""
+    if not compat.WINDOWS or _state["mode"] not in ("encrypted", "memory"):
+        return
+    rt = runtime_path()
+    if rt:
+        _wipe(rt)
 
 
 def save():
@@ -401,9 +473,15 @@ def switch(mode):
 def describe():
     """One line for the UI about where the index is and how it's protected."""
     mode = effective_mode()
-    text = {"encrypted": "Encrypted on disk (key in your keyring); working copy in memory",
-            "memory": "In memory only — nothing on disk; rebuilt after each login",
-            "plain": "Not encrypted (stored in %s)" % plain_path()}[mode]
+    if compat.WINDOWS:
+        text = {"encrypted": "Encrypted on disk (key protected by Windows for your account); "
+                             "the working copy is wiped when Caracal closes",
+                "memory": "Not kept: wiped when Caracal closes, rebuilt the next time",
+                "plain": "Not encrypted (stored in %s)" % plain_path()}[mode]
+    else:
+        text = {"encrypted": "Encrypted on disk (key in your keyring); working copy in memory",
+                "memory": "In memory only — nothing on disk; rebuilt after each login",
+                "plain": "Not encrypted (stored in %s)" % plain_path()}[mode]
     when = ""
     if mode == "encrypted" and os.path.exists(encrypted_path()):
         when = " · last saved %s" % time.strftime("%H:%M", time.localtime(

@@ -185,6 +185,45 @@ def run():
     spin(1000)
     if ctl is not None:
         ctl.index.stop()
+
+    def index_encryption():
+        """The real DPAPI and the encrypted index lifecycle (after the app's own index
+        stopped and wiped its working copy)."""
+        import sqlite3
+        from caracal import indexstore
+        from caracal.win import dpapi
+        if sys.platform != "win32":
+            return
+        if dpapi.unprotect(dpapi.protect(b"caracal")) != b"caracal":
+            raise AssertionError("DPAPI round trip")
+        if not indexstore.crypto_available():
+            raise AssertionError("cryptography is missing from the build")
+        indexstore._state.update(mode=None, note="")
+        indexstore.set_chosen_mode("encrypted")
+        if indexstore.effective_mode() != "encrypted":
+            raise AssertionError("mode %s: %s" % (indexstore.effective_mode(), indexstore.note()))
+        rt = indexstore.active_path()
+        con = sqlite3.connect(rt)
+        con.execute("CREATE TABLE IF NOT EXISTS smoke(v TEXT)")
+        con.execute("INSERT INTO smoke VALUES('smoke-secret-name')")
+        con.commit()
+        con.close()
+        if not indexstore.save():
+            raise AssertionError("save failed")
+        with open(indexstore.encrypted_path(), "rb") as fh:
+            if b"smoke-secret-name" in fh.read():
+                raise AssertionError("snapshot isn't encrypted")
+        indexstore.end_session()
+        if os.path.exists(rt):
+            raise AssertionError("working copy left behind")
+        indexstore._state.update(mode=None, note="")
+        con = sqlite3.connect(indexstore.active_path())
+        rows = con.execute("SELECT v FROM smoke").fetchall()
+        con.close()
+        if rows != [("smoke-secret-name",)]:
+            raise AssertionError("not restored: %r" % rows)
+        indexstore.end_session()
+    step("index encryption (DPAPI)", index_encryption)
     if errors:
         say("\nSMOKE TEST FAILED (%d problem%s):\n" % (len(errors), "" if len(errors) == 1 else "s"))
         for e in errors:

@@ -156,6 +156,7 @@ def main(argv=None):
 
     server.newConnection.connect(on_connection)
     app.aboutToQuit.connect(ctl.save_session)
+    app.aboutToQuit.connect(lambda: None if ctl._quitting else ctl.index.stop())
     app.commitDataRequest.connect(lambda *_a: ctl.save_session())
     QTimer.singleShot(0, lambda: handle(message))
     return app.exec()

@@ -306,6 +306,14 @@ class IndexManager(QObject):
         self.worker.join(timeout=10)
         from caracal import indexstore
         indexstore.save()
+        ro = getattr(self, "_ro", None)
+        if ro is not None:
+            try:
+                ro.close()
+            except Exception:
+                pass
+            self._ro = None
+        indexstore.end_session()      # Windows: wipe the working copy (encrypted/memory)
 
     def _work(self):
         while not self._stop.is_set():

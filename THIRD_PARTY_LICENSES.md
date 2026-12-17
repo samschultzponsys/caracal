@@ -52,6 +52,7 @@ The Windows installer (`caracal-windows-X.Y-setup.exe`) bundles these, unmodifie
 | Python 3.13 runtime | Runtime | PSF-2.0 | Shipped inside the app folder by PyInstaller. |
 | Qt 6 and PySide6 / Shiboken6 | GUI toolkit | LGPL-3.0-only | Shipped as separate, unmodified DLLs and `.pyd` files in `_internal\`, so you can replace them with any compatible build. Source: https://download.qt.io/ and https://code.qt.io/. |
 | PyYAML | Full YAML check in Caracal Notepad | MIT | |
+| cryptography | Encrypting the search index (AES-256-GCM) | Apache-2.0 OR BSD-3-Clause | Includes OpenSSL (Apache-2.0). |
 | SQLite | Search index | Public domain | Part of the bundled Python. |
 | OpenSSL (via Python and Qt) | HTTPS for update checks | Apache-2.0 | |
 | PyInstaller bootloader | Starts `Caracal.exe` | GPL-2.0-or-later with the bootloader exception | The exception allows distributing it with programs under any license. |

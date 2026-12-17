@@ -20,11 +20,12 @@ a = Analysis(
         (os.path.join(ROOT, "THIRD_PARTY_LICENSES.md"), "."),
     ],
     hiddenimports=["PySide6.QtSvg", "PySide6.QtMultimedia", "PySide6.QtPrintSupport",
-                   "caracal.win.smoke", "yaml"],
+                   "caracal.win.smoke", "yaml",
+                   "cryptography.hazmat.primitives.ciphers.aead"],
     excludes=["tkinter", "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets",
               "PySide6.Qt3DCore", "PySide6.QtQuick", "PySide6.QtQml", "PySide6.QtCharts",
               "PySide6.QtDataVisualization", "PySide6.QtBluetooth", "PySide6.QtSql",
-              "PySide6.QtTest", "PySide6.QtDesigner", "gi", "cryptography"],
+              "PySide6.QtTest", "PySide6.QtDesigner", "gi"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)
