@@ -106,6 +106,9 @@ FEATURES = (
     Feature("features/photo_date_rename", "Tools", "Rename photos by the date they were taken",
             "Adds a Photo date tab to Rename (select several files → F2), and {taken} / {time} "
             "to numbered names."),
+    Feature("features/desktop_look", "Tools", "Save and apply the desktop look",
+            "Preferences → Backup and sync: save this computer's theme, icons, title bars, "
+            "start button and wallpaper, and apply them on another computer."),
     Feature("features/command_search", "Tools", "Command search (Ctrl+Shift+P)",
             "Type a few letters to run any command, open a folder, drive, tag or setting."),
     Feature("features/duplicate_finder", "Tools", "Find duplicate files",

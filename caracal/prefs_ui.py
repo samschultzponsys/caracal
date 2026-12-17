@@ -307,6 +307,59 @@ class BackupPage:
                               "settings: Caracal reads the file when it starts (if it changed) "
                               "and writes it when you click OK here and when Caracal quits.")
         self.parts = [self.what, self.sync_box]
+        from caracal import compat, features
+        if not compat.WINDOWS and features.on("features/desktop_look", settings):
+            self.parts.append(self._look_group())
+
+    def _look_group(self):
+        from caracal import desktop_look as dl
+        dk = dl.desktop()
+        here = QLabel("This computer: %s%s" % (
+            dl.DESKTOP_NAMES.get(dk, dk),
+            "" if dk != "other" else " — only KDE Plasma and GNOME can be saved and applied; "
+            "saved looks can still be opened for reference"))
+        here.setWordWrap(True)
+        self.look_themes = QCheckBox("Include themes and pictures from my home folder")
+        self.look_themes.setChecked(True)
+        self.look_themes.setToolTip("Icon packs, colour schemes, title bar themes, wallpaper and "
+                                    "the start button image, so the other computer gets them "
+                                    "too. Themes installed with the system are listed by "
+                                    "package name instead.")
+        btns = QWidget()
+        bl = QHBoxLayout(btns)
+        bl.setContentsMargins(0, 0, 0, 0)
+        save = QPushButton("Save this computer's look…")
+        save.clicked.connect(self._look_save)
+        cmp_ = QPushButton("Compare or apply a saved look…")
+        cmp_.clicked.connect(self._look_open)
+        undo = QPushButton("Undo last apply…")
+        undo.clicked.connect(self._look_undo)
+        undo.setEnabled(bool(dl.backups()))
+        self.look_undo = undo
+        save.setEnabled(dk != "other")
+        for b in (save, cmp_, undo):
+            bl.addWidget(b)
+        bl.addStretch(1)
+        return group("Desktop look (themes, icons, title bars, start button)",
+                     [(None, here), (None, self.look_themes), (None, btns)],
+                     "Save how this desktop looks — global theme, colours, Plasma or GTK theme, "
+                     "icons, mouse pointer, fonts, title bar theme, buttons and clicks, start "
+                     "button image, wallpaper and, if you want, the whole panel layout — then "
+                     "open the file on another computer to see what differs and apply what "
+                     "you tick. Nothing changes until you press Apply.")
+
+    def _look_save(self):
+        from caracal import look_ui
+        look_ui.save_look(self.dialog, self.look_themes.isChecked())
+
+    def _look_open(self):
+        from caracal import desktop_look as dl, look_ui
+        look_ui.open_look(self.dialog)
+        self.look_undo.setEnabled(bool(dl.backups()))
+
+    def _look_undo(self):
+        from caracal import look_ui
+        look_ui.undo_last(self.dialog)
 
     def _chosen(self, boxes):
         return [k for k, cb in boxes.items() if cb.isChecked()]

@@ -814,6 +814,39 @@ you're on back to the defaults (saved when you press OK).
   views, saved searches, tag colours; pick which) and an optional **sync file** on a network
   drive that keeps several computers' settings the same. Window positions, open windows,
   recent files and the search index always stay on each computer.
+  Also **Desktop look** (below).
+
+### Desktop look: make two computers look the same
+
+Preferences → Backup and sync → **Desktop look** saves how the whole desktop looks — not
+just Caracal — to one `.zip` file, and applies it on another computer. Works on KDE Plasma
+and GNOME.
+
+| | KDE Plasma | GNOME |
+|---|---|---|
+| Theme | global theme, colours, accent colour, Plasma style, application style, Kvantum theme, GTK apps theme, splash screen | GTK theme, light/dark, accent colour, shell theme |
+| Icons and pointer | icon theme, mouse pointer and size | same |
+| Window title bars | title bar theme, which buttons sit left/right, border size, theme options (Breeze/Aurorae/Klassy), double/middle-click actions | title bar theme, button layout, click actions |
+| Fonts | all fonts, smoothing, forced DPI | fonts, smoothing, text scaling |
+| Start menu, panel, wallpaper | start button image and text, wallpaper, optionally the whole panel layout | wallpaper, enabled extensions, extension settings (ArcMenu / Dash to Panel start button…) |
+| Behaviour | single/double click, animation speed, window behaviour (focus, snapping, Alt+Tab, screen edges, effects) | animations |
+
+- **Save this computer's look…** writes the file. With *Include themes and pictures from my
+  home folder* (on by default) it also carries the icon packs, colour schemes, title bar
+  themes, GTK/Kvantum themes and GNOME extensions you installed yourself, plus the wallpaper
+  and start button image. Themes that came with the system are recorded by package name.
+  `LOOK.md` inside the zip is a readable reference sheet of every setting.
+- **Compare or apply a saved look…** lists each setting as *saved look / this computer*,
+  ticks the ones that differ, and applies what you leave ticked (themes are installed into
+  your home folder first; home-folder paths are adjusted to this user). Missing system themes
+  get a ready `sudo dnf install …` line. *Copy as text* / *Save reference sheet…* give you the
+  comparison to work from by hand. A look from a different desktop opens as reference only.
+- The **whole panel layout** is never ticked by default: it replaces this computer's panels
+  and restarts Plasma.
+- Before applying, this computer's look is saved to
+  `~/.local/share/caracal/look-backups/` (last 5 kept); **Undo last apply…** opens it.
+- Some changes (fonts, GTK apps, newly copied GNOME extensions) fully show after logging out
+  and back in. Switch: Preferences → Features → Tools → "Save and apply the desktop look".
 
 Only one copy runs at a time. Launching Caracal again brings up the existing
 window.

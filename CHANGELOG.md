@@ -2,6 +2,11 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [4.7] - 2026-12-17
+
+### Added
+- **Make two computers look the same (Linux).** Preferences → Backup and sync → **Desktop look** saves this computer's whole desktop look to one file — theme, colours, accent, icons, mouse pointer, fonts, title bar theme and buttons, start button image, wallpaper, and optionally the whole panel layout — on KDE Plasma and GNOME. Open the file on the other computer to see side by side what's different, then apply the settings you tick. Themes and pictures from your home folder travel inside the file and are installed for you; system themes show the package to install. The file also holds a readable reference sheet (LOOK.md), and **Undo last apply** puts the previous look back.
+
 ## [4.6] - 2026-12-17
 
 ### Added
