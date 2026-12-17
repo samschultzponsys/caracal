@@ -403,3 +403,126 @@ class OfficeTests(Base):
             self.assertEqual(res.error, "", key)
             self.assertTrue(res.verified, key)
         self.job.close()
+
+
+FAKE_WORDCRAFT = r'''#!/usr/bin/env python3
+# A stand-in for wordcraft-cli: `convert IN OUT [--strict]` and `text IN`.
+import os, sys, zipfile
+drop = os.environ.get("FAKE_WC_DROP") == "1"
+def words(path):
+    if path.endswith(".docx"):
+        with zipfile.ZipFile(path) as z:
+            import re
+            return " ".join(re.sub(r"<[^>]+>", " ", z.read("word/document.xml").decode()).split())
+    return open(path, encoding="utf-8").read()
+cmd = sys.argv[1]
+if cmd == "text":
+    print(words(sys.argv[2])); sys.exit(0)
+if cmd == "convert":
+    src, out = sys.argv[2], sys.argv[3]
+    text = words(src)
+    if drop:
+        text = " ".join(text.split()[: len(text.split()) // 2])
+    if out.endswith(".docx"):
+        with zipfile.ZipFile(out, "w") as z:
+            z.writestr("[Content_Types].xml", "<Types/>")
+            z.writestr("word/document.xml", "<w:document><w:body><w:p><w:t>%s</w:t></w:p></w:body></w:document>" % text)
+    else:
+        open(out, "w", encoding="utf-8").write(text)
+    sys.exit(0)
+sys.exit(1)
+'''
+
+
+class CraftTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.bin = os.path.join(self.tmp, "bin")
+        os.makedirs(self.bin)
+        exe = os.path.join(self.bin, "wordcraft-cli")
+        with open(exe, "w") as fh:
+            fh.write(FAKE_WORDCRAFT)
+        os.chmod(exe, 0o755)
+        self.old_path = os.environ["PATH"]
+        os.environ["PATH"] = self.bin + os.pathsep + self.old_path
+        convert.craft.cache_clear()
+        self.addCleanup(self._restore)
+
+    def _restore(self):
+        os.environ["PATH"] = self.old_path
+        os.environ.pop("FAKE_WC_DROP", None)
+        convert.craft.cache_clear()
+
+    def note(self):
+        p = os.path.join(self.tmp, "notes.md")
+        with open(p, "w") as fh:
+            fh.write("# Shopping\n\nApples pears and seven loaves of bread for the picnic on Sunday\n")
+        return p
+
+    def test_found_and_used_first(self):
+        self.assertEqual(convert.craft("wordcraft")[0], os.path.join(self.bin, "wordcraft-cli"))
+        self.assertEqual(convert.engines_for("md", T[("document", "docx")])[0], "craft")
+        self.assertTrue(convert.availability(T[("document", "md")])[0])
+        res = convert.convert_one(self.note(), T[("document", "docx")],
+                                  convert.Options(remove_original=True), self.job,
+                                  trash=lambda p: os.unlink(p))
+        self.assertEqual(res.error, "")
+        self.assertIn("made with WordCraft", res.notes)
+        self.assertTrue(res.removed)
+
+    def test_lost_words_keep_the_original(self):
+        os.environ["FAKE_WC_DROP"] = "1"
+        src = self.note()
+        res = convert.convert_one(src, T[("document", "docx")],
+                                  convert.Options(remove_original=True), self.job,
+                                  trash=lambda p: os.unlink(p))
+        self.assertIn("missing", res.error)
+        self.assertFalse(res.removed)
+        self.assertTrue(os.path.exists(src))
+        self.assertEqual(sorted(os.listdir(self.tmp)), ["bin", "notes.md"])
+
+    def test_compare_text(self):
+        self.assertEqual(convert.compare_text("a b c", "c b a x")[0], 0.0)
+        self.assertAlmostEqual(convert.compare_text("a b c d", "a b")[0], 0.5)
+        self.assertEqual(convert.compare_text("total 12 34", "total", numbers=False)[0], 0.0)
+
+
+@unittest.skipUnless(shutil.which("pandoc"), "pandoc not installed")
+class PandocTests(Base):
+    def test_markdown_to_docx_with_word_check(self):
+        src = os.path.join(self.tmp, "trip.md")
+        with open(src, "w") as fh:
+            fh.write("# Trip\n\nWe drove to **Lake Tahoe** on Friday and swam twice.\n")
+        self.assertIn("pandoc", convert.engines_for("md", T[("document", "docx")]))
+        res = convert.convert_one(src, T[("document", "docx")],
+                                  convert.Options(remove_original=True, office_tool="pandoc"),
+                                  self.job, trash=lambda p: os.unlink(p))
+        self.assertEqual(res.error, "")
+        self.assertIn("made with Pandoc", res.notes)
+        self.assertTrue(res.removed)
+        self.assertIn("Tahoe", convert.document_text(res.output))
+
+
+class EngineOrderTests(unittest.TestCase):
+    def test_order(self):
+        real = convert._engine_ok
+        convert._engine_ok = lambda e, s, o, k: True
+        try:
+            self.assertEqual(convert.engines_for("epub", T[("ebook", "azw3")])[:2], ["craft", "calibre"])
+            self.assertEqual(convert.engines_for("md", T[("document", "docx")])[:2], ["craft", "pandoc"])
+            self.assertEqual(convert.engines_for("doc", T[("document", "docx")])[:2],
+                             ["craft", "libreoffice"])
+            self.assertEqual(convert.engines_for("doc", T[("document", "docx")], "pandoc")[0], "pandoc")
+        finally:
+            convert._engine_ok = real
+
+    def test_zip_text_skips_settings(self):
+        import zipfile
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        p = os.path.join(tmp, "a.xlsx")
+        with zipfile.ZipFile(p, "w") as z:
+            z.writestr("xl/sharedStrings.xml", "<sst><si><t>Apples</t></si></sst>")
+            z.writestr("xl/worksheets/sheet1.xml", '<ws><c><v>0</v></c><headerFooter>'
+                       '<oddHeader>&amp;C&amp;"Times New Roman,Regular"</oddHeader></headerFooter></ws>')
+        self.assertEqual(convert.document_text(p).split(), ["Apples"])

@@ -38,10 +38,12 @@ VIDEO_EXTS = {"mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv", "flv", "mpg", "m
 
 
 PDF_EXTS = {"pdf"}
-DOCUMENT_EXTS = {"doc", "docx", "odt", "rtf", "wpd", "pages", "fodt", "dotx", "dot", "ott"}
+DOCUMENT_EXTS = {"doc", "docx", "odt", "rtf", "wpd", "pages", "fodt", "dotx", "dot", "ott",
+                 "md", "markdown", "tex", "rst", "org"}
+EBOOK_EXTS = {"epub", "mobi", "azw", "azw3", "fb2", "lit", "pdb", "lrf", "snb", "tcr"}
 SPREADSHEET_EXTS = {"xls", "xlsx", "ods", "xlsm", "fods", "numbers", "ots", "xltx"}
 PRESENTATION_EXTS = {"ppt", "pptx", "odp", "pps", "ppsx", "fodp", "key", "otp", "potx"}
-OFFICE_KINDS = ("document", "spreadsheet", "presentation")
+OFFICE_KINDS = ("document", "spreadsheet", "presentation", "ebook")
 
 
 @dataclass(frozen=True)
@@ -119,6 +121,17 @@ DOCUMENT_TARGETS = (
     Target("odt", "document", "OpenDocument (.odt)", "odt"),
     Target("rtf", "document", "Rich text (.rtf)", "rtf"),
     Target("txt", "document", "Plain text (.txt)", "txt", "words only", removable=False),
+    Target("md", "document", "Markdown (.md)", "md", removable=False),
+    Target("html", "document", "Web page (.html)", "html", removable=False),
+    Target("epub", "document", "E-book (.epub)", "epub", removable=False),
+)
+EBOOK_TARGETS = (
+    Target("epub", "ebook", "EPUB", "epub", "most e-readers"),
+    Target("azw3", "ebook", "Kindle (.azw3)", "azw3"),
+    Target("mobi", "ebook", "Kindle, older (.mobi)", "mobi"),
+    Target("pdf", "ebook", "PDF", "pdf", removable=False),
+    Target("docx", "ebook", "Word (.docx)", "docx", removable=False),
+    Target("txt", "ebook", "Plain text (.txt)", "txt", "words only", removable=False),
 )
 SPREADSHEET_TARGETS = (
     Target("pdf", "spreadsheet", "PDF", "pdf", "for sharing and printing", removable=False),
@@ -132,11 +145,11 @@ PRESENTATION_TARGETS = (
     Target("odp", "presentation", "OpenDocument (.odp)", "odp"),
 )
 ALL_TARGETS = (IMAGE_TARGETS + AUDIO_TARGETS + VIDEO_TARGETS + PDF_TARGETS + DOCUMENT_TARGETS
-               + SPREADSHEET_TARGETS + PRESENTATION_TARGETS)
+               + SPREADSHEET_TARGETS + PRESENTATION_TARGETS + EBOOK_TARGETS)
 TARGETS = {(t.kind, t.key): t for t in ALL_TARGETS}
 KIND_NAMES = {"image": "picture", "audio": "music file", "video": "video", "pdf": "PDF",
               "document": "document", "spreadsheet": "spreadsheet",
-              "presentation": "presentation"}
+              "presentation": "presentation", "ebook": "e-book"}
 
 QUALITIES = ("small", "balanced", "high")
 IMAGE_QUALITY = {"small": 75, "balanced": 88, "high": 95}
@@ -153,7 +166,8 @@ def kind_of(path):
     e = ext_of(path)
     for kind, exts in (("image", IMAGE_EXTS), ("audio", AUDIO_EXTS), ("video", VIDEO_EXTS),
                        ("pdf", PDF_EXTS), ("document", DOCUMENT_EXTS),
-                       ("spreadsheet", SPREADSHEET_EXTS), ("presentation", PRESENTATION_EXTS)):
+                       ("spreadsheet", SPREADSHEET_EXTS), ("presentation", PRESENTATION_EXTS),
+                       ("ebook", EBOOK_EXTS)):
         if e in exts:
             return kind
     return None
@@ -189,12 +203,15 @@ PACKAGES = {
     "ffmpeg": ("ffmpeg-free", "ffmpeg"),
     "soffice": ("libreoffice-writer libreoffice-calc libreoffice-impress",
                 "libreoffice-writer libreoffice-calc libreoffice-impress"),
+    "pandoc": ("pandoc", "pandoc"),
+    "ebook-convert": ("calibre", "calibre"),
     "pdftoppm": ("poppler-utils", "poppler-utils"),
     "pdftotext": ("poppler-utils", "poppler-utils"),
     "pdfseparate": ("poppler-utils", "poppler-utils"),
     "pdfunite": ("poppler-utils", "poppler-utils"),
 }
 WINGET = {"ffmpeg": "Gyan.FFmpeg", "magick": "ImageMagick.ImageMagick",
+          "pandoc": "JohnMacFarlane.Pandoc", "ebook-convert": "calibre.calibre",
           "soffice": "TheDocumentFoundation.LibreOffice"}
 
 
@@ -397,12 +414,15 @@ def can_read_image(ext):
 def availability(target, sources=()):
     """(ok, why_not, install_command) for converting to target."""
     if target.kind in OFFICE_KINDS or (target.kind == "pdf" and target.key == "docx"):
-        if not which("soffice"):
-            return False, "Needs LibreOffice.", install_hint(["soffice"])
+        srcs = [s_ for s_ in sources if kind_of(s_) in target.sources] or [None]
+        if not any(engines_for(s_ and ext_of(s_), target) for s_ in srcs):
+            return False, "Needs %s." % _engine_hint(target), install_hint(_engine_pkgs(target))
         return True, "", ""
     if target.kind == "pdf":
         tool = {"pages-png": "pdftoppm", "pages-jpg": "pdftoppm", "split": "pdfseparate",
                 "txt": "pdftotext"}[target.key]
+        if tool == "pdfseparate" and craft("pdfcraft"):
+            return True, "", ""
         if not which(tool):
             return False, "Needs %s (Poppler)." % tool, install_hint([tool])
         return True, "", ""
@@ -483,14 +503,15 @@ class Job:
                 except OSError:
                     pass
 
-    def run(self, cmd, timeout=None, progress=None, duration=None):
+    def run(self, cmd, timeout=None, progress=None, duration=None, env=None):
         """Run cmd; raise ConvertError with its last error lines when it fails. With progress
         and duration, cmd is an FFmpeg command and progress(fraction) is called as it goes."""
         if self.cancelled:
             raise Cancelled()
         try:
             p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                 stderr=subprocess.PIPE, text=True, errors="replace")
+                                 stderr=subprocess.PIPE, text=True, errors="replace",
+                                 env=dict(os.environ, **env) if env else None)
         except OSError as exc:
             raise ConvertError("%s: %s" % (os.path.basename(cmd[0]), exc.strerror)) from exc
         with self._lock:
@@ -536,6 +557,7 @@ class Options:
     max_height: int = 0                # videos: 720 = 720p, the short side (0 = as is)
     strip: bool = False                # leave out location, camera and other details
     normalize: bool = False            # music/sound: even out the volume (EBU R128)
+    office_tool: str = "auto"          # auto (a Craft app first) / craft / libreoffice
 
 
 @dataclass
@@ -1447,6 +1469,19 @@ def _check_office(path, ext):
             raise ConvertError("the new file is damaged (%s)" % bad)
         if not ({"[Content_Types].xml", "mimetype"} & names):
             raise ConvertError("the new file isn't a document")
+    elif ext in ("epub", "htmlz"):
+        try:
+            with zipfile.ZipFile(path) as zf:
+                if zf.testzip() or not any(n.lower().endswith((".html", ".xhtml", ".htm"))
+                                           for n in zf.namelist()):
+                    raise ConvertError("the new e-book is damaged")
+        except zipfile.BadZipFile as exc:
+            raise ConvertError("the new e-book is damaged (%s)" % exc) from exc
+    elif ext in ("azw3", "mobi"):
+        with open(path, "rb") as fh:
+            head = fh.read(68)
+        if head[60:68] != b"BOOKMOBI":
+            raise ConvertError("the new Kindle book is damaged")
     elif os.path.getsize(path) == 0:
         raise ConvertError("The new file is empty.")
 
@@ -1473,14 +1508,7 @@ def _soffice(src, ext, job, outdir, infilter=None):
 def _document(src, part, target, opts, job, res, progress):
     """PDF and office conversions. Writes part (a file, or a folder for one-per-page)."""
     if target.kind in OFFICE_KINDS or target.key == "docx":
-        with tempfile.TemporaryDirectory(prefix="caracal-office-") as tmp:
-            # a PDF opens in Draw by default; Writer's import makes it editable text
-            out = _soffice(src, target.ext, job, tmp,
-                           infilter="writer_pdf_import" if target.kind == "pdf" else None)
-            if progress:
-                progress(0.8)
-            _check(res, opts, lambda: _check_office(out, target.ext))
-            shutil.move(out, part)
+        _office(src, part, target, opts, job, res, progress)
         return
     if target.key == "txt":
         job.run([which("pdftotext"), "-layout", "-enc", "UTF-8", src, part], timeout=600)
@@ -1493,8 +1521,12 @@ def _document(src, part, target, opts, job, res, progress):
     os.makedirs(part)
     base = os.path.splitext(os.path.basename(src))[0]
     if target.key == "split":
-        job.run([which("pdfseparate"), src, os.path.join(part, base + " - page %d.pdf")],
-                timeout=1800)
+        if which("pdfseparate"):
+            job.run([which("pdfseparate"), src, os.path.join(part, base + " - page %d.pdf")],
+                    timeout=1800)
+        else:
+            job.run(list(craft("pdfcraft")) + ["split", src, "--every", "1", "--out-dir", part],
+                    timeout=1800)
     else:
         dpi = {"small": 100, "balanced": 150, "high": 300}.get(opts.quality, 150)
         cmd = [which("pdftoppm"), "-r", str(dpi)]
@@ -1569,9 +1601,13 @@ def combine_pdf(paths, dest, job, page="fit", progress=None):
                 shutil.copyfile(pieces[0], part)
             else:
                 exe = which("pdfunite")
-                if not exe:
-                    raise ConvertError("Combining PDFs needs pdfunite (Poppler).")
-                job.run([exe] + pieces + [part], timeout=1800)
+                if exe:
+                    job.run([exe] + pieces + [part], timeout=1800)
+                elif craft("pdfcraft"):
+                    job.run(list(craft("pdfcraft")) + ["combine"] + pieces + ["--out", part],
+                            timeout=1800)
+                else:
+                    raise ConvertError("Combining PDFs needs pdfunite (Poppler) or PdfCraft.")
             check_pdf(part, expect)
         res.verified = True
         with _PLACE:
@@ -1628,3 +1664,308 @@ def _pictures_pdf(paths, out, job, tmp, page):
     finally:
         if painter is not None:
             painter.end()
+
+
+
+# -- the Craft apps (WordCraft, PdfCraft) as alternatives to LibreOffice and Poppler --------
+#
+# WordCraft's command line (documented): `wordcraft-cli convert IN OUT [--strict]`, formats by
+# extension; exit 0 written, 1 unreadable/usage, 3 refused by --strict (something would be
+# left out). `wordcraft-cli text IN` prints the plain text. PdfCraft: `pdfcraft-cli combine
+# A B --out C`, `pdfcraft-cli split IN --every N --out-dir DIR`. GridCraft and DeckCraft
+# document no file conversion yet, so spreadsheets and presentations stay with LibreOffice.
+
+WORDCRAFT_IN = {"docx", "doc", "odt", "rtf", "html", "htm", "md", "markdown", "tex", "txt"}
+WORDCRAFT_OUT = {"docx", "pdf", "odt", "rtf", "html", "md", "tex", "txt", "png"}
+PANDOC_FMT = {"md": "markdown", "markdown": "markdown", "docx": "docx", "odt": "odt",
+              "rtf": "rtf", "html": "html", "htm": "html", "tex": "latex", "epub": "epub",
+              "rst": "rst", "org": "org", "fb2": "fb2", "txt": "plain"}
+PANDOC_IN = {"md", "markdown", "docx", "odt", "rtf", "html", "htm", "tex", "epub", "rst", "org",
+             "fb2"}
+PANDOC_OUT = {"md", "docx", "odt", "rtf", "html", "tex", "epub", "rst", "org", "fb2", "txt"}
+LIBREOFFICE_IN = (DOCUMENT_EXTS | SPREADSHEET_EXTS | PRESENTATION_EXTS | {"html", "htm", "txt",
+                                                                          "csv", "pdf"}) \
+    - {"md", "markdown", "tex", "rst", "org"}
+LIBREOFFICE_OUT = {"pdf", "docx", "odt", "rtf", "txt", "html", "epub", "xlsx", "ods", "csv",
+                   "pptx", "odp"}
+CALIBRE_IN = EBOOK_EXTS | {"docx", "odt", "rtf", "txt", "html", "htm", "md", "markdown", "pdf",
+                           "htmlz", "txtz", "cbz", "cbr"}
+CALIBRE_OUT = {"epub", "azw3", "mobi", "pdf", "docx", "txt", "fb2", "rtf", "htmlz", "pdb"}
+ENGINE_NAMES = {"craft": "WordCraft", "pandoc": "Pandoc", "libreoffice": "LibreOffice",
+                "calibre": "Calibre"}
+OFFICE_TOOLS = ("auto", "craft", "pandoc", "libreoffice", "calibre")
+MARKUP = {"md", "markdown", "tex", "rst", "org", "html", "htm", "fb2"}
+
+
+@lru_cache(maxsize=None)
+def craft(name):
+    """The command (a tuple) that runs `<name>-cli`, or None. Looks on PATH, where the packages
+    and tarballs put it, in ~/.cargo/bin, and inside an installed Flatpak."""
+    exe = name + "-cli" + (".exe" if os.name == "nt" else "")
+    p = shutil.which(exe)
+    if p:
+        return (p,)
+    home = os.path.expanduser("~")
+    title = name[:-5].title() + "Craft" if name.endswith("craft") else name
+    for d in ("/opt/%s" % name, "/opt/%s" % title, "/usr/lib/%s" % name, "/usr/libexec/%s" % name,
+              "/usr/lib64/%s" % name, os.path.join(home, ".cargo", "bin"),
+              os.path.join(home, ".local", "bin"), os.path.join(home, ".local", "opt", name),
+              os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", title),
+              os.path.join(os.environ.get("ProgramFiles", ""), title)):
+        cand = os.path.join(d, exe)
+        if d and os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return (cand,)
+    fp = shutil.which("flatpak")
+    if fp:
+        out = _quiet([fp, "list", "--app", "--columns=application"])
+        for app in out.split():
+            if app.lower().endswith("." + name):
+                cmd = (fp, "run", "--filesystem=host", "--command=" + name + "-cli", app)
+                if "convert" in _quiet(list(cmd) + ["--help"], timeout=30).lower():
+                    return cmd
+    return None
+
+
+def _engine_ok(engine, src_ext, out, kind):
+    def reads(exts):
+        return src_ext is None or src_ext in exts
+    if engine == "craft":
+        return kind in ("document", "ebook") and bool(craft("wordcraft")) and out in WORDCRAFT_OUT \
+            and reads(WORDCRAFT_IN)
+    if engine == "pandoc":
+        return kind in ("document", "ebook") and bool(which("pandoc")) and out in PANDOC_OUT \
+            and reads(PANDOC_IN)
+    if engine == "libreoffice":
+        return bool(which("soffice")) and out in LIBREOFFICE_OUT and reads(LIBREOFFICE_IN)
+    if engine == "calibre":
+        return kind in ("document", "ebook") and bool(which("ebook-convert")) and \
+            out in CALIBRE_OUT and reads(CALIBRE_IN)
+    return False
+
+
+def engines_for(src_ext, target, pref="auto"):
+    """Programs that can make target from a src_ext file, best first. Automatic: WordCraft
+    first when it's installed (it's what you chose to use), then Calibre for e-books, Pandoc for
+    Markdown, HTML, LaTeX and the like, and LibreOffice for office layouts (it keeps pages,
+    fonts and tables best). A chosen program goes first when it can do the job."""
+    out, kind = target.ext, target.kind if target.kind != "pdf" else "document"
+    if kind == "ebook" or out in ("epub", "azw3", "mobi", "fb2") or src_ext in EBOOK_EXTS:
+        order = ["craft", "calibre", "pandoc", "libreoffice"]
+    elif out in MARKUP or src_ext in MARKUP:
+        order = ["craft", "pandoc", "libreoffice", "calibre"]
+    else:
+        order = ["craft", "libreoffice", "pandoc", "calibre"]
+    if pref in order:
+        order.remove(pref)
+        order.insert(0, pref)
+    return [e for e in order if _engine_ok(e, src_ext, out, kind)]
+
+
+def _engine_hint(target):
+    names = [ENGINE_NAMES[e] for e in ("craft", "pandoc", "libreoffice", "calibre")
+             if _engine_ok_ignoring_install(e, target)]
+    return " or ".join(names) if names else "a converter"
+
+
+def _engine_ok_ignoring_install(engine, target):
+    out, kind = target.ext, target.kind if target.kind != "pdf" else "document"
+    table = {"craft": WORDCRAFT_OUT if kind in ("document", "ebook") else set(),
+             "pandoc": PANDOC_OUT if kind in ("document", "ebook") else set(),
+             "libreoffice": LIBREOFFICE_OUT,
+             "calibre": CALIBRE_OUT if kind in ("document", "ebook") else set()}
+    return out in table[engine]
+
+
+def _engine_pkgs(target):
+    tool = {"craft": None, "pandoc": "pandoc", "libreoffice": "soffice", "calibre": "ebook-convert"}
+    return [tool[e] for e in ("pandoc", "libreoffice", "calibre")
+            if tool[e] and _engine_ok_ignoring_install(e, target)][:1]
+
+
+def _run_engine(engine, src, ext, job, outdir, target):
+    base = os.path.splitext(os.path.basename(src))[0]
+    out = os.path.join(outdir, base + "." + ext)
+    if engine == "craft":
+        cmd = list(craft("wordcraft")) + ["convert", src, out]
+        if ext in ("pdf", "png"):
+            cmd.append("--strict")       # refuse rather than leave out a character or picture
+        job.run(cmd, timeout=600)
+    elif engine == "pandoc":
+        cmd = [which("pandoc"), "-f", PANDOC_FMT[ext_of(src)], "-t", PANDOC_FMT[ext], "-o", out,
+               src]
+        if ext in ("html", "tex", "rtf"):
+            cmd.insert(1, "--standalone")
+        if ext in ("md", "html", "rst", "org", "tex"):
+            # keep the pictures: they go in a folder next to the new file
+            media = os.path.join(outdir, base + " files")
+            cmd.insert(1, "--extract-media=" + media)
+        job.run(cmd, timeout=600)
+    elif engine == "libreoffice":
+        # a PDF opens in Draw by default; Writer's import makes it editable text
+        return _soffice(src, ext, job, outdir,
+                        infilter="writer_pdf_import" if ext_of(src) == "pdf" else None)
+    elif engine == "calibre":
+        env = None
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            # Calibre's PDF writer (Chromium) refuses to run as root without this
+            env = {"QTWEBENGINE_CHROMIUM_FLAGS": "--no-sandbox"}
+        job.run([which("ebook-convert"), src, out], timeout=1800, env=env)
+    if not os.path.isfile(out):
+        raise ConvertError("%s made nothing." % ENGINE_NAMES[engine])
+    return out
+
+
+def _office(src, part, target, opts, job, res, progress):
+    order = engines_for(ext_of(src), target, opts.office_tool)
+    if not order:
+        raise ConvertError("Nothing here can convert %s to %s." % (ext_of(src).upper(), target.label))
+    if opts.office_tool in ENGINE_NAMES and order[0] != opts.office_tool:
+        res.notes.append("%s can't do this one" % ENGINE_NAMES[opts.office_tool])
+    errors = []
+    with tempfile.TemporaryDirectory(prefix="caracal-office-") as tmp:
+        out = None
+        for engine in order:
+            for f in os.listdir(tmp):
+                _discard(os.path.join(tmp, f))
+            try:
+                out = _run_engine(engine, src, target.ext, job, tmp, target)
+                _check_office(out, target.ext)
+                res.notes.append("made with %s" % ENGINE_NAMES[engine] + (
+                    " (%s couldn't)" % ", ".join(e.split(":")[0] for e in errors) if errors else ""))
+                break
+            except Cancelled:
+                raise
+            except ConvertError as exc:
+                errors.append("%s: %s" % (ENGINE_NAMES[engine], exc))
+                out = None
+        if out is None:
+            raise ConvertError("; ".join(errors))
+        if progress:
+            progress(0.8)
+        kind = target.kind if target.kind != "pdf" else "document"
+        if target.ext not in ("png", "csv"):
+            _check(res, opts, lambda: check_same_words(src, out, kind, job))
+        shutil.move(out, part)
+        extra = [f for f in os.listdir(tmp) if f.endswith(" files")]
+        for f in extra:                        # pictures Pandoc saved beside a Markdown/HTML file
+            dest = unique(os.path.join(os.path.dirname(part), f))
+            shutil.move(os.path.join(tmp, f), dest)
+            res.notes.append("pictures in “%s”" % os.path.basename(dest))
+
+
+# -- does the new document say the same as the original? ------------------------------------
+
+WORD_RE = re.compile(r"\w+", re.UNICODE)
+TAG_RE = re.compile(r"<[^>]+>")
+ZIP_TEXT = {
+    "docx": re.compile(r"word/(document|header\d*|footer\d*|footnotes|endnotes)\.xml$"),
+    "xlsx": re.compile(r"xl/(sharedStrings|worksheets/sheet\d+)\.xml$"),
+    "pptx": re.compile(r"ppt/(slides/slide\d+|notesSlides/notesSlide\d+)\.xml$"),
+    "odt": re.compile(r"content\.xml$"), "ods": re.compile(r"content\.xml$"),
+    "odp": re.compile(r"content\.xml$"),
+    "epub": re.compile(r".*\.x?html?$", re.I),
+    "htmlz": re.compile(r".*\.x?html?$", re.I),
+}
+
+
+def _xml_text(data):
+    import html as _html
+    return _html.unescape(TAG_RE.sub(" ", data))
+
+
+XLSX_T = re.compile(r"<t[^>]*>(.*?)</t>", re.S)
+# e-book parts a converter rebuilds its own way (contents, title page, cover): not the text
+EBOOK_FRAME = re.compile(r"(^|/)(nav|toc|titlepage|title_page|cover|copyright)[^/]*$", re.I)
+
+
+def _zip_text(path, ext):
+    import zipfile
+    want = ZIP_TEXT[ext]
+    parts = []
+    with zipfile.ZipFile(path) as zf:
+        for info in zf.infolist():
+            name = info.filename
+            if not want.match(name) or info.file_size >= 200 * 1024 * 1024:
+                continue
+            if ext in ("epub", "htmlz") and EBOOK_FRAME.search(name):
+                continue
+            data = zf.read(info).decode("utf-8", "replace")
+            if ext == "xlsx":
+                # cell text only: not formulas, number formats or page-header settings
+                data = " ".join(XLSX_T.findall(data))
+            elif ext in ("ods", "odt", "odp"):
+                body = data.find("<office:body")
+                data = data[body:] if body >= 0 else data     # skip the style definitions
+            parts.append(_xml_text(data))
+    return " ".join(parts)
+
+
+def document_text(path, job=None, kind=None):
+    """The words in a document, or None when nothing here can read them."""
+    e = ext_of(path)
+    try:
+        if e in ZIP_TEXT:
+            return _zip_text(path, e)
+        if e in ("txt", "md", "markdown", "csv", "tex", "rst", "org"):
+            with open(path, "rb") as fh:
+                return fh.read(64 * 1024 * 1024).decode("utf-8", "replace")
+        if e in ("html", "htm", "fb2", "xml"):
+            with open(path, "rb") as fh:
+                return _xml_text(fh.read(64 * 1024 * 1024).decode("utf-8", "replace"))
+        if e == "pdf" and which("pdftotext"):
+            p = subprocess.run([which("pdftotext"), "-q", "-enc", "UTF-8", path, "-"],
+                               capture_output=True, timeout=600, stdin=subprocess.DEVNULL)
+            if p.returncode == 0:
+                return p.stdout.decode("utf-8", "replace")
+    except (OSError, ValueError, subprocess.SubprocessError, KeyError):
+        return None
+    except Exception as exc:  # zipfile.BadZipFile and friends
+        raise ConvertError("can't read %s (%s)" % (os.path.basename(path), exc)) from exc
+    if job is None:
+        return None
+    # anything else (legacy .doc/.xls/.ppt, RTF, Kindle books…): let a converter write it as
+    # something readable, in a scratch folder
+    kind = kind or kind_of(path) or "document"
+    to = {"spreadsheet": "xlsx", "presentation": "pptx"}.get(kind, "txt")
+    tgt = Target("text", kind if kind in OFFICE_KINDS else "document", "text", to)
+    with tempfile.TemporaryDirectory(prefix="caracal-text-") as tmp:
+        for engine in engines_for(e, tgt):
+            try:
+                made = _run_engine(engine, path, to, job, tmp, tgt)
+                return document_text(made)
+            except (ConvertError, OSError):
+                continue
+    return None
+
+
+def compare_text(src_text, out_text, numbers=True):
+    """(share of the original's words missing from the new file, how many words there were)."""
+    from collections import Counter
+
+    def words(t):
+        w = [x.lower() for x in WORD_RE.findall(t or "")]
+        return w if numbers else [x for x in w if not x.replace("_", "").isdigit()]
+    a, b = Counter(words(src_text)), Counter(words(out_text))
+    total = sum(a.values())
+    if not total:
+        return 0.0, 0
+    missing = sum((a - b).values())
+    return missing / total, total
+
+
+MAX_MISSING = 0.02      # 2%: words split at line ends in PDFs, a field, a page number
+
+
+def check_same_words(src, out, kind, job):
+    """Raise ConvertError when the new document has lost words the original has."""
+    a = document_text(src, job, kind)
+    if a is None:
+        raise ConvertError("Couldn't read the original's words to compare.")
+    b = document_text(out, job, kind)
+    if b is None:
+        raise ConvertError("Couldn't read the new file's words to compare.")
+    # spreadsheets: numbers are stored and shown differently (1.5 / 1.50), so compare words
+    miss, total = compare_text(a, b, numbers=kind != "spreadsheet")
+    if total and miss > MAX_MISSING and miss * total > 3:     # a title or two in a tiny file
+        raise ConvertError("The new file is missing %d%% of the original's words." % round(miss * 100))
+    return total

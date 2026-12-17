@@ -22,7 +22,7 @@ from caracal import convert
 KIND_WORDS = {"image": ("picture", "pictures"), "audio": ("music file", "music files"),
               "video": ("video", "videos"), "pdf": ("PDF", "PDFs"),
               "document": ("document", "documents"), "spreadsheet": ("spreadsheet", "spreadsheets"),
-              "presentation": ("presentation", "presentations")}
+              "presentation": ("presentation", "presentations"), "ebook": ("e-book", "e-books")}
 EDGES = ((0, "Keep their size"), (3840, "3840 px (4K)"), (2560, "2560 px"), (1920, "1920 px"),
          (1280, "1280 px"), (800, "800 px"))
 HEIGHTS = ((0, "Keep their size"), (2160, "2160p (4K)"), (1080, "1080p (Full HD)"),
@@ -48,10 +48,23 @@ def load_options(remove=None):
         remove_to_trash=str(s.value("convert/remove_how", "trash")) != "delete",
         keep_dates=_bool(s.value("convert/keep_dates"), True),
         full_check=_bool(s.value("convert/full_check"), True),
-        jxl_lossless_jpeg=_bool(s.value("convert/jxl_lossless"), True))
+        jxl_lossless_jpeg=_bool(s.value("convert/jxl_lossless"), True),
+        office_tool=_office_tool(s))
     if remove is not None:
         o.remove_original = remove
     return o
+
+
+OFFICE_LABELS = (("auto", "Automatic: the best one installed for each format"),
+                 ("craft", "WordCraft first"),
+                 ("pandoc", "Pandoc first"),
+                 ("libreoffice", "LibreOffice first"),
+                 ("calibre", "Calibre first"))
+
+
+def _office_tool(s):
+    v = str(s.value("convert/office_tool", "auto") or "auto")
+    return v if v in convert.OFFICE_TOOLS else "auto"
 
 
 def menu_icon():
@@ -84,7 +97,8 @@ def _sections(paths, remove=False):
         out.append(("PDF", convert.PDF_TARGETS))
     for kind, title, targets in (("document", "Documents", convert.DOCUMENT_TARGETS),
                                  ("spreadsheet", "Spreadsheets", convert.SPREADSHEET_TARGETS),
-                                 ("presentation", "Presentations", convert.PRESENTATION_TARGETS)):
+                                 ("presentation", "Presentations", convert.PRESENTATION_TARGETS),
+                                 ("ebook", "E-books", convert.EBOOK_TARGETS)):
         if kind in ks:
             out.append((title, targets))
     if remove:
@@ -467,6 +481,18 @@ class OptionsDialog(QDialog):
         if "video" in ks:
             form.addRow("Videos:", self.height)
         lay.addLayout(form)
+        self.office = QComboBox()
+        for key, label in OFFICE_LABELS:
+            self.office.addItem(label, key)
+        self.office.setCurrentIndex(max(0, self.office.findData(_office_tool(s))))
+        if ks & {"document", "ebook", "spreadsheet", "presentation"}:
+            form.addRow("Documents with:", self.office)
+            have = [n for e, n in convert.ENGINE_NAMES.items()
+                    if (convert.craft("wordcraft") if e == "craft" else convert.which(
+                        {"pandoc": "pandoc", "libreoffice": "soffice",
+                         "calibre": "ebook-convert"}[e]))]
+            self.office.setToolTip("Installed: %s. If the first one can't do a conversion, the "
+                                   "next one that can is used." % (", ".join(have) or "none"))
         self.strip = QCheckBox("Leave out location, camera and other hidden details")
         self.strip.setChecked(_bool(s.value("convert/strip"), False))
         self.strip.setVisible(bool(ks & {"image", "audio", "video"}))
@@ -539,7 +565,8 @@ class OptionsDialog(QDialog):
                             max_edge=self.edge.currentData() or 0,
                             max_height=self.height.currentData() or 0,
                             strip=self.strip.isChecked() and self.strip.isVisibleTo(self),
-                            normalize=self.norm.isChecked() and self.norm.isVisibleTo(self))
+                            normalize=self.norm.isChecked() and self.norm.isVisibleTo(self),
+                            office_tool=self.office.currentData() or "auto")
         return o
 
     def save(self):
@@ -559,6 +586,7 @@ class OptionsDialog(QDialog):
         s.setValue("convert/max_height", self.height.currentData() or 0)
         s.setValue("convert/strip", self.strip.isChecked())
         s.setValue("convert/normalize", self.norm.isChecked())
+        s.setValue("convert/office_tool", self.office.currentData() or "auto")
 
 
 def options_dialog(win, paths):
