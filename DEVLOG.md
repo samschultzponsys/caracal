@@ -3,6 +3,14 @@
 Working notes for the next session. Newest first.
 
 
+## 2026-12-17 — workflow: parallel sessions on main
+
+Sam asked whether sessions should use branches. Decision: no, keep pushing to `main`; the only
+collisions are the version number and the top of the changelogs, fixed by fetch → next
+number → rebase (rule added to CLAUDE.md Project Notes). release.yml concurrency: publishing
+dispatches now get a group per run (`github.run_id`) so one session's release can't cancel
+another's; test builds still cancel older test builds. No app version bump.
+
 ## 2026-12-17 — v5.3: install missing converters from Convert to
 
 Sam asked for dependencies to be downloaded as needed for a conversion.

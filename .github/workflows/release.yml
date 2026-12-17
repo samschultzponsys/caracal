@@ -14,8 +14,11 @@ on:
         type: boolean
         default: false
 
+# Publishing runs never cancel each other (two sessions can publish minutes apart, each with
+# its own version): each gets its own group. Test builds (publish unticked) still replace an
+# older test build on the same branch. Tag pushes are already one group per tag.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.ref }}-${{ (github.event_name == 'workflow_dispatch' && inputs.publish) && github.run_id || 'test' }}
   cancel-in-progress: true
 
 permissions:
