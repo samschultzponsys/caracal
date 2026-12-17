@@ -454,6 +454,11 @@ class PropertiesDialog(QDialog):
                 grid.addWidget(QLabel(who), r, 0)
                 for c, bit in enumerate((4, 2, 1), 1):
                     cb = QCheckBox()
+                    cb.setToolTip("%s can %s" % ({"Owner": "The owner (%s)" % owner,
+                                                  "Group": "Members of %s" % group,
+                                                  "Everyone": "Everyone"}[who],
+                                                 {4: "read it", 2: "change it",
+                                                  1: "run it (folders: open it)"}[bit]))
                     cb.setChecked(bool(st.st_mode & (bit << shift)))
                     cb.setEnabled(os.access(paths[0], os.W_OK) or st.st_uid == compat.getuid())
                     self.bits[(shift, bit)] = cb

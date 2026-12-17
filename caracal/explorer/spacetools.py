@@ -80,6 +80,8 @@ class DuplicatesDialog(QDialog):
         opts = QHBoxLayout()
         opts.addWidget(QLabel("Ignore files smaller than"))
         self.min_kb = QSpinBox()
+        self.min_kb.setToolTip("Files smaller than this are skipped. Tiny files (icons, "
+                               "settings) are often identical on purpose.")
         self.min_kb.setRange(0, 10_000_000)
         self.min_kb.setSuffix(" KB")
         self.min_kb.setValue(int(win.settings.value("dupes/min_kb", 100)))

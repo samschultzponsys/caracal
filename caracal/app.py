@@ -117,6 +117,8 @@ def main(argv=None):
     QApplication.setApplicationVersion(__version__)
     QApplication.setDesktopFileName(APP_ID)
     app = QApplication(argv)
+    from caracal import tooltips
+    tooltips.install(app)
     app.setQuitOnLastWindowClosed(False)  # the tray keeps us alive; MainWindow decides
 
     # Single instance: a second launch just brings the first window forward.

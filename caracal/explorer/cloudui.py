@@ -39,6 +39,7 @@ class ShareLinkDialog(QDialog):
         self.date.setCalendarPopup(True)
         self.date.setMinimumDate(QDate.currentDate().addDays(1))
         self.date.setEnabled(False)
+        self.date.setToolTip("The last day the link works.")
         self.expires.toggled.connect(self.date.setEnabled)
         row.addWidget(self.expires)
         row.addWidget(self.date)

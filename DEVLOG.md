@@ -3,6 +3,28 @@
 Working notes for the next session. Newest first.
 
 
+## 2026-12-17 — v5.6: tooltips everywhere + merge space check
+
+Sam: "can we add hover tooltips? mainly on unlabelled buttons etc… across the board… and
+then on settings explanation tooltips". Audited by opening the windows offscreen and
+listing controls with no tooltip (~140 settings, a handful of icon-only buttons).
+- `caracal/tooltips.py`: `install(app)` (called in app.py and win/app.py) adds an event
+  filter that, on first Show of a checkbox / combo / spin / line edit / radio / slider with
+  no tooltip, sets one from `TIPS` keyed by `norm(label)` (checkbox text or the form label
+  next to it), or `PLACEHOLDER_TIPS` for unlabelled text boxes; also sets "Clear" on line
+  edits' ✕. A tooltip set in the control's own code always wins.
+- All 43 Features without help got help text (Preferences shows it as the tooltip).
+- Icon-only buttons fixed at source: address bar icon / › arrows / crumbs (path), search
+  magnifier, Properties permission ticks, Notepad eol/encoding/language, duplicates min size,
+  share-link date.
+- `tests/test_tooltips.py` fails if a Feature lacks help or Preferences, DriveDialog,
+  LocationDialog (all kinds), backup JobDialog or Convert OptionsDialog has a control with no
+  tooltip. **New controls need a tooltip** (setToolTip where made, or a TIPS entry). If a
+  label is reworded, its TIPS key must follow (the test catches it).
+- Merge: `MainWindow._merge_room` — on a files-on-demand drive the copy needs that much free
+  space for rclone's cache (+2 GB margin); if not, the merge buttons are disabled with an
+  explanation. Sam's FileRun share is ~150 GB.
+
 ## 2026-12-17 — v5.5: Merge compare was too slow on cloud drives
 
 Sam's ~/Spazcat Drive (an old copy with @Home/@Shares) sat on "Comparing…" for minutes: 5.4

@@ -105,6 +105,8 @@ def main(argv=None):
     QApplication.setApplicationDisplayName(APP_NAME)
     QApplication.setApplicationVersion(__version__)
     app = QApplication(argv)
+    from caracal import tooltips
+    tooltips.install(app)
     app.setQuitOnLastWindowClosed(False)
     if _forward(message):
         return 0

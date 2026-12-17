@@ -505,6 +505,8 @@ files in it can be **merged into the drive** (5.4): Caracal compares it with the
 downloads), copies only what's missing or different (when a file differs, both versions are
 kept and the drive's copy is never changed), checks each copy, then moves the folder to the
 Trash; **Copy only** keeps the folder, and nothing goes to the Trash if any copy failed.
+On a cloud drive the merge first checks there's room on this computer for the upload cache
+(the copied files wait there until they're uploaded).
 "Keep it" stops asking about that folder.
 Switch: Preferences → Features → Network drives.
 
@@ -868,6 +870,8 @@ says so in the changelog window.
 type a word (thumbnails, tray, copy, tags…) and every page filters to the matching options,
 which are highlighted, with a count next to each category. **Reset this page** puts the page
 you're on back to the defaults (saved when you press OK).
+Hover over any option (here and in the drive, backup and Convert windows) for a short
+explanation of what it does; buttons that are only an icon say what they do too.
 
 - **General:** use Caracal as your file explorer and default file manager, the tray icon in
   explorer mode, reopening Explorer windows, update checks, Open/Save dialogs in other apps,

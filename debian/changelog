@@ -1,3 +1,10 @@
+caracal (5.6) unstable; urgency=medium
+
+  * Hover explanations on every setting, switch and icon-only button.
+  * Tidy up -> Merge checks there is room for the upload cache first.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Fri, 18 Dec 2026 04:00:00 +0000
+
 caracal (5.5) unstable; urgency=medium
 
   * Tidy up -> Merge: comparing with a cloud drive is much faster (one

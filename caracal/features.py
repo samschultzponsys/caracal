@@ -27,30 +27,47 @@ FEATURES = (
             "The left pane opens its tree down to the current folder."),
     Feature("explorer/nav_collapse", "Navigation pane", "Fold the branches I've left",
             "Keeps the tree short by collapsing folders you navigated away from."),
-    Feature("features/pin_drop", "Navigation pane", "Drop a folder on Quick access to pin it"),
-    Feature("features/pin_reorder", "Navigation pane", "Drag pinned folders to reorder them"),
-    Feature("features/pin_expand", "Navigation pane", "Pinned folders expand like other folders"),
+    Feature("features/pin_drop", "Navigation pane", "Drop a folder on Quick access to pin it",
+            "Drag a folder onto Quick access in the left pane to pin it there. Off: pin with "
+            "right-click → Pin to Quick access only."),
+    Feature("features/pin_reorder", "Navigation pane", "Drag pinned folders to reorder them",
+            "Drag pinned folders up and down in Quick access to change their order."),
+    Feature("features/pin_expand", "Navigation pane", "Pinned folders expand like other folders",
+            "Pinned folders get an arrow so you can open their subfolders right in the left pane."),
     Feature("features/frequent", "Navigation pane", "Frequent folders in Quick access / Home",
             "Remembers which folders you open most."),
-    Feature("features/show_recent", "Navigation pane", "“Recent files” in Quick access"),
-    Feature("features/saved_search_nav", "Navigation pane", "Saved searches in Quick access"),
+    Feature("features/show_recent", "Navigation pane", "“Recent files” in Quick access",
+            "Shows a Recent files entry in Quick access with the files you opened lately."),
+    Feature("features/saved_search_nav", "Navigation pane", "Saved searches in Quick access",
+            "Searches you saved appear under Quick access; click one to run it again."),
     Feature("features/status_dots", "Navigation pane", "Connection dots on network drives",
             "Green, amber or red dot for connected, slow and not responding."),
     # address bar and search
     Feature("features/crumb_drive_names", "Address bar and search", "Name drives in the address bar",
             "“This PC › My NAS › …” instead of the folder the drive is mounted on."),
-    Feature("features/saved_searches", "Address bar and search", "Save searches (pin icon in the search box)"),
+    Feature("features/saved_searches", "Address bar and search", "Save searches (pin icon in the search box)",
+            "A pin icon in the search box saves the current search so you can run it again later."),
     Feature("features/search_filters", "Address bar and search", "Search filters (size:, date:, type:, tag:…)",
             "Off: everything typed is matched against names."),
     Feature("features/index_listing", "Address bar and search",
             "Open indexed network folders instantly from the index",
             "Shows the index's copy while the live listing loads."),
     # files and folders
-    Feature("features/batch_rename", "Files and folders", "Rename many files at once (F2 on a selection)"),
-    Feature("features/quick_look", "Files and folders", "Quick look with Space"),
-    Feature("explorer/recent_track", "Files and folders", "Remember files I open (Recent files)"),
-    Feature("features/archive_menu", "Files and folders", "Extract all / Compress to ZIP in the right-click menu"),
-    Feature("features/header_filters", "Files and folders", "Filter buttons (▾) on column headers"),
+    Feature("features/batch_rename", "Files and folders", "Rename many files at once (F2 on a selection)",
+            "Select several files and press F2 to rename them together: numbering, find and "
+            "replace, dates and more."),
+    Feature("features/quick_look", "Files and folders", "Quick look with Space",
+            "Press Space on a file to preview it without opening an app. Space again closes the "
+            "preview."),
+    Feature("explorer/recent_track", "Files and folders", "Remember files I open (Recent files)",
+            "Keep a list of files you open from Caracal, shown in Recent files. Off: nothing is "
+            "recorded."),
+    Feature("features/archive_menu", "Files and folders", "Extract all / Compress to ZIP in the right-click menu",
+            "Adds Extract all and Compress to ZIP to the right-click menu for archives and "
+            "selections."),
+    Feature("features/header_filters", "Files and folders", "Filter buttons (▾) on column headers",
+            "A small ▾ on each column header in Details view filters the list by that column "
+            "(type, date, size…)."),
     Feature("features/convert_menu", "Files and folders",
             "Convert pictures, music, videos, PDFs, documents and e-books (right-click → Convert to)",
             "HEIC, JPEG XL, WebP, AVIF, MP3, Opus, MP4, WebM, PDF pages, Word/Excel/PowerPoint, "
@@ -64,21 +81,33 @@ FEATURES = (
     # views and previews
     Feature("features/thumbnails", "Views and previews", "Picture thumbnails",
             "Off: plain file icons in the icon views."),
-    Feature("explorer/pdf_thumbs", "Views and previews", "PDF first page as thumbnail and preview"),
-    Feature("explorer/fit_name", "Views and previews", "Name column fills the width (Details)"),
+    Feature("explorer/pdf_thumbs", "Views and previews", "PDF first page as thumbnail and preview",
+            "PDFs show their first page as the thumbnail and in the preview pane. Off: PDFs show "
+            "a plain icon."),
+    Feature("explorer/fit_name", "Views and previews", "Name column fills the width (Details)",
+            "In Details view the Name column grows to use the spare width, so long names aren't "
+            "cut off."),
     Feature("features/meta_columns", "Views and previews", "Picture, music and document columns",
             "Reads details such as Dimensions, Length and Authors in the background."),
     Feature("features/thumbs_more", "Views and previews", "Thumbnails for photos from cameras, HEIC and 3D models",
             "Camera RAW (the preview inside the file), HEIC/AVIF, STL and OBJ models, plus anything "
             "your system has a thumbnailer for."),
-    Feature("features/ql_rich", "Views and previews", "Quick look shows Markdown formatted and code in colour"),
-    Feature("features/ql_audio", "Views and previews", "Quick look plays music and other audio"),
+    Feature("features/ql_rich", "Views and previews", "Quick look shows Markdown formatted and code in colour",
+            "Quick look shows Markdown as formatted text and source code with colours, instead of"
+            " plain text."),
+    Feature("features/ql_audio", "Views and previews", "Quick look plays music and other audio",
+            "Quick look plays music and other audio files, with a play/pause button."),
     Feature("features/archive_folders", "Files and folders", "Open ZIP and other archives like folders",
             "Double-click shows what's inside (a read-only copy); right-click → Extract all… still "
             "unpacks it next to the archive.", default=True),
-    Feature("features/press_fx", "Views and previews", "Clicks you can see (buttons press in)"),
-    Feature("explorer/busy_cursor", "Views and previews", "Busy cursor while something loads"),
-    Feature("explorer/show_load_times", "Views and previews", "Show how long network folders take to open"),
+    Feature("features/press_fx", "Views and previews", "Clicks you can see (buttons press in)",
+            "Buttons and items visibly press in when clicked, so you can see the click "
+            "registered."),
+    Feature("explorer/busy_cursor", "Views and previews", "Busy cursor while something loads",
+            "The mouse pointer shows a busy cursor while a folder or action is still loading."),
+    Feature("explorer/show_load_times", "Views and previews", "Show how long network folders take to open",
+            "The status bar says how long a network folder took to list, to help spot slow "
+            "drives."),
     # copying and moving
     Feature("explorer/resume_copies", "Copying and moving", "Carry on after a network drop",
             "A copy that loses the share waits for it to come back (up to the time set on the "
@@ -87,7 +116,9 @@ FEATURES = (
             "Off: each copy gets its own progress window."),
     Feature("explorer/rich_conflicts", "Copying and moving", "Side-by-side “Replace or Skip” dialog",
             "Previews, sizes and dates of both files, plus Replace if newer and Skip all."),
-    Feature("features/undo", "Copying and moving", "Undo with Ctrl+Z"),
+    Feature("features/undo", "Copying and moving", "Undo with Ctrl+Z",
+            "Ctrl+Z undoes the last rename, move, copy or delete (deleted items come back from "
+            "the Trash)."),
     Feature("features/picture_actions", "Files and folders", "Picture actions (rotate, smaller copy, save as)",
             "Right-click pictures → Picture. JPEG photos keep their date taken, camera and GPS details."),
     Feature("features/smb_share", "Files and folders", "Give access to… (share a folder on the network)",
@@ -102,7 +133,9 @@ FEATURES = (
             "after a restart, in ~/.local/state/caracal/history.json."),
     Feature("features/speed_limit", "Copying and moving", "Speed limit for copies",
             "Uses the limit set on the Copying page, so big copies leave room for everything else."),
-    Feature("features/schedule_copies", "Copying and moving", "Start a copy later (Later… button)"),
+    Feature("features/schedule_copies", "Copying and moving", "Start a copy later (Later… button)",
+            "Copy and move windows get a Later… button to start the job at a time you choose "
+            "(e.g. overnight)."),
     Feature("features/verify_copies", "Copying and moving", "Check every copied file arrived intact",
             "Reads each copy back and compares a checksum with the original; a copy that doesn't "
             "match is removed and reported. Safer on flaky networks, but copies take longer.",
@@ -121,48 +154,76 @@ FEATURES = (
     Feature("features/space_map", "Tools", "Space map",
             "Right-click a folder → Space map…: a coloured map of what takes up room."),
     # split view
-    Feature("features/split_view", "Split view", "Split view (Ctrl+Shift+S)"),
-    Feature("explorer/split_tabs", "Split view", "Tabs on the right-hand side"),
-    Feature("features/compare", "Split view", "Compare the two sides"),
+    Feature("features/split_view", "Split view", "Split view (Ctrl+Shift+S)",
+            "Shows two folders side by side in one window (Ctrl+Shift+S), handy for copying "
+            "between them."),
+    Feature("explorer/split_tabs", "Split view", "Tabs on the right-hand side",
+            "In split view, the right-hand side gets its own row of tabs."),
+    Feature("features/compare", "Split view", "Compare the two sides",
+            "In split view, compare the two folders: files missing on one side or different are "
+            "highlighted."),
     # tags
-    Feature("explorer/tags", "Tags", "Tags (right-click → Tags, Tags column, tag: search)"),
-    Feature("explorer/tag_tint", "Tags", "Tint items with their tag's colour"),
+    Feature("explorer/tags", "Tags", "Tags (right-click → Tags, Tags column, tag: search)",
+            "Give files coloured tags (right-click → Tags), show a Tags column and search with "
+            "tag:name."),
+    Feature("explorer/tag_tint", "Tags", "Tint items with their tag's colour",
+            "Files with a tag get a light tint of that tag's colour in the file list."),
     Feature("features/tags_nav", "Tags", "Tags section in the navigation pane",
             "Lists every tag in use; click one to see what carries it. Also in the Open/Save dialog."),
     # windows and sessions
-    Feature("features/tab_drag", "Windows and sessions", "Drag tabs to another window or out on their own"),
-    Feature("features/tabs_middle_click", "Windows and sessions", "Middle-click opens a folder in a new tab"),
+    Feature("features/tab_drag", "Windows and sessions", "Drag tabs to another window or out on their own",
+            "Drag a tab to another Caracal window, or drop it outside to give it a window of its "
+            "own."),
+    Feature("features/tabs_middle_click", "Windows and sessions", "Middle-click opens a folder in a new tab",
+            "Middle-click (wheel click) a folder to open it in a new tab, like a web browser."),
     Feature("features/session_restore", "Windows and sessions", "Reopen my Explorer windows",
             "When to reopen them is chosen on the Explorer page."),
     # mouse and keyboard
-    Feature("features/mouse_back_forward", "Mouse and keyboard", "Mouse back/forward buttons"),
-    Feature("features/ctrl_wheel_zoom", "Mouse and keyboard", "Ctrl + mouse wheel changes the icon size"),
-    Feature("features/type_ahead", "Mouse and keyboard", "Type a name to jump to it"),
+    Feature("features/mouse_back_forward", "Mouse and keyboard", "Mouse back/forward buttons",
+            "The back and forward buttons on the side of your mouse go back and forward in "
+            "Explorer."),
+    Feature("features/ctrl_wheel_zoom", "Mouse and keyboard", "Ctrl + mouse wheel changes the icon size",
+            "Hold Ctrl and turn the mouse wheel to make icons bigger or smaller."),
+    Feature("features/type_ahead", "Mouse and keyboard", "Type a name to jump to it",
+            "Start typing a name in a folder to jump to the first item that matches."),
     Feature("features/custom_shortcuts", "Mouse and keyboard", "Use my keyboard shortcuts",
             "The keys set on the Keyboard shortcuts page. Off: Caracal's standard keys."),
     # open/save dialog
-    Feature("features/dialog_preview_on", "Open/Save dialog", "Preview pane"),
-    Feature("features/dialog_drag_out", "Open/Save dialog", "Drag files out of the dialog"),
-    Feature("features/dialog_enter_opens", "Open/Save dialog", "Enter opens a folder (instead of choosing it)"),
-    Feature("features/dialog_quick_look", "Open/Save dialog", "Quick look with Space"),
-    Feature("features/dialog_recent", "Open/Save dialog", "Recent files in the dialog"),
+    Feature("features/dialog_preview_on", "Open/Save dialog", "Preview pane",
+            "Open and Save dialogs show a preview pane for the selected file."),
+    Feature("features/dialog_drag_out", "Open/Save dialog", "Drag files out of the dialog",
+            "Drag files from an Open/Save dialog into another app or folder."),
+    Feature("features/dialog_enter_opens", "Open/Save dialog", "Enter opens a folder (instead of choosing it)",
+            "In Open/Save dialogs, Enter on a folder opens it instead of choosing it."),
+    Feature("features/dialog_quick_look", "Open/Save dialog", "Quick look with Space",
+            "Press Space in an Open/Save dialog to preview the selected file."),
+    Feature("features/dialog_recent", "Open/Save dialog", "Recent files in the dialog",
+            "Open/Save dialogs list Recent files in their left pane."),
     # notepad
     Feature("editor/open_text", "Notepad", "Open text files in Caracal Notepad",
             "Enter or double-click on a text, JSON, YAML, config or log file in Explorer opens "
             "it in Caracal Notepad. Off: your desktop's default app. (To use Notepad outside "
             "Caracal too: Notepad → Tools → Make Caracal Notepad the default.)"),
-    Feature("features/notepad_edit", "Notepad", "“Edit in Notepad” in the right-click menu"),
+    Feature("features/notepad_edit", "Notepad", "“Edit in Notepad” in the right-click menu",
+            "Adds Edit in Notepad to the right-click menu for text files."),
     Feature("editor/tabs", "Notepad", "Tabs (open files as tabs in one window)",
             "Off: every file gets its own window, like Windows Notepad.", default=False),
-    Feature("editor/color", "Notepad", "Colour code JSON, YAML and other code"),
+    Feature("editor/color", "Notepad", "Colour code JSON, YAML and other code",
+            "Notepad colours JSON, YAML, scripts and other code so it's easier to read."),
     Feature("editor/check", "Notepad", "Point out mistakes as I type and offer fixes",
             "JSON, YAML, XML, TOML and Python: mistakes are underlined, with a bar that says "
             "what's wrong and a Fix button."),
-    Feature("editor/wrap", "Notepad", "Word wrap"),
-    Feature("editor/statusbar", "Notepad", "Status bar (line, column, line endings, encoding)"),
+    Feature("editor/wrap", "Notepad", "Word wrap",
+            "Long lines wrap onto the next line instead of scrolling sideways."),
+    Feature("editor/statusbar", "Notepad", "Status bar (line, column, line endings, encoding)",
+            "Shows Notepad's status bar: line and column, line endings, encoding and the version."),
     # network drives
-    Feature("features/nfs_tip", "Network drives", "Tip when a faster NFS connection is available"),
-    Feature("features/mount_warnings", "Network drives", "Warn me when a network mount gets stuck"),
+    Feature("features/nfs_tip", "Network drives", "Tip when a faster NFS connection is available",
+            "When an SMB drive's server also offers NFS (often faster on Linux), Caracal mentions"
+            " it once."),
+    Feature("features/mount_warnings", "Network drives", "Warn me when a network mount gets stuck",
+            "Warns when a network drive stops answering, since a stuck mount can freeze apps that"
+            " touch it."),
     Feature("features/offline_copies", "Network drives", "Offline copies of network folders",
             "Right-click a folder on a network drive → Keep a copy on this computer: synced both "
             "ways whenever the drive is reachable."),
@@ -190,7 +251,9 @@ FEATURES = (
     # cloud drives (rclone files-on-demand locations; server features need Nextcloud/FileRun)
     Feature("features/sync_status", "Cloud drives", "Sync status on files",
             "A small mark on each file: on the server only, on this device, or waiting to upload."),
-    Feature("features/uploads_list", "Cloud drives", "Uploads list (right-click a cloud drive → Uploads…)"),
+    Feature("features/uploads_list", "Cloud drives", "Uploads list (right-click a cloud drive → Uploads…)",
+            "Right-click a cloud drive → Uploads… lists files still waiting to upload, and why if"
+            " one keeps failing."),
     Feature("features/upload_problems", "Cloud drives", "Warn about uploads that keep failing",
             "Every few minutes Caracal reads each cloud drive's log. A file that has failed to "
             "upload 3 times gets a notice. When the server can't confirm uploads with a "
@@ -212,7 +275,9 @@ FEATURES = (
     Feature("features/private_folder", "Cloud drives", "Private (encrypted) folders",
             "Right-click a cloud drive → Add a private folder…: files are encrypted on this "
             "computer before they upload (rclone crypt)."),
-    Feature("features/offline_size_check", "Cloud drives", "Check there's room before keeping a folder offline"),
+    Feature("features/offline_size_check", "Cloud drives", "Check there's room before keeping a folder offline",
+            "Before keeping a folder offline, Caracal checks it fits on this computer and warns "
+            "if it's tight."),
     Feature("features/metered_pause", "Cloud drives", "Pause uploads on metered connections",
             "On a phone hotspot or mobile data, cloud drives hold back uploads (downloads keep "
             "working). A notice offers Resume anyway."),

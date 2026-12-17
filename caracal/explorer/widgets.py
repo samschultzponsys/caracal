@@ -84,6 +84,7 @@ class AddressBar(QFrame):
         self.crumb_lay.setSpacing(0)
         self.edit = QLineEdit()
         self.edit.setFrame(False)
+        self.edit.setToolTip("Type a folder path and press Enter (Esc cancels).")
         # Folder autocomplete while typing a path.
         from PySide6.QtCore import QDir
         from PySide6.QtWidgets import QCompleter, QFileSystemModel
@@ -116,6 +117,7 @@ class AddressBar(QFrame):
         icon_btn.setIcon(self._icon_for(loc))
         icon_btn.setIconSize(QSize(16, 16))
         icon_btn.clicked.connect(self.start_edit)
+        icon_btn.setToolTip("Type or copy the path of this folder")
         self.crumb_lay.addWidget(icon_btn)
         for label, target in self._segments(loc):
             sep = QToolButton()
@@ -126,11 +128,13 @@ class AddressBar(QFrame):
             menu.aboutToShow.connect(lambda m=menu, t=target: self._fill_children(m, t))
             sep.setMenu(menu)
             sep.setStyleSheet("QToolButton::menu-indicator { image: none; }")
+            sep.setToolTip("Folders in %s" % label)
             self.crumb_lay.addWidget(sep)
             b = QToolButton()
             b.setAutoRaise(True)
             b.setText(label)
             b.clicked.connect(lambda _c=False, t=target: self.navigate.emit(t))
+            b.setToolTip(target)
             self.crumb_lay.addWidget(b)
         self.crumb_lay.addStretch(1)
         self.stack.setCurrentIndex(0)

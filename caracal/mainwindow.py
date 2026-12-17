@@ -778,6 +778,13 @@ class MainWindow(QMainWindow):
             other = box.addButton("Choose another folder…", QMessageBox.ActionRole)
             keep = box.addButton("Keep it here", QMessageBox.RejectRole)
             box.addButton(QMessageBox.Cancel)
+            move.setToolTip("Disconnect %s, reconnect it at %s, and update pins, indexed "
+                            "folders and saved searches. Files on the drive don't change."
+                            % (loc.name, short(item["target"])))
+            if also is not None:
+                also.setToolTip("Same, but put the drive at %s instead." % short(item["also"]))
+            other.setToolTip("Pick any empty or new folder for %s." % loc.name)
+            keep.setToolTip("Leave the drive where it is and stop suggesting this.")
             box.exec()
             if box.clickedButton() is move:
                 self._move_location_to(loc, item["target"], parent)
@@ -795,6 +802,8 @@ class MainWindow(QMainWindow):
             remove = box.addButton("Remove folder", QMessageBox.AcceptRole)
             keep = box.addButton("Keep it", QMessageBox.RejectRole)
             box.addButton(QMessageBox.Cancel)
+            remove.setToolTip("Delete the empty folder. Only works while it's still empty.")
+            keep.setToolTip("Leave the folder and stop mentioning it.")
             box.exec()
             if box.clickedButton() is remove:
                 if not duplicates.remove_leftover(item["path"]):
@@ -826,6 +835,12 @@ class MainWindow(QMainWindow):
         open_b = box.addButton("Open folder", QMessageBox.ActionRole)
         keep = box.addButton("Stop showing this", QMessageBox.RejectRole)
         box.addButton(QMessageBox.Close)
+        if merge_b is not None:
+            merge_b.setToolTip("Compare this folder with %s (reads file details only, downloads "
+                               "nothing), then show what would be copied before anything "
+                               "changes." % loc.name)
+        open_b.setToolTip("Open %s in a new tab to look through it yourself." % short(item["path"]))
+        keep.setToolTip("Leave the folder alone and don't flag it in the status bar again.")
         if merge_b is not None:
             box.setDefaultButton(merge_b)
         box.exec()
@@ -910,6 +925,9 @@ class MainWindow(QMainWindow):
             "%s to copy (%s). Afterwards the folder goes to the Trash, so it can be "
             "restored." % (files(todo), format_size(plan["bytes"])) if todo else
             "Everything in it is already on the drive. Move the folder to the Trash?"))
+        room_note, no_room = self._merge_room(loc, plan["bytes"]) if todo else ("", False)
+        if room_note:
+            box.setInformativeText(box.informativeText() + "<br><br>" + room_note)
         detail = (["Copied (not on the drive):"] + ["  " + r for r in plan["copy"]] +
                   ["", "Kept as a second copy (differs):"] + ["  " + r for r in plan["differ"]] +
                   ["", "Already on the drive:"] + ["  " + r for r in plan["same"]])
@@ -918,6 +936,16 @@ class MainWindow(QMainWindow):
                            QMessageBox.AcceptRole)
         only = box.addButton("Copy only", QMessageBox.ActionRole) if todo else None
         box.addButton(QMessageBox.Cancel)
+        go.setToolTip("Copy the files listed under Show Details, check each copy's size, then "
+                      "move %s to the Trash (you can restore it from there). If any copy "
+                      "fails, the folder stays where it is." % label if todo else
+                      "Move %s to the Trash. You can restore it from there." % label)
+        if only is not None:
+            only.setToolTip("Copy the same files but keep %s where it is." % label)
+        if no_room:
+            go.setEnabled(False)
+            if only is not None:
+                only.setEnabled(False)
         box.setDefaultButton(go)
         box.exec()
         clicked = box.clickedButton()
@@ -925,6 +953,34 @@ class MainWindow(QMainWindow):
             self._run_merge(item, plan, label, parent, trash_after=True)
         elif only is not None and clicked is only:
             self._run_merge(item, plan, label, parent, trash_after=False)
+
+    @staticmethod
+    def _merge_room(loc, need):
+        """(note, blocked): files copied onto a files-on-demand drive are stored in its local
+        cache until they upload, so the merge needs that much free space on this computer."""
+        import shutil as _sh
+        from caracal import user_mounts as _um
+        from caracal.model import format_size
+        if loc.kind not in _um.RCLONE_KINDS or not loc.spec.get("vfs_full", True):
+            return "", False
+        d = _um.cache_dir(loc.id)
+        while d and not os.path.isdir(d):
+            d = os.path.dirname(d)
+        try:
+            free = _sh.disk_usage(d or "/").free
+        except OSError:
+            return "", False
+        margin = 2 * 1024 ** 3
+        if need + margin > free:
+            return ("<b>Not enough room on this computer.</b> Files copied to %s wait in its "
+                    "upload cache until they're uploaded, so this needs %s free and there's %s. "
+                    "Free up space, or open the folder and move a part at a time."
+                    % (loc.name, format_size(need + margin), format_size(free))), True
+        if need > 1024 ** 3:
+            return ("%s of the free space on this computer is used by the upload cache until "
+                    "the files reach %s; it's freed as they upload." % (format_size(need),
+                                                                       loc.name)), False
+        return "", False
 
     def _run_merge(self, item, plan, label, parent, trash_after):
         from PySide6.QtWidgets import QProgressDialog

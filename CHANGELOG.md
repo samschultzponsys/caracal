@@ -2,6 +2,16 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [5.6] - 2026-12-17
+
+### Added
+- **Hover over any setting to see what it does.** Every switch in Preferences → Features, every option on the other Preferences pages, and every field in Map network drive, Add a cloud drive / SFTP / FTP / WebDAV, scheduled backups, Convert to, share links and private folders now explains itself in a tooltip.
+- **Buttons that are only an icon say what they do**: the address bar's folder icon and "›" arrows, the search box's magnifier, the ✕ that clears a text box, the permission ticks in Properties, and Notepad's line-ending, encoding and language buttons.
+- **Tidy up → Merge** buttons explain what each one does before you click.
+
+### Fixed
+- **Tidy up → Merge checks there's room first.** Files copied onto a cloud drive wait in its upload cache on this computer until they're uploaded. Merging a big folder (say tens of GB into a 150 GB FileRun share) could fill your disk. The merge window now shows how much space the copy needs, and won't start when there isn't enough.
+
 ## [5.5] - 2026-12-17
 
 ### Fixed

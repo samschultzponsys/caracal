@@ -226,7 +226,8 @@ class ExplorerWindow(QMainWindow):
         self.search.setClearButtonEnabled(True)
         self.search.setMinimumWidth(220)
         self.search.setMaximumWidth(320)
-        self.search.addAction(theme.get().icon("search"), QLineEdit.TrailingPosition)
+        self.search.addAction(theme.get().icon("search"),
+                              QLineEdit.TrailingPosition).setToolTip("Search this folder")
         from caracal.explorer import savedsearch
         self.search.setToolTip(savedsearch.HELP)
         self.save_search_act = self.search.addAction(theme.get().icon("pin"),
