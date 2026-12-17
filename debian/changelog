@@ -1,3 +1,11 @@
+caracal (5.9) unstable; urgency=medium
+
+  * Fix: FileRun drives re-sent changed files every 5 minutes (one email
+    each time). FileRun drives now use rclone's ownCloud mode; existing ones
+    are switched automatically and reconnected when the problem shows up.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Fri, 18 Dec 2026 06:00:00 +0000
+
 caracal (5.8) unstable; urgency=medium
 
   * Windows: OK in Preferences works again (it failed on settings Windows

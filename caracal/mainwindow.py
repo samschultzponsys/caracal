@@ -171,7 +171,8 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(15000, self._check_mounts)
         # Older SFTP/FTP/WebDAV units didn't clean up dead FUSE mounts: rewrite them.
         from caracal import user_mounts as _um
-        run_async(self, _um.upgrade_units, lambda *_a: None, busy=False)
+        run_async(self, lambda: (_um.upgrade_units(), _um.migrate_filerun_mode()),
+                  lambda *_a: None, busy=False)
         QTimer.singleShot(20000, self._look_for_rclone_mounts)
         QTimer.singleShot(25000, self.check_duplicates)
         QTimer.singleShot(40000, self._cleanup_archive_views)
@@ -411,9 +412,10 @@ class MainWindow(QMainWindow):
     # -- uploads that keep failing ---------------------------------------------------------
 
     def _check_upload_problems(self):
-        """Look in each cloud drive's log for uploads rclone keeps retrying. When the only
-        problem is that the server can't give a checksum after the upload (the file did reach
-        it), stop asking for checksums on that drive; otherwise warn once per file."""
+        """Look in each cloud drive's log for uploads rclone keeps retrying. When the server
+        rejects rclone's Nextcloud-only checksum request after each upload (FileRun: 501;
+        the file did arrive, and is re-sent every 5 minutes), switch the drive to rclone's
+        ownCloud mode and reconnect it. Other failures: warn once per file."""
         import time as _t
         from caracal import features, user_mounts as _um
         if not features.on("features/upload_problems", self.settings) or self._uploads_busy:
@@ -421,35 +423,35 @@ class MainWindow(QMainWindow):
         locs = self._rclone_locations()
         if not locs:
             return
-        fixed_at = {}
+        restarted = {}
         for l_ in locs:
             try:
-                fixed_at[l_.id] = float(self.settings.value("uploads/checksum_off/" + l_.id, 0) or 0)
+                restarted[l_.id] = float(self.settings.value("uploads/fix_restart/" + l_.id, 0)
+                                         or 0)
             except (TypeError, ValueError):
-                fixed_at[l_.id] = 0.0
+                restarted[l_.id] = 0.0
         self._uploads_busy = True
 
         def work():
             out = []
+            now = _t.time()
             for l_ in locs:
-                fails = _um.upload_failures(l_)
+                # only what happened since the last fix took effect (a restart takes ~2.5 min)
+                since = max(restarted.get(l_.id, 0) + 180, now - 720)
+                fails = _um.upload_failures(l_, since="@%d" % since)
                 if not fails:
                     continue
                 action = None
                 if any(_um.checksum_unsupported(v["why"]) for v in fails.values()):
-                    if l_.spec.get("verify_uploads", True):
-                        try:
-                            action = "live" if _um.stop_verifying_uploads(l_) else "reconnect"
-                        except (OSError, _um.LocationError):
-                            action = None
-                        if action == "reconnect":
-                            _um.systemctl("restart", "--no-block", l_.unit, check=False)
-                    elif fixed_at.get(l_.id, 0) > 0:
-                        # turned off, but the running rclone didn't take it: reconnect once
-                        later = _um.upload_failures(l_, since="@%d" % (fixed_at[l_.id] + 60))
-                        if any(_um.checksum_unsupported(v["why"]) for v in later.values()):
-                            _um.systemctl("restart", "--no-block", l_.unit, check=False)
-                            action = "reconnect-again"
+                    try:
+                        changed = _um.leave_nextcloud_mode(l_)
+                    except (OSError, _um.LocationError):
+                        changed = False
+                    # the running rclone still has the old mode: reconnect (not more than
+                    # every 6 hours, so a different cause can't make it loop)
+                    if changed or now - restarted.get(l_.id, 0) > 6 * 3600:
+                        _um.systemctl("restart", "--no-block", l_.unit, check=False)
+                        action = "reconnected"
                 out.append((l_, fails, action))
             return out
 
@@ -458,18 +460,14 @@ class MainWindow(QMainWindow):
             for l_, fails, action in results or []:
                 n = len(fails)
                 files = "%d file%s" % (n, "" if n == 1 else "s")
-                if action in ("live", "reconnect"):
-                    self.settings.setValue("uploads/checksum_off/" + l_.id, _t.time())
+                if action == "reconnected":
+                    self.settings.setValue("uploads/fix_restart/" + l_.id, _t.time())
                     self.notify(
-                        "%s: the server can't confirm uploads with a checksum, so %s kept being "
-                        "sent again every 5 minutes (each one did reach the server). Caracal "
-                        "turned off upload checksums for this drive%s. To turn them back on, "
-                        "edit the drive." % (l_.name, files, "" if action == "live" else
-                                             " and reconnected it"),
-                        warning=True, timeout=15000)
-                    continue
-                if action == "reconnect-again":
-                    self.settings.setValue("uploads/checksum_off/" + l_.id, -1)   # once only
+                        "%s: the server turned down a checksum request after each upload, so "
+                        "%s kept being sent again every 5 minutes (each one did reach the "
+                        "server). Caracal switched the drive to a mode that doesn't ask and is "
+                        "reconnecting it; the waiting files upload once more and then stop."
+                        % (l_.name, files), warning=True, timeout=15000)
                     continue
                 stuck = {p: v for p, v in fails.items() if v["tries"] >= 3 and
                          (l_.id, p, v["why"]) not in self._upload_warned}

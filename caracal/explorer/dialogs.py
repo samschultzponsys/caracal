@@ -617,8 +617,8 @@ class LocationDialog(QDialog):
         self.verify = QCheckBox("Check each upload with a checksum")
         self.verify.setChecked(spec.get("verify_uploads", True))
         self.verify.setToolTip("After a file uploads, ask the server for its checksum and compare. "
-                               "Turn off for servers that can't give one (Caracal does this by "
-                               "itself when it sees that error), or every upload is retried.")
+                               "Turn off only if uploads keep failing with a checksum mismatch "
+                               "the server causes.")
         self.vfs.toggled.connect(cache_row.setEnabled)
         cache_row.setEnabled(self.vfs.isChecked())
         self.auth = QComboBox()

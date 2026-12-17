@@ -181,6 +181,9 @@ def validate(raw):
         if url and not re.match(r"^https?://[^\s]+$", url):
             raise LocationError("Invalid WebDAV address.")
         spec["url"] = url
+        # set when the server turned out not to manage rclone's mode for its product
+        if raw.get("dav_vendor") in WEBDAV_VENDORS:
+            spec["dav_vendor"] = raw["dav_vendor"]
     elif kind == "webdav":
         url = (raw.get("url") or "").strip()
         if not re.match(r"^https?://[^\s]+$", url):
@@ -571,25 +574,62 @@ def retry_uploads_now(loc_id):
     return n
 
 
-def stop_verifying_uploads(loc):
-    """Turn off upload checksums for a location whose server can't give them: saved in the
-    unit for next time and applied to the running rclone at once. Returns True when the
-    running mount took it (else it needs a reconnect)."""
+def conf_vendor(loc_id):
+    """The vendor = line of a location's rclone config ('' if none)."""
+    try:
+        with open(rclone_conf(loc_id), encoding="utf-8") as fh:
+            for line in fh:
+                k, _, v = line.partition("=")
+                if k.strip() == "vendor":
+                    return v.strip()
+    except OSError:
+        pass
+    return ""
+
+
+def _set_conf_vendor(loc_id, vendor):
+    path = rclone_conf(loc_id)
+    with open(path, encoding="utf-8") as fh:
+        lines = fh.read().splitlines()
+    out = [("vendor = " + vendor) if l.partition("=")[0].strip() == "vendor" else l
+           for l in lines]
+    _write_private(path, "\n".join(out) + "\n")
+
+
+def leave_nextcloud_mode(loc):
+    """A server answered rclone's Nextcloud-only checksum request with an error after an
+    upload (FileRun: 501), so every upload is re-sent forever. Switch the location to
+    rclone's ownCloud mode (dates and checksums still work, no such request). Saved in the
+    config and the unit; takes effect when the mount restarts. True if anything changed."""
+    if loc.kind not in ("cloud", "webdav") or conf_vendor(loc.id) != "nextcloud":
+        return False
+    _set_conf_vendor(loc.id, "owncloud")
     spec = dict(loc.spec)
-    spec["verify_uploads"] = False
+    if loc.kind == "cloud":
+        spec["dav_vendor"] = "owncloud"
+    else:
+        spec["vendor"] = "owncloud"
     spec = validate(spec)
     _write_private(os.path.join(unit_dir(), loc.unit), render_unit(spec), 0o644)
     systemctl("daemon-reload", check=False)
     loc.spec = spec
-    try:
-        rc_call(loc.id, "options/set", {"main": {"IgnoreChecksum": True}})
-        live = bool(((rc_call(loc.id, "options/get") or {}).get("main") or {})
-                    .get("IgnoreChecksum"))
-    except LocationError:
-        live = False
-    if live:
-        retry_uploads_now(loc.id)
-    return live
+    return True
+
+
+def migrate_filerun_mode():
+    """FileRun drives made before 5.9 use rclone's Nextcloud mode: switch their config to
+    ownCloud mode (no restart; it applies next time each one connects, or when the
+    upload check sees the 501 and reconnects it). Returns how many changed."""
+    n = 0
+    for loc in load_locations():
+        if loc.kind == "cloud" and loc.spec.get("product") == "filerun" and \
+                not loc.spec.get("dav_vendor") and conf_vendor(loc.id) == "nextcloud":
+            try:
+                _set_conf_vendor(loc.id, "owncloud")
+                n += 1
+            except OSError:
+                continue
+    return n
 
 
 def free_up_space(loc):
@@ -749,7 +789,7 @@ def render_rclone(spec, obscured_password):
         vendor = spec.get("vendor", "other")
         if spec["type"] == "cloud":
             from caracal import cloud
-            vendor = cloud.PRESETS[spec["product"]]["vendor"]
+            vendor = spec.get("dav_vendor") or cloud.PRESETS[spec["product"]]["vendor"]
         lines += ["type = webdav", "url = " + spec["url"], "vendor = " + vendor]
         if spec["user"]:
             lines.append("user = " + spec["user"])

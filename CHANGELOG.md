@@ -2,6 +2,14 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [5.9] - 2026-12-17
+
+### Fixed
+- **FileRun drives re-sending the same files every 5 minutes, for real this time.** 4.9's fix didn't work. The cause is that Caracal connected FileRun the way it connects Nextcloud, and in that mode, after every upload, the file sync program (rclone) asks the server to recalculate the file's checksum, a request only Nextcloud understands. FileRun answers "501 Not Implemented", so each upload counted as failed and was sent again every 5 minutes (one "updated the file" email each time), even though the file had arrived.
+  - FileRun drives now use the ownCloud way of connecting, which keeps file dates and checksums but never sends that request.
+  - Existing FileRun drives are switched when Caracal starts. If a drive is stuck in this loop right now, Caracal reconnects it within a few minutes, with a notice. The waiting files upload one last time and the emails stop.
+  - Any other cloud drive whose server turns down that request is switched the same way.
+
 ## [5.8] - 2026-12-17
 
 ### Fixed

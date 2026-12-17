@@ -84,25 +84,34 @@ class UserMountTests(unittest.TestCase):
         self.assertIs(off.spec["verify_uploads"], False)
         self.assertIn("--ignore-checksum", open(os.path.join(um.unit_dir(), off.unit)).read())
 
-    def test_stop_verifying_uploads(self):
-        loc = um.save({"type": "webdav", "name": "Cloud", "url": "https://c.example/dav/",
-                       "user": "me", "auth": "anonymous",
-                       "mount_point": self.home + "/Network/cloud"})
-        calls = []
+    def test_filerun_uses_owncloud_mode_and_leaves_nextcloud_mode(self):
+        raw = {"type": "cloud", "name": "Spazcat Drive", "server": "https://drive.example",
+               "product": "filerun", "user": "sam", "auth": "password",
+               "mount_point": self.home + "/Network/drive"}
+        fr = um.save(dict(raw), password="pw")
+        self.assertIn("vendor = owncloud", open(um.rclone_conf(fr.id)).read())
+        nc = um.save(dict(raw, product="nextcloud", name="NC",
+                          mount_point=self.home + "/Network/nc"), password="pw")
+        self.assertEqual(um.conf_vendor(nc.id), "nextcloud")
+        self.assertTrue(um.leave_nextcloud_mode(nc))
+        self.assertEqual(um.conf_vendor(nc.id), "owncloud")
+        self.assertIn("pass = OBSCURED", open(um.rclone_conf(nc.id)).read())   # rest kept
+        self.assertEqual(nc.spec["dav_vendor"], "owncloud")
+        self.assertFalse(um.leave_nextcloud_mode(nc))                        # already done
+        # saving the drive again keeps ownCloud mode
+        again = um.save(dict(raw, id=nc.id, product="nextcloud", name="NC",
+                             dav_vendor="owncloud", mount_point=self.home + "/Network/nc"))
+        self.assertEqual(um.conf_vendor(again.id), "owncloud")
 
-        def rc(loc_id, method, params=None, timeout=5):
-            calls.append((method, params))
-            if method == "options/get":
-                return {"main": {"IgnoreChecksum": True}}
-            if method == "vfs/queue":
-                return {"queue": [{"id": 7, "name": "a.png", "tries": 87}]}
-            return {}
-        with mock.patch.object(um, "rc_call", rc):
-            self.assertTrue(um.stop_verifying_uploads(loc))
-        self.assertIn(("options/set", {"main": {"IgnoreChecksum": True}}), calls)
-        self.assertIn(("vfs/queue-set-expiry", {"id": 7, "expiry": 0}), calls)
-        self.assertIn("--ignore-checksum", open(os.path.join(um.unit_dir(), loc.unit)).read())
-        self.assertIs(loc.spec["verify_uploads"], False)
+    def test_migrate_old_filerun_config(self):
+        raw = {"type": "cloud", "name": "Spazcat Drive", "server": "https://drive.example",
+               "product": "filerun", "user": "sam", "auth": "password",
+               "mount_point": self.home + "/Network/drive"}
+        fr = um.save(dict(raw), password="pw")
+        um._set_conf_vendor(fr.id, "nextcloud")                # as made by Caracal < 5.9
+        self.assertEqual(um.migrate_filerun_mode(), 1)
+        self.assertEqual(um.conf_vendor(fr.id), "owncloud")
+        self.assertEqual(um.migrate_filerun_mode(), 0)
 
     def test_parse_upload_failures(self):
         log = (

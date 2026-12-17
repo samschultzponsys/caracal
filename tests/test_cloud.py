@@ -115,7 +115,7 @@ class LocationTests(unittest.TestCase):
         self.assertEqual(spec["url"], "https://drive.spazcat.com/remote.php/dav/files/sam/")
         self.assertEqual((spec["vfs_full"], spec["cache_gb"], spec["cache_days"]), (True, 20, 30))
         conf = um.render_rclone(spec, "OBSCURED")
-        self.assertIn("vendor = nextcloud", conf)
+        self.assertIn("vendor = owncloud", conf)    # FileRun: no Nextcloud PATCH (5.9)
         with mock.patch.object(um, "rclone_supports_unix_rc", lambda: True):
             _t, cmd = um.exec_lines(spec)
             unit = um.render_unit(spec)

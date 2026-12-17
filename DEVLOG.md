@@ -4,6 +4,28 @@ Working notes for the next session. Newest first.
 
 
 
+## 2026-12-17 — v5.9: the real FileRun 501 fix (4.9's didn't work)
+
+Sam still got the email every 5 min on 5.7 (both laptops updated). Read rclone master
+`backend/webdav/webdav.go`: the error comes from `Object.Update` → `recalculateHash` (PATCH
+with `X-Recalculate-Hash`, a Nextcloud extension) when `canRecalcHash` (vendor=nextcloud
+only) and the server stored no checksum. `--ignore-checksum` does NOT gate it, so 4.9's
+`stop_verifying_uploads` was useless (removed; the per-drive "Check each upload with a
+checksum" setting stays — it maps to --ignore-checksum for real hash mismatches).
+- `cloud.PRESETS["filerun"]["vendor"] = "owncloud"` (X-OC-Mtime, PROPPATCH mtime, OC checksums,
+  no recalc PATCH, no Nextcloud chunking).
+- `user_mounts`: spec `dav_vendor` override for cloud locations; `conf_vendor`,
+  `_set_conf_vendor` (edits only the vendor line, keeps pass), `leave_nextcloud_mode(loc)`
+  (cloud or webdav in nextcloud mode → owncloud in conf + unit spec), `migrate_filerun_mode()`
+  at startup (conf only, no restart).
+- `MainWindow._check_upload_problems`: on `checksum_unsupported` → leave_nextcloud_mode, and
+  restart the unit if it changed or the last fix restart was >6 h ago; failures are only
+  counted since last fix restart + 180 s (QSettings `uploads/fix_restart/<id>`).
+- Manual fix given to Sam for SAMWLAPTOP: sed vendor line to owncloud + restart unit. The
+  earlier `RCLONE_IGNORE_CHECKSUM` drop-in there is harmless and can be deleted.
+Not verified against a live FileRun: that ownCloud mode uploads cleanly there (it should:
+FileRun implements the ownCloud/Nextcloud WebDAV API).
+
 ## 2026-12-17 — v5.8: Windows Preferences OK fixed; Windows look pass started
 
 Sam (on 5.7 for Windows): "OK on Appearance does nothing" + traceback

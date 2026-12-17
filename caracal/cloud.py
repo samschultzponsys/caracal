@@ -13,11 +13,15 @@ import urllib.parse
 import urllib.request
 
 USER_AGENT = "Caracal (Linux file manager)"
+# rclone's WebDAV mode per product. FileRun speaks the Nextcloud and ownCloud protocols, but
+# rclone's "nextcloud" mode asks the server to recalculate a checksum after every upload
+# (PATCH + X-Recalculate-Hash), which FileRun answers with 501: every upload then "fails"
+# and is re-sent every 5 minutes. "owncloud" mode keeps dates and checksums without that.
 PRESETS = {
     "nextcloud": {"label": "Nextcloud", "path": "/remote.php/dav/files/{user}/",
                   "vendor": "nextcloud", "flow": True},
     "filerun": {"label": "FileRun", "path": "/remote.php/dav/files/{user}/",
-                "vendor": "nextcloud", "flow": True},
+                "vendor": "owncloud", "flow": True},
     "owncloud": {"label": "ownCloud (classic)", "path": "/remote.php/webdav/",
                  "vendor": "owncloud", "flow": False},
     "ocis": {"label": "OpenCloud / ownCloud Infinite Scale", "path": "/remote.php/webdav/",
