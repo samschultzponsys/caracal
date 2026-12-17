@@ -32,11 +32,11 @@ Recommends: libnss-mdns, avahi-utils, smbclient, python3-gi, xdg-desktop-portal,
             sshfs, rclone, fuse3, udisks2, xdg-utils, 7zip | p7zip-full,
             python3-cryptography, libsecret-tools, python3-yaml,
             imagemagick, libjxl-tools, libheif-examples, libheif-plugin-x265,
-            libheif-plugin-libde265, libavif-bin, webp
+            libheif-plugin-libde265, libavif-bin, webp, pandoc
 Suggests: gnome-shell-extension-appindicator, python3-nautilus,
           libreoffice-writer-nogui | libreoffice-writer,
           libreoffice-calc-nogui | libreoffice-calc,
-          libreoffice-impress-nogui | libreoffice-impress
+          libreoffice-impress-nogui | libreoffice-impress, calibre
 Description: Map SMB and NFS network drives as persistent systemd mounts
  Caracal works like "Map network drive" on Windows. It creates persistent
  systemd .mount/.automount units for SMB and NFS shares, stores SMB passwords

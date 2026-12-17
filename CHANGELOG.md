@@ -2,6 +2,17 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [5.0] - 2026-12-17
+
+### Added
+- **More converters for documents and e-books.** Convert to now uses **WordCraft** (`wordcraft-cli`), **Pandoc**, **LibreOffice** and **Calibre** — whichever are installed — and picks the best one for each pair of formats, falling back to the next if one fails. Details says which one made each file. **More options… → Documents with** puts your favourite first. WordCraft goes first automatically when it's installed.
+- **E-books:** EPUB, Kindle (AZW3 and older MOBI), FB2 and more convert to EPUB, Kindle, PDF, Word or text; Word, Markdown and other documents convert to EPUB.
+- **Markdown, LaTeX, reStructuredText and Org files** can be converted (to Word, OpenDocument, HTML, EPUB…), with their pictures kept in a folder next to the new file.
+- PdfCraft is used to combine and split PDFs when Poppler's tools aren't installed.
+
+### Changed
+- **Convert and remove original is stricter for documents:** besides opening the new file, Caracal now reads the words of the original and the new file and only removes the original if at most 2% are missing (spreadsheets compare cell text). WordCraft makes PDFs in strict mode, refusing rather than leaving anything out.
+
 ## [4.9] - 2026-12-17
 
 ### Fixed

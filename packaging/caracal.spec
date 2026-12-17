@@ -1,5 +1,5 @@
 Name:           caracal
-Version:        4.9
+Version:        5.0
 Release:        1
 Summary:        Map SMB and NFS network drives as persistent systemd mounts
 License:        Apache-2.0
@@ -31,6 +31,8 @@ Requires:       poppler-utils
 Recommends:     xdg-desktop-portal
 Suggests:       nautilus-python
 # Convert to: Word/Excel/PowerPoint/OpenDocument conversions (large, so only suggested)
+Recommends:     pandoc
+Suggests:       calibre
 Suggests:       libreoffice-writer
 Suggests:       libreoffice-calc
 Suggests:       libreoffice-impress

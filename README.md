@@ -144,6 +144,7 @@ pointing at the new version, and starts Caracal again.
 | In-app updates | `dnf` / `apt` through the helper | the installer, run quietly |
 | Going back to the previous version | ✓ | — (run an older setup from Releases) |
 | PDF thumbnails and text search, video/photo details | ✓ (poppler, ffprobe, exiftool) | when those tools are installed and on `PATH` |
+| Convert to (pictures, music, video, PDFs, documents, e-books) | ✓ | ✓ with the converters installed and on `PATH` (FFmpeg, ImageMagick, Pandoc, LibreOffice, Calibre, WordCraft; `winget` names shown when one is missing) |
 
 Features marked "—" are hidden on Windows, or they explain that they need the Linux
 version. The preview has passed the automated test on a Windows build machine, but it has
@@ -182,6 +183,9 @@ install if something was removed.
 | Convert to / from HEIC | `libheif-tools` (+ RPM Fusion `libheif-freeworld` to write HEIC) | `libheif-examples`, `libheif-plugin-x265`, `libheif-plugin-libde265` | recommended |
 | Convert to / from AVIF and WebP | `libavif-tools`, `libwebp-tools` | `libavif-bin`, `webp` | recommended |
 | Convert Word / Excel / PowerPoint / OpenDocument files | `libreoffice-writer`, `-calc`, `-impress` | `libreoffice-writer-nogui`, `-calc-nogui`, `-impress-nogui` | suggested |
+| Convert Markdown, HTML, LaTeX, Word, OpenDocument, EPUB | `pandoc` | `pandoc` | recommended |
+| Convert e-books (EPUB, Kindle) | `calibre` | `calibre` | suggested |
+| Convert documents with WordCraft | WordCraft's packages (`wordcraft-cli`) | same | optional |
 | PDF pages, split, combine, text | `poppler-utils` | `poppler-utils` | required (installed with the package) |
 | Tray icon on GNOME | `gnome-shell-extension-appindicator` | `gnome-shell-extension-appindicator` | recommended on Fedora GNOME, suggested on Debian |
 
@@ -586,13 +590,21 @@ when it's done. Ctrl+Z removes them again.
 - **Video:** MP4 (H.264), MP4 (H.265), WebM (VP9), MKV (AV1), MKV with the same streams
   (fast, no quality loss), animated GIF, or **sound only** in any music format.
 
-**Convert and remove original** (same menu) checks every new file before it removes the
-original: the new file must open, pictures must have the same size in pixels, and music
-and videos must have the same length (within a second or 1%) and the same sound tracks.
-With **Thorough check** (on by default) the whole new file is decoded first — every pixel
-or every frame — using a decoder that fails on damaged files. Originals go to the Trash
-(or are deleted for good, if you choose that in **More options…**). If anything doesn't
-match, the original is kept and the Details list says why.
+**Convert and remove original** (same menu) only removes an original once its new file has
+passed every check below. If any check fails or can't be done, the original stays, the new
+file is thrown away, and Details says why:
+
+| Kind | Checked before the original is removed |
+|---|---|
+| Every file | Written to a hidden temporary file and only renamed into place when the converter finished without an error; not empty; the original is still there |
+| Pictures | The new file opens, and has the same width × height (or the size you chose, ±1 px); **Thorough check**: every pixel decoded with a strict decoder (djxl, dwebp, heif-dec, avifdec, ImageMagick) and JPEG/PNG/GIF end markers present |
+| Music and video | The new file opens, has a picture / sound, the same number of sound tracks, the same length (within 1.5 s or 1%); **Thorough check**: every frame decoded by FFmpeg, stopping at the first error |
+| Documents, spreadsheets, presentations, e-books | The new file opens (PDF: starts and ends properly and has pages; Word/Excel/PowerPoint/OpenDocument/EPUB: an intact zip with its parts; Kindle: a valid book header), **and it has the original's words**: the words of both are read and compared, and no more than 2% may be missing (spreadsheets compare cell text, not number formatting) |
+| PDF pages / split | One file per page — the count must match the PDF's pages — and each one opens |
+
+Thorough check is on by default (More options…). Originals go to the Trash (or the Recycle
+Bin on Windows), or are deleted for good if you choose that. Copies such as "JPEG for
+sharing", "picture from the video" and "sound only" never remove the original.
 
 - **Sharing copies:** **JPEG for sharing** (1920 px, location and camera details left out,
   saved as `photo (small).jpg`) and **MP4 for sharing** (720p, small).
@@ -605,9 +617,27 @@ match, the original is kept and the Details list says why.
   checked to have every page. With a single picture it's **Make a PDF…**.
 - **Documents, spreadsheets and presentations** (Word, Excel, PowerPoint, OpenDocument,
   RTF): to PDF, between Microsoft and OpenDocument formats, to plain text, and spreadsheets
-  to CSV (first sheet). This uses LibreOffice (`libreoffice-writer`, `-calc`, `-impress`;
-  suggested by the package, not installed automatically because it's large). Caracal runs it
-  with its own profile, so it works while LibreOffice is open.
+  to CSV (first sheet).
+- **E-books** (EPUB, Kindle AZW3/MOBI, FB2…): to EPUB, Kindle, PDF, Word or text, and
+  documents (Word, Markdown…) to EPUB.
+
+Documents and e-books use whichever of these converters are installed, picking the best one
+for each pair of formats and falling back to the next if one fails (Details says which made
+each file):
+
+| Converter | Best at | Package |
+|---|---|---|
+| **WordCraft** (`wordcraft-cli`) | Word, OpenDocument, RTF, Markdown, LaTeX, HTML → Word, PDF, OpenDocument, Markdown… PDFs are made with `--strict`, so it refuses rather than leave anything out | WordCraft's own packages; Caracal finds `wordcraft-cli` on `PATH`, in `/opt`, `~/.cargo/bin` or inside its Flatpak |
+| **Pandoc** | Markdown, HTML, LaTeX, reStructuredText, Org, EPUB ⇄ Word, OpenDocument, RTF; keeps pictures in a “name files” folder | `pandoc` (recommended) |
+| **LibreOffice** | Keeping the layout of Word / Excel / PowerPoint / OpenDocument files, legacy .doc/.xls/.ppt, anything → PDF | `libreoffice-writer`, `-calc`, `-impress` (suggested; large) |
+| **Calibre** (`ebook-convert`) | E-books: EPUB ⇄ Kindle AZW3/MOBI, FB2, → PDF/Word/text | `calibre` (suggested; large) |
+
+Automatic picks WordCraft first when it's installed, then Calibre for e-books, Pandoc for
+Markdown-type formats and LibreOffice for office layouts. **More options… → Documents with**
+puts one of them first instead. Spreadsheets and presentations need LibreOffice (GridCraft
+and DeckCraft don't offer file conversion from the command line yet). LibreOffice runs with
+Caracal's own profile, so it works while LibreOffice is open. PdfCraft (`pdfcraft-cli`) is
+used to combine and split PDFs when Poppler's tools aren't there.
 
 **More options…** chooses the format, quality (smaller files, balanced, best), **making
 pictures smaller** (longest side 3840 to 800 px), **making videos smaller** (4K to 480p; the

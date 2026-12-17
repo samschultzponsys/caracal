@@ -36,7 +36,9 @@ Optional, used if installed (not bundled):
   FFmpeg (LGPL-2.1-or-later / GPL), ImageMagick (ImageMagick License, Apache-2.0-style),
   libjxl tools `cjxl`/`djxl` (BSD-3-Clause), libavif tools `avifenc`/`avifdec`
   (BSD-2-Clause), libheif tools `heif-enc`/`heif-dec` (LGPL-3.0 library, MIT tools),
-  libwebp tools `cwebp`/`dwebp` (BSD-3-Clause), LibreOffice `soffice` (MPL-2.0), Poppler
+  libwebp tools `cwebp`/`dwebp` (BSD-3-Clause), LibreOffice `soffice` (MPL-2.0), Pandoc (GPL-2.0-or-later),
+  Calibre `ebook-convert` (GPL-3.0), WordCraft `wordcraft-cli` and PdfCraft `pdfcraft-cli`
+  (their own open-source licences), Poppler
   `pdftoppm`/`pdftotext`/`pdfseparate`/`pdfunite`/`pdfinfo` (GPL-2.0-or-later).
 - **ffmpegthumbnailer** (GPL-2.0-or-later) or **ffmpeg** (LGPL-2.1-or-later / GPL) — run
   as separate programs to make video thumbnails. Not linked or shipped; optional.

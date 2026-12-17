@@ -2,6 +2,36 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-17 — v5.0: WordCraft / Pandoc / Calibre engines + word check for documents
+
+Sam asked to use the "Craft" suite (WordCraft etc.) instead of LibreOffice, then for a broader
+native converter, and how deletion-after-conversion is verified.
+- Craft apps (storytold/ArtCraft): only WordCraft documents file conversion on its command
+  line (`wordcraft-cli convert IN OUT [--strict]`, exit 0/1/3; `wordcraft-cli text IN`).
+  PdfCraft: `pdfcraft-cli combine A B --out C`, `split IN --every N --out-dir D` (used only
+  when pdfunite/pdfseparate are missing). GridCraft/DeckCraft/PhotoCraft/FilmCraft/SoundCraft
+  have CLIs but no documented convert command — not used. Couldn't download WordCraft here
+  (proxy 403 on GitHub release assets), so it's tested with a stand-in script
+  (tests/test_convert.py FAKE_WORDCRAFT) — try it on a real install. convert.craft(name)
+  looks on PATH, /opt, /usr/lib(exec), ~/.cargo/bin, ~/.local/bin, Windows Program Files and
+  inside a Flatpak (`flatpak run --filesystem=host --command=<name>-cli <app id ending .name>`,
+  accepted only if its --help mentions "convert").
+- convert.engines_for(src_ext, target, pref): craft, pandoc, libreoffice, calibre with
+  capability tables (WORDCRAFT_IN/OUT, PANDOC_*, LIBREOFFICE_*, CALIBRE_*). Auto order: craft
+  first; e-books → calibre, pandoc, LO; markup (md/tex/rst/org/html) → pandoc, LO, calibre;
+  else LO, pandoc, calibre. Options.office_tool / convert/office_tool puts one first.
+  _office() tries each, runs _check_office (structure) and falls back on failure.
+- New kind "ebook" (EBOOK_EXTS, EBOOK_TARGETS); DOCUMENT_EXTS gained md/markdown/tex/rst/org;
+  document targets md, html, epub. Pandoc --extract-media puts pictures in "name files".
+- check_same_words(src, out, kind): document_text() reads both (own zip readers: docx parts,
+  xlsx <t> cell text only — page-header settings were read as words before —, pptx slides,
+  ODF body only, EPUB without nav/toc/titlepage/cover; pdftotext; text files; anything else
+  converted to txt/xlsx/pptx in a scratch dir by an available engine). Fails if > 2% of the
+  original's words are missing and more than 3 words (tiny files lose a title).
+- Calibre as root (this container) needs QTWEBENGINE_CHROMIUM_FLAGS=--no-sandbox for PDF;
+  Job.run(env=…) added.
+- Packaging: Recommends pandoc; Suggests calibre (both).
+
 ## 2026-12-17 — v4.9: FileRun 501 checksum → uploads retried every 5 min
 
 Sam got a FileRun "updated the file" email every 5 minutes for the same file. Found on
