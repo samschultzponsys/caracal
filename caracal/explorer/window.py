@@ -440,7 +440,8 @@ class ExplorerWindow(QMainWindow):
         sb.setObjectName("StatusBar")
         self.version_label = QLabel()
         self.version_label.setTextFormat(Qt.RichText)
-        self.version_label.linkActivated.connect(lambda _l: self.ctl.show_changelog())
+        self.version_label.linkActivated.connect(
+            lambda _l: getattr(self.ctl, "version_clicked", self.ctl.show_changelog)())
         sb.addWidget(self.version_label)
         # Busy bar, like the green one Explorer runs in its address bar while a folder loads.
         self.busy = QProgressBar()

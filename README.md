@@ -827,8 +827,9 @@ for updates** checks on demand. Results are cached in
 `~/.cache/caracal/update.json`. When an update exists:
 
 - the version number in the status bar shows a green dot, and the tray menu offers it;
-- clicking the version number opens the changelog with the new version's notes
-  on top and an **Install** button;
+- clicking the version number (in any Caracal window's status bar) opens **What's new**
+  and checks for an update right then; the top of that window says whether you're up to
+  date, or shows the new version with an **Update now** button and a link to its notes;
 - Caracal downloads the RPM or DEB and `SHA256SUMS`, and checks the hash. The helper
   then copies the package to a root-owned folder, re-checks the hash, confirms it's a newer
   Caracal package, and installs it with `dnf` or `apt`. You enter your admin

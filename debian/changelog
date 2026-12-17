@@ -1,3 +1,10 @@
+caracal (5.1) unstable; urgency=medium
+
+  * Clicking the version number opens What's new and checks for an update
+    straight away, with an Update now button when there is one.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Fri, 18 Dec 2026 00:30:00 +0000
+
 caracal (5.0) unstable; urgency=medium
 
   * Convert to: documents and e-books use WordCraft, Pandoc, LibreOffice or

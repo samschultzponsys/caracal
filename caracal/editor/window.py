@@ -756,7 +756,7 @@ class NotepadWindow(QMainWindow):
         self.lang_btn = QToolButton(autoRaise=True, popupMode=QToolButton.InstantPopup)
         self.version = QLabel('<a href="changelog">v%s</a>' % __version__)
         self.version.setToolTip("What's new (changelog)")
-        self.version.linkActivated.connect(lambda _l: show_changelog(self))
+        self.version.linkActivated.connect(lambda _l: version_clicked(self))
         for w in (self.problems_btn, self.pos_label, self.zoom_label, self.eol_btn,
                   self.enc_btn, self.lang_btn, self.version):
             sb.addPermanentWidget(w)
@@ -1416,6 +1416,14 @@ def close_all():
         if not w.close():
             return False
     return True
+
+
+def version_clicked(parent):
+    """The version in the status bar: What's new plus an update check (inside Caracal)."""
+    if controller is not None and hasattr(controller, "version_clicked"):
+        controller.version_clicked()
+    else:
+        show_changelog(parent)
 
 
 def show_changelog(parent):

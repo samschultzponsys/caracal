@@ -2,6 +2,18 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-17 — v5.1: version number → What's new + update check
+
+Sam: "clicking the version in the bottom left should trigger a whats new and update if ones
+available". `MainWindow.version_clicked()` opens What's new (force) and runs a manual
+`updates.check()` (ETag, so a 304 costs no rate limit) unless an update is already known
+or a check is in flight. `_update_checked` routes that result into
+`WhatsNewDialog.set_update_state` (checking / available / latest / error) instead of the
+usual popups. The banner's **Update now** calls `install_update()` (or opens the download
+page when the install kind is unknown); "What's in it" opens the changelog dialog.
+Explorer, the drives window and Notepad status-bar labels all call `version_clicked`
+(getattr fallback to `show_changelog` for other controllers). Help → What's new is unchanged.
+
 ## 2026-12-17 — v5.0: WordCraft / Pandoc / Calibre engines + word check for documents
 
 Sam asked to use the "Craft" suite (WordCraft etc.) instead of LibreOffice, then for a broader

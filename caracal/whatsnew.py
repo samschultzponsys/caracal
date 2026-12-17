@@ -41,6 +41,8 @@ SINCE = {
     "features/convert_menu": "4.5",
     # 4.7
     "features/desktop_look": "4.7",
+    # 4.9
+    "features/upload_problems": "4.9",
 }
 
 # things that do nothing until you set them up: (since, title, what to do, action)

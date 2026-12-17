@@ -2,6 +2,11 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [5.1] - 2026-12-17
+
+### Changed
+- **Clicking the version number** in the bottom-left corner (Explorer, the drives window or Notepad) now opens **What's new** and checks for an update right away. The top of the window says "You have the latest version", or names the new version with an **Update now** button and a link to what's in it. Before, it only opened the changelog and used the last daily check.
+
 ## [5.0] - 2026-12-17
 
 ### Added

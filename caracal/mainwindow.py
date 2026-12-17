@@ -9,6 +9,8 @@ import shutil
 import subprocess
 import sys
 
+import shiboken6
+
 from PySide6.QtCore import QSettings, Qt, QTimer, QUrl
 from PySide6.QtGui import (QAction, QBrush, QColor, QDesktopServices, QIcon, QKeySequence,
                            QTextCursor)
@@ -539,6 +541,28 @@ class MainWindow(QMainWindow):
 
     # -- what's new ----------------------------------------------------------------------
 
+    def version_clicked(self):
+        """The version number in a status bar: What's new, with a fresh update check whose
+        result shows at the top of that window (Update now when there is one)."""
+        self.show_whats_new(force=True)
+        dlg = getattr(self, "_whats_new", None)
+        if dlg is None:
+            return
+        if self.updates.update:
+            dlg.set_update_state("available")
+        elif self.updates.busy:
+            if getattr(self.updates, "_checking", False):     # an automatic check: use it
+                dlg.set_update_state("checking")
+                self._check_for_whats_new = True
+        else:
+            dlg.set_update_state("checking")
+            self._check_for_whats_new = True
+            self.updates.check(manual=True)
+
+    def can_install_update(self):
+        upd = self.updates.update
+        return bool(upd and self.updates.kind and updater.pick_assets(upd, self.updates.kind))
+
     def show_whats_new(self, force=False):
         from caracal import crashlog, whatsnew
         from caracal.whatsnew_ui import WhatsNewDialog
@@ -548,6 +572,9 @@ class MainWindow(QMainWindow):
         whatsnew.mark_seen(self.settings)
         if force and (not seen or whatsnew._vt(seen) >= whatsnew._vt(__version__)):
             seen = whatsnew.previous()
+        old = getattr(self, "_whats_new", None)
+        if old is not None and shiboken6.isValid(old):
+            old.close()
         dlg = WhatsNewDialog(self, seen, self.dialog_parent())
         dlg.setAttribute(Qt.WA_DeleteOnClose)
         self._whats_new = dlg
@@ -1405,7 +1432,7 @@ class MainWindow(QMainWindow):
         self.statusBar().addWidget(self.summary_label)
         self.version_label = QLabel()
         self.version_label.setTextFormat(Qt.RichText)
-        self.version_label.linkActivated.connect(lambda _l: self.show_changelog())
+        self.version_label.linkActivated.connect(lambda _l: self.version_clicked())
         self.statusBar().addPermanentWidget(self.version_label)
 
     def _apply_settings(self):
@@ -2174,6 +2201,16 @@ class MainWindow(QMainWindow):
     def _update_checked(self, manual):
         self._refresh_version_label()
         upd = self.updates.update
+        if getattr(self, "_check_for_whats_new", False):
+            # asked for by clicking the version: answer inside the What's new window
+            self._check_for_whats_new = False
+            dlg = getattr(self, "_whats_new", None)
+            if dlg is not None and shiboken6.isValid(dlg):
+                dlg.set_update_state("available" if upd else
+                                     "error" if self.updates.last_error else "latest")
+                return
+            if manual and not upd:
+                return
         if not manual:
             if upd and \
                     self.settings.value("notified_version", "") != upd["version"]:
