@@ -1,5 +1,5 @@
 Name:           caracal
-Version:        5.9
+Version:        6.0
 Release:        1
 Summary:        Map SMB and NFS network drives as persistent systemd mounts
 License:        Apache-2.0

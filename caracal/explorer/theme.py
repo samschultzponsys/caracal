@@ -468,8 +468,9 @@ class Theme:
         #BusyBar::chunk {{ background: #06B025; width: 18px; }}
         #RibbonTabs QToolButton:checked {{ background: {c['content']}; border: 1px solid {c['border']};
             border-bottom: none; }}
-        QToolButton#RibbonFile, #RibbonTabs QToolButton#RibbonFile {{ background-color: {accent}; color: {on_accent}; padding: 2px 12px;
-            border: none; }}
+        QToolButton#RibbonFile, #RibbonTabs QToolButton#RibbonFile {{ background-color: {accent}; color: {on_accent};
+            padding: 3px 14px 4px 14px; margin: 2px 1px 0 1px; border: 1px solid {accent};
+            border-top: 2px solid {accent}; border-bottom: none; }}
         QToolButton#RibbonFile:hover, #RibbonTabs QToolButton#RibbonFile:hover {{ background-color: {accent}; color: {on_accent}; }}
         #RibbonPanel {{ background: {c['content']}; border-top: 1px solid {c['border']};
             border-bottom: 1px solid {c['border']}; }}
@@ -491,8 +492,7 @@ class Theme:
             border: none; border-right: 1px solid {c['border']}; padding: 6px 6px 2px 6px;
             min-height: 22px; }}
         #PreviewPane {{ background: {c['content']}; border-left: 1px solid {c['border']}; color: {c['text']}; }}
-        #StatusBar {{ background: {c['content']}; color: {c['subtle']}; min-height: 20px;
-            max-height: 22px; }}
+        #StatusBar {{ background: {c['content']}; color: {c['subtle']}; min-height: 26px; }}
         #StatusBar::item {{ border: none; }}
         #StatusBar QLabel {{ color: {c['subtle']}; }}
         #PreviewPane QLabel, #ThisPC QLabel, #ExplorerRoot QLabel {{ color: {c['text']}; }}
@@ -551,7 +551,7 @@ class Theme:
             border-color: {c['selected_border']}; padding: 3px 3px 1px 5px; }}
         #StatusBar QToolButton:pressed {{ background: {pressed}; padding: 3px 1px 1px 3px; }}
         QToolButton#RibbonFile:pressed {{ background-color: {QColor(accent).darker(120).name()};
-            padding: 3px 11px 1px 13px; }}
+            padding: 4px 13px 3px 15px; }}
         QTabBar#Tabs::tab:pressed {{ background: {pressed}; }}
         QDialog QPushButton:pressed {{ background: {pressed}; padding: 5px 13px 3px 15px; }}
         """

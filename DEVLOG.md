@@ -2,6 +2,18 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-17 — v6.0: ribbon File button and status bar clipping
+
+Sam (screenshots): File and Home didn't line up; "Tidy up Spazcat Drive" was cut off at the
+bottom of the status bar.
+- explorer/theme.py: `#RibbonFile` now uses the same padding/margin/2px top border as
+  `#RibbonTab` (border in the accent colour), so both are 29 px tall from y=0. Pressed offset
+  adjusted to match.
+- `#StatusBar` lost `max-height: 22px` (that clipped the bold text buttons); min-height 26px.
+  The stuck/duplicates/tidy text buttons get `padding: 0px 4px` (vertical padding was eating
+  the text height). Checked headless: tidy button height == sizeHint.
+- Ships the other session's unreleased Windows Explorer-icons/Open-with work (6f2c4bb) too.
+
 
 
 ## 2026-12-17 — v5.9: the real FileRun 501 fix (4.9's didn't work)

@@ -2,6 +2,12 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [6.0] - 2026-12-17
+
+### Fixed
+- **The ribbon's File button lines up with Home, Share and View** again: same height, same baseline.
+- **Status bar text no longer gets cut off at the bottom** (for example "⚑ Tidy up Spazcat Drive"). The bar grows a little to fit the text.
+
 ## [5.9] - 2026-12-17
 
 ### Fixed

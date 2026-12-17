@@ -1,3 +1,11 @@
+caracal (6.0) unstable; urgency=medium
+
+  * Fix: the ribbon's File button lines up with the Home/Share/View tabs.
+  * Fix: status bar buttons (Tidy up, duplicates, stuck drives) no longer
+    have their text cut off at the bottom.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Fri, 18 Dec 2026 07:00:00 +0000
+
 caracal (5.9) unstable; urgency=medium
 
   * Fix: FileRun drives re-sent changed files every 5 minutes (one email
