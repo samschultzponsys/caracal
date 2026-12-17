@@ -1,5 +1,5 @@
 Name:           caracal
-Version:        4.7
+Version:        4.8
 Release:        1
 Summary:        Map SMB and NFS network drives as persistent systemd mounts
 License:        Apache-2.0
@@ -30,6 +30,10 @@ Requires:       poppler-utils
 # Caracal's Open/Save dialogs for other apps (file chooser portal backend)
 Recommends:     xdg-desktop-portal
 Suggests:       nautilus-python
+# Convert to: Word/Excel/PowerPoint/OpenDocument conversions (large, so only suggested)
+Suggests:       libreoffice-writer
+Suggests:       libreoffice-calc
+Suggests:       libreoffice-impress
 # Video thumbnails (ffmpegthumbnailer), video length/size and music/video columns
 # (ffprobe: ffmpeg-free, or RPM Fusion's ffmpeg), hover-to-play (Qt Multimedia)
 Requires:       ffmpegthumbnailer

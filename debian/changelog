@@ -1,3 +1,15 @@
+caracal (4.8) unstable; urgency=medium
+
+  * Convert to: pictures and videos can be made smaller, hidden details
+    (location, camera) left out, and the volume evened out; sharing copies
+    (JPEG 1920 px, MP4 720p); video without sound; picture from a video.
+  * PDFs: pages as PNG/JPEG, one PDF per page, text, Word; combine
+    pictures and PDFs into one PDF.
+  * Office documents, spreadsheets and presentations to PDF and between
+    Microsoft and OpenDocument formats (with LibreOffice).
+
+ -- Spazcat Enterprises <support@spazcat.com>  Thu, 17 Dec 2026 23:30:00 +0000
+
 caracal (4.7) unstable; urgency=medium
 
   * Desktop look: save this computer's theme, icons, pointer, fonts, title

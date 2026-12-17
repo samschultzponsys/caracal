@@ -2,6 +2,39 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-17 — v4.8: more conversions (sizes, sharing copies, PDFs, office documents)
+
+Sam: "add any more functions related to this [Convert to]". (4.6 Windows preview and 4.7
+Desktop look came from other sessions in between — merged.)
+- Target grew: fmt (preset key → real format, e.g. jpg-share → jpg), suffix (" (small)"),
+  removable (offered under "Convert and remove"), srcs (kinds it takes; audio takes video),
+  preset ((field, value) pairs forced onto Options), folder (one file per page).
+- Options: max_edge (pictures; magick -resize "NxN>" on the original, else the decoded PNG is
+  shrunk with Qt; verify compares to fitted() size with tol=1), max_height (videos: the
+  short side, so portrait phone video works; chained before the even-size scale), strip
+  (magick -strip, decoded PNG for the other encoders, cwebp icc only, no _copy_exif;
+  ffmpeg -map_metadata -1 -map_chapters -1, no cover art), normalize (loudnorm I=-16, -ar
+  from source or 48k for Opus; only when the source has audio).
+- New targets: image jpg-share; video mp4-share, nosound (-map 0 -map -0:a -c copy; verify:
+  picture, no sound, same length), frame (-ss 10%, mjpeg; verify: check_image).
+- PDF (poppler): pages-png/pages-jpg (pdftoppm, dpi 100/150/300 by quality), split
+  (pdfseparate), txt (pdftotext -layout; empty → note "scanned?"), docx (LibreOffice with
+  writer_pdf_import). Folder outputs: hidden part folder renamed to "name (pages)"; check:
+  file count = pdfinfo pages, each decoded/checked. check_pdf(): %PDF- head, %%EOF tail,
+  page count.
+- Office (document/spreadsheet/presentation kinds): soffice --headless --convert-to with
+  -env:UserInstallation in the job's temp dir (Job.tempdir/close), one at a time. Check:
+  PDF → check_pdf; OOXML/ODF → zip testzip + [Content_Types].xml/mimetype.
+- combine_pdf(paths, dest, job, page): runs of pictures → one Qt QPdfWriter PDF (page = the
+  picture at 150 dpi, or A4/Letter with margins, landscape for wide pictures); PDFs as they
+  are; joined with pdfunite; checked for the expected page count. UI: CombineDialog (name,
+  page size; natural name order), runs in ProgressWindow via its new `runner` hook.
+- Safety: remove mode never offers audio targets for videos (and start() drops videos);
+  non-removable targets force remove_original False in convert_one too.
+- Windows: convertui._trash uses QFile.moveToTrash; convert.which("magick") ignores
+  Windows' convert.exe; install hints use winget ids.
+- Packaging: Suggests LibreOffice writer/calc/impress (RPM) / *-nogui (DEB).
+
 ## 2026-12-17 — v4.7: Desktop look (save / compare / apply the desktop's look)
 
 Sam: tuned Fedora on the personal laptop and the work laptop separately; wants to save the

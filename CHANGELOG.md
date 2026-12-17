@@ -2,6 +2,21 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [4.8] - 2026-12-17
+
+### Added
+- **More in Convert to** (right-click a file in Explorer):
+  - **JPEG for sharing** — a 1920 px copy without location or camera details, named “photo (small).jpg”.
+  - **MP4 for sharing** — a small 720p copy of a video.
+  - **Same video without sound** (fast, no quality loss) and **Picture from the video** (a JPEG frame from 10% in).
+  - **PDFs:** every page as a PNG or JPEG picture, **one PDF per page**, the text as a .txt file, or an editable Word file (with LibreOffice).
+  - **Combine into one PDF…** — select pictures and/or PDFs; they're joined in name order, each picture on its own page (same size as the picture, A4 or Letter). The new PDF is checked to have every page. With one picture it's **Make a PDF…**.
+  - **Documents, spreadsheets and presentations** (Word, Excel, PowerPoint, OpenDocument, RTF): to PDF, between Microsoft and OpenDocument formats, to plain text, and spreadsheets to CSV — uses LibreOffice if it's installed (greyed out with the package to install if not).
+- **More options…** can now **make pictures smaller** (3840 to 800 px), **make videos smaller** (4K to 480p, phone videos too), **leave out location, camera and other hidden details**, and **even out the volume** of music and sound.
+
+### Changed
+- **Convert and remove original** never removes a video when you only take its sound, and isn't offered for copies like the sharing ones.
+
 ## [4.7] - 2026-12-17
 
 ### Added

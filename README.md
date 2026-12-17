@@ -181,6 +181,8 @@ install if something was removed.
 | Convert to / from JPEG XL | `libjxl-utils` | `libjxl-tools` | recommended |
 | Convert to / from HEIC | `libheif-tools` (+ RPM Fusion `libheif-freeworld` to write HEIC) | `libheif-examples`, `libheif-plugin-x265`, `libheif-plugin-libde265` | recommended |
 | Convert to / from AVIF and WebP | `libavif-tools`, `libwebp-tools` | `libavif-bin`, `webp` | recommended |
+| Convert Word / Excel / PowerPoint / OpenDocument files | `libreoffice-writer`, `-calc`, `-impress` | `libreoffice-writer-nogui`, `-calc-nogui`, `-impress-nogui` | suggested |
+| PDF pages, split, combine, text | `poppler-utils` | `poppler-utils` | required (installed with the package) |
 | Tray icon on GNOME | `gnome-shell-extension-appindicator` | `gnome-shell-extension-appindicator` | recommended on Fedora GNOME, suggested on Debian |
 
 You also need a polkit authentication agent. Every major desktop includes one.
@@ -561,7 +563,7 @@ service (`~/.config/systemd/user/caracal-<id>.service`) and can reconnect when y
 sign in. Passwords are stored in files only you can read (rclone's obscured, 0600). SSH
 keys and the SSH agent are recommended for SFTP.
 
-### Convert pictures, music and videos
+### Convert pictures, music, videos, PDFs and documents
 
 Right-click files in Explorer → **Convert to** and pick a format. Several files convert at
 once, with a progress window and Cancel; the new files appear next to the originals
@@ -586,10 +588,30 @@ or every frame — using a decoder that fails on damaged files. Originals go to 
 (or are deleted for good, if you choose that in **More options…**). If anything doesn't
 match, the original is kept and the Details list says why.
 
-**More options…** chooses the quality (smaller files, balanced, best), a folder to save
-into, what happens to the originals, whether new files get the originals' dates, the
-thorough check, and lossless JPEG → JPEG XL. The menu's quick actions use the same
-settings.
+- **Sharing copies:** **JPEG for sharing** (1920 px, location and camera details left out,
+  saved as `photo (small).jpg`) and **MP4 for sharing** (720p, small).
+- **Video extras:** **Same video without sound** (copies the streams, no quality loss) and
+  **Picture from the video** (a JPEG of the frame 10% in).
+- **PDFs:** every page as PNG or JPEG pictures (in a “name (pages)” folder), **one PDF per
+  page**, the text as a `.txt` file, or an editable Word file (needs LibreOffice).
+- **Combine into one PDF…** joins the selected pictures and PDFs in name order (1, 2 … 10),
+  each picture on its own page — the size of the picture, A4 or Letter. The result is
+  checked to have every page. With a single picture it's **Make a PDF…**.
+- **Documents, spreadsheets and presentations** (Word, Excel, PowerPoint, OpenDocument,
+  RTF): to PDF, between Microsoft and OpenDocument formats, to plain text, and spreadsheets
+  to CSV (first sheet). This uses LibreOffice (`libreoffice-writer`, `-calc`, `-impress`;
+  suggested by the package, not installed automatically because it's large). Caracal runs it
+  with its own profile, so it works while LibreOffice is open.
+
+**More options…** chooses the format, quality (smaller files, balanced, best), **making
+pictures smaller** (longest side 3840 to 800 px), **making videos smaller** (4K to 480p; the
+short side, so phone videos work too), **leaving out location, camera and other hidden
+details**, **evening out the volume** (EBU R128, -16 LUFS) of music and sound, a folder to
+save into, what happens to the originals, whether new files get the originals' dates, the
+thorough check, and lossless JPEG → JPEG XL. The menu's quick actions use the same quality,
+dates and check settings; size, hidden details and volume apply only from More options….
+Copies such as the sharing ones are never offered with "remove original", and a video is
+never removed when you only take its sound.
 
 Nothing is bundled: Caracal uses the best converter installed — the format's own tool
 (`cjxl`, `avifenc`, `heif-enc`, `cwebp`), ImageMagick, FFmpeg, or Qt — and greys out a

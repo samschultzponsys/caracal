@@ -52,9 +52,9 @@ FEATURES = (
     Feature("features/archive_menu", "Files and folders", "Extract all / Compress to ZIP in the right-click menu"),
     Feature("features/header_filters", "Files and folders", "Filter buttons (▾) on column headers"),
     Feature("features/convert_menu", "Files and folders",
-            "Convert pictures, music and videos (right-click → Convert to)",
-            "HEIC, JPEG XL, WebP, AVIF, MP3, Opus, MP4, WebM and more, using the converters "
-            "installed on your system. Includes “Convert and remove original”, which only "
+            "Convert pictures, music, videos, PDFs and documents (right-click → Convert to)",
+            "HEIC, JPEG XL, WebP, AVIF, MP3, Opus, MP4, WebM, PDF pages, Word/Excel/PowerPoint "
+            "and more, plus Combine into one PDF, using the converters installed on your system. Includes “Convert and remove original”, which only "
             "removes the original once the new file has been checked."),
     # views and previews
     Feature("features/thumbnails", "Views and previews", "Picture thumbnails",
