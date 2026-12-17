@@ -185,6 +185,24 @@ def run():
         assert shell.autostart_enabled()
         shell.set_autostart(before[1])
     step("open folders in Caracal on/off", shell_switches)
+
+    def windows_look():
+        """File Explorer's icons and type names, Open with, and the shell's drag data."""
+        if sys.platform != "win32":
+            return
+        from caracal.win import assoc, dragdrop, look
+        notes = os.path.join(docs, "notes.md")
+        for what, value in (("file icon", look.ext_icon("txt")), ("folder icon", look.folder_icon()),
+                            ("This PC icon", look.place_icon("this-pc")),
+                            ("type name", look.type_name("txt"))):
+            if not value:
+                raise AssertionError("no %s" % what)
+        assoc.handlers(notes)
+        obj = dragdrop.data_object([notes])
+        if not obj:
+            raise AssertionError("no shell drag data")
+        dragdrop._release(obj)
+    step("Windows icons, types, Open with and drag data", windows_look)
     spin(1000)
     if ctl is not None:
         ctl.index.stop()

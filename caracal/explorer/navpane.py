@@ -133,6 +133,10 @@ class NavPane(QTreeView):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        from caracal import compat
+        if compat.WINDOWS:
+            from caracal.win import look
+            look.fix_tree(self)
         self.setObjectName("NavPane")
         self.setHeaderHidden(True)
         self.setIndentation(14)

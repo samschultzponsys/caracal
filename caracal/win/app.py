@@ -57,7 +57,7 @@ def parse(argv):
 
 
 def switches(argv):
-    """--autostart on|off and --open-folders on|off (no window)."""
+    """--autostart on|off, --open-folders on|off and --file-types on|off (no window)."""
     from caracal.win import shell
 
     def value(flag):
@@ -68,6 +68,9 @@ def switches(argv):
             shell.set_autostart(value("--autostart"))
         if "--open-folders" in argv:
             shell.set_folders(value("--open-folders"))
+        if "--file-types" in argv:           # Caracal Notepad in Open with / Default apps
+            from caracal.win import assoc
+            assoc.register_notepad() if value("--file-types") else assoc.unregister_notepad()
     except OSError:
         return 1
     return 0
@@ -91,7 +94,7 @@ def main(argv=None):
     if "--version" in argv:
         print("%s for Windows %s" % (APP_NAME, __version__))
         return 0
-    if "--autostart" in argv or "--open-folders" in argv:
+    if "--autostart" in argv or "--open-folders" in argv or "--file-types" in argv:
         return switches(argv)        # the installer and uninstaller set these
     if "--smoke-test" in argv:
         from caracal.win import smoke

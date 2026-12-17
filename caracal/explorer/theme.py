@@ -169,6 +169,13 @@ class Theme:
                     self.data[k] = v
         except (OSError, ValueError):
             pass
+        from caracal import compat
+        if compat.WINDOWS:
+            from caracal.win import look
+            look.install()
+            # the Windows accent colour unless one was picked
+            if str(self.data.get("accent") or "").upper() in ("", DEFAULT_THEME["accent"].upper()):
+                self.data["accent"] = look.accent() or DEFAULT_THEME["accent"]
         if high_contrast_wanted():
             self.data["mode"] = "contrast"
         if self.data.get("mode") == "contrast":
@@ -283,6 +290,18 @@ class Theme:
             self._ext_icons[ext] = QIcon(p) if p else None
         return self._ext_icons[ext] or self.provider.icon(info)
 
+    def _windows_icon(self, ext, is_dir):
+        """On Windows: File Explorer's icon for the type (theme folder icons still win)."""
+        from caracal import compat
+        if not compat.WINDOWS:
+            return None
+        from caracal.win import look
+        if not look.windows_icons_on():
+            return None
+        if is_dir:
+            return None if self._file("folder") else look.folder_icon()
+        return None if (ext and self._file("ext-" + ext)) else look.ext_icon(ext)
+
     def name_icon(self, name, is_dir):
         """Icon from the file name alone (cached per extension). Unlike file_icon() this
         never touches the disk, so painting a network folder can't stall the window."""
@@ -291,7 +310,10 @@ class Theme:
         icon = self._name_icons.get(key)
         if icon is not None:
             return icon
-        if is_dir:
+        win = self._windows_icon(ext, is_dir)
+        if win is not None:
+            icon = win
+        elif is_dir:
             icon = self.icon("folder") if self._file("folder") else \
                 QIcon.fromTheme("folder", self.provider.icon(QFileIconProvider.Folder))
         else:

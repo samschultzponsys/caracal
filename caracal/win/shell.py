@@ -53,8 +53,14 @@ def open_recycle_bin():
     _popen(["explorer.exe", "shell:RecycleBinFolder"], creationflags=0)
 
 
-def open_with_dialog(path):
-    """Windows' own "How do you want to open this file?" chooser."""
+def open_with_dialog(path, hwnd=0):
+    """Windows' own "How do you want to open this file?" chooser, with Always / Just once."""
+    from caracal.win import assoc
+    try:
+        if assoc.open_with_dialog(path, hwnd):
+            return
+    except (OSError, AttributeError):
+        pass
     _popen(["rundll32.exe", "shell32.dll,OpenAs_RunDLL", os.path.normpath(path)], creationflags=0)
 
 
@@ -188,3 +194,6 @@ def refresh_registrations():
         set_autostart(True)
     if folders_enabled():
         set_folders(True, win_e=win_e_enabled())
+    from caracal.win import assoc
+    if assoc.notepad_registered():
+        assoc.register_notepad()

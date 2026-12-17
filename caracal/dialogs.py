@@ -1140,7 +1140,7 @@ class PreferencesDialog(QDialog):
     def _fill_icon_themes(self, current):
         from caracal.explorer import theme as xtheme
         self.x_icons.clear()
-        self.x_icons.addItem("Same as the desktop", "")
+        self.x_icons.addItem("Windows icons" if compat.WINDOWS else "Same as the desktop", "")
         for folder, name in xtheme.list_icon_themes():
             self.x_icons.addItem(name if name == folder else "%s (%s)" % (name, folder), folder)
         idx = self.x_icons.findData(current)

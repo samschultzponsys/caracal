@@ -46,6 +46,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 Name: "startup"; Description: "Start Caracal in the tray when I sign in"
 Name: "openfolders"; Description: "Open folders in Caracal instead of File Explorer (double-click, drives, Win+E; change it any time in Preferences)"; Flags: unchecked
+Name: "filetypes"; Description: "Offer Caracal Notepad in Open with for text files (you choose defaults in Windows Settings)"
 
 [InstallDelete]
 ; a clean replace: nothing from the previous version is left behind
@@ -60,9 +61,12 @@ Name: "{autoprograms}\Caracal Notepad"; Filename: "{app}\Caracal.exe"; Parameter
 Name: "{autodesktop}\Caracal"; Filename: "{app}\Caracal.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\Caracal.exe"; Parameters: "--autostart on"; Tasks: startup; Flags: runhidden waituntilterminated
-Filename: "{app}\Caracal.exe"; Parameters: "--open-folders on"; Tasks: openfolders; Flags: runhidden waituntilterminated
+; Only when someone runs setup themselves: a silent update keeps whatever they've since
+; switched on or off in Caracal (Caracal points the switches at the new exe on start).
+Filename: "{app}\Caracal.exe"; Parameters: "--autostart on"; Tasks: startup; Flags: runhidden waituntilterminated; Check: not WizardSilent
+Filename: "{app}\Caracal.exe"; Parameters: "--open-folders on"; Tasks: openfolders; Flags: runhidden waituntilterminated; Check: not WizardSilent
+Filename: "{app}\Caracal.exe"; Parameters: "--file-types on"; Tasks: filetypes; Flags: runhidden waituntilterminated; Check: not WizardSilent
 Filename: "{app}\Caracal.exe"; Description: "Start Caracal"; Flags: nowait postinstall
 
 [UninstallRun]
-Filename: "{app}\Caracal.exe"; Parameters: "--open-folders off --autostart off"; Flags: runhidden waituntilterminated; RunOnceId: "CaracalUnregister"
+Filename: "{app}\Caracal.exe"; Parameters: "--open-folders off --autostart off --file-types off"; Flags: runhidden waituntilterminated; RunOnceId: "CaracalUnregister"

@@ -713,6 +713,9 @@ class DirModel(QAbstractItemModel):
         if e.is_dir:
             return "File folder"
         ext = e.name.rsplit(".", 1)[-1].lower() if "." in e.name.lstrip(".") else ""
+        if ext not in self._types and pth.WINDOWS:
+            from caracal.win import look
+            self._types[ext] = look.type_name(ext) or ("%s File" % ext.upper() if ext else "File")
         if ext not in self._types:
             mt = self._mime.mimeTypeForFile(e.name, QMimeDatabase.MatchExtension)
             comment = mt.comment() if mt.isValid() and not mt.isDefault() else ""
@@ -846,6 +849,11 @@ class DirModel(QAbstractItemModel):
                     if icon is not None:
                         return self._badged(icon, e)
                     self._request_thumb(e, ext in thumbs.VIDEO_EXTS, pdf=pdf, other=other)
+            if pth.WINDOWS:
+                from caracal.win import look
+                own = look.known_folder_icon(e.path) if e.is_dir else look.own_icon(e.path)
+                if own is not None and look.windows_icons_on():
+                    return self._badged(own, e)
             return self._badged(theme.get().name_icon(e.name, e.is_dir), e)
         if role == Qt.BackgroundRole and getattr(self, "marks", None) and e.name in self.marks:
             c = QColor(MARK_COLORS[self.marks[e.name]])

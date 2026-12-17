@@ -124,6 +124,19 @@ def main():
     import caracal
     say("Caracal", caracal.__version__)
     from caracal.explorer import theme
+    theme.get()                                  # installs the Windows look
+    from caracal.win import look, assoc
+    say("glyph font:", repr(look.glyph_font()), "accent:", look.accent(),
+        "theme accent:", theme.get().data.get("accent"))
+    for ext in ("txt", "docx", "png", "zip", "py", "csv", ""):
+        say("type %-5s %r" % (ext, look.type_name(ext)))
+    for n in ("notes.txt", "photo.png", "page.html"):
+        say("open with %s: %s" % (n, ", ".join("%s%s [%s]" % (h.name, "*" if h.default else "", h.cls)
+                                                for h in assoc.handlers(os.path.join(docs, n)))))
+    for n in ("folder", "computer", "user-trash", "network-workgroup", "folder-documents",
+              "drive-harddisk", "folder-remote", "text-x-python", "view-list-details", "tag"):
+        i = QIcon.fromTheme(n)
+        say("icon %-20s null=%s sizes=%s" % (n, i.isNull(), [s.width() for s in i.availableSizes()]))
     names = set()
     for dirpath, _d, files in os.walk(os.path.join(ROOT, "caracal")):
         for f in files:
@@ -247,6 +260,23 @@ def main():
             say("DRAG RESULT: nothing dropped on the other program")
             shot("after-drag")
         target.kill()
+        # and onto a folder inside Caracal (the shell's data must come back in as files)
+        notes = os.path.join(docs, "notes.txt")
+        w.select_paths([notes])
+        spin(300)
+        idx = view.currentIndex()
+        p1 = view.viewport().mapToGlobal(view.visualRect(idx).center())
+        pidx = w.model.index_for_path(os.path.join(docs, "Projects"))
+        p2 = view.viewport().mapToGlobal(view.visualRect(pidx).center())
+        inj = subprocess.Popen([sys.executable, iscript, str(int(p1.x() * dpr)), str(int(p1.y() * dpr)),
+                                str(int(p2.x() * dpr)), str(int(p2.y() * dpr))])
+        for _ in range(40):
+            spin(250)
+            if inj.poll() is not None:
+                break
+        spin(3000)
+        say("INTERNAL DROP: in Projects=%s, still here=%s" % (
+            os.path.exists(os.path.join(docs, "Projects", "notes.txt")), os.path.exists(notes)))
     except Exception as e:
         import traceback
         say("drag test failed:", traceback.format_exc())

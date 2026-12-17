@@ -15,6 +15,7 @@ class Feature:
     title: str
     help: str = ""
     default: bool = True
+    windows_default: object = None     # a different default on Windows (None: same)
 
 
 SECTIONS = ("Navigation pane", "Address bar and search", "Files and folders", "Views and previews",
@@ -203,7 +204,9 @@ FEATURES = (
     Feature("editor/open_text", "Notepad", "Open text files in Caracal Notepad",
             "Enter or double-click on a text, JSON, YAML, config or log file in Explorer opens "
             "it in Caracal Notepad. Off: your desktop's default app. (To use Notepad outside "
-            "Caracal too: Notepad → Tools → Make Caracal Notepad the default.)"),
+            "Caracal too: Notepad → Tools → Make Caracal Notepad the default.) On Windows it's "
+            "off by default, so files open in the app Windows is set to use.",
+            windows_default=False),
     Feature("features/notepad_edit", "Notepad", "“Edit in Notepad” in the right-click menu",
             "Adds Edit in Notepad to the right-click menu for text files."),
     Feature("editor/tabs", "Notepad", "Tabs (open files as tabs in one window)",
@@ -323,6 +326,10 @@ def on(key, settings=None):
         return False
     f = BY_KEY.get(key)
     default = f.default if f else True
+    if f is not None and f.windows_default is not None:
+        from caracal import compat
+        if compat.WINDOWS:
+            default = f.windows_default
     v = (settings if settings is not None else _store()).value(key, default)
     if isinstance(v, bool):
         return v

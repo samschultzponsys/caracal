@@ -106,6 +106,10 @@ class Ribbon(QWidget):
         self.file_btn.setMenu(self.file_menu)
         self.file_btn.setStyleSheet("QToolButton { color: palette(highlighted-text); } "
                                     "QToolButton::menu-indicator { image: none; }")
+        from caracal import compat
+        if compat.WINDOWS:              # keep its accent background under Windows 11's style
+            from caracal.win import look
+            look.plain_button(self.file_btn)
         h.addWidget(self.file_btn)
         self.tab_btns = []
         for i, name in enumerate(("Home", "Share", "View")):

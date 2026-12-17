@@ -2791,7 +2791,7 @@ class ExplorerWindow(QMainWindow):
     def open_with(self, path):
         if pth.WINDOWS:            # Windows' own "How do you want to open this file?"
             from caracal.win import shell
-            shell.open_with_dialog(path)
+            shell.open_with_dialog(path, int(self.winId()))
             return
         dlg = OpenWithDialog(path, self)
         if dlg.exec() and dlg.chosen():
@@ -2799,6 +2799,31 @@ class ExplorerWindow(QMainWindow):
             if dlg.always.isChecked():
                 openwith.set_default(dlg.mimetype, app.desktop_id)
             app.launch([path])
+
+    def _windows_open_with(self, menu, path):
+        """The apps Windows lists for this file type (its own Open with list), default first."""
+        from PySide6.QtCore import QFileInfo
+        from PySide6.QtGui import QIcon
+        from PySide6.QtWidgets import QFileIconProvider
+        from caracal.win import assoc
+        try:
+            found = assoc.handlers(path)[:14]
+        except OSError:
+            found = []
+        prov = QFileIconProvider()
+        for h in found:
+            icon = prov.icon(QFileInfo(h.exe)) if h.exe and os.path.isfile(h.exe) else QIcon()
+            label = h.name + ("  (default)" if h.default else "")
+            menu.addAction(icon, label, lambda c=h: self._launch_with(c, path))
+
+    def _launch_with(self, handler, path):
+        from caracal.explorer import recent
+        recent.record(self.settings, path)
+        try:
+            handler.launch([path])
+        except OSError as e:
+            QMessageBox.warning(self, "Open with", "%s couldn't open %s.\n\n%s" % (
+                handler.name, os.path.basename(path), e))
 
     def open_terminal(self, path):
         custom = self.settings.value("explorer/terminal", "")
@@ -3352,10 +3377,13 @@ class ExplorerWindow(QMainWindow):
             ow.addAction(_edit_icon(), "Caracal Notepad",
                          lambda: self.edit_file(one))
             ow.addSeparator()
-            mt = QMimeDatabase().mimeTypeForFile(one, QMimeDatabase.MatchExtension if fsinfo.is_remote(one)
-                                                 else QMimeDatabase.MatchDefault)
-            for app in openwith.apps_for([mt.name()] + mt.allAncestors())[:12]:
-                ow.addAction(_app_icon(app.icon), app.name, lambda a=app: a.launch([one]))
+            if pth.WINDOWS:
+                self._windows_open_with(ow, one)
+            else:
+                mt = QMimeDatabase().mimeTypeForFile(one, QMimeDatabase.MatchExtension if fsinfo.is_remote(one)
+                                                     else QMimeDatabase.MatchDefault)
+                for app in openwith.apps_for([mt.name()] + mt.allAncestors())[:12]:
+                    ow.addAction(_app_icon(app.icon), app.name, lambda a=app: a.launch([one]))
             ow.addSeparator()
             ow.addAction("Choose another app…", lambda: self.open_with(one))
         if self.in_trash():
@@ -4271,6 +4299,28 @@ class _TypeAhead:
         self._buf += text.lower()
         self._win._type_ahead(self, self._buf)
 
+    def startDrag(self, actions):
+        if pth.WINDOWS and self._shell_drag(actions):
+            return
+        QAbstractItemView.startDrag(self, actions)
+
+    def _shell_drag(self, actions):
+        """Windows: drag the files with the shell's own drag data, like File Explorer."""
+        try:
+            paths = [p for p in self._win.selected_paths() if pth.is_fs(p)]
+        except Exception:
+            return False
+        if not paths:
+            return False
+        from caracal.win import dragdrop
+        result = dragdrop.drag(paths, int(self.window().winId()),
+                               allow_move=bool(actions & Qt.MoveAction))
+        if result is None:
+            return False
+        if result == "move":
+            QTimer.singleShot(300, self._win.refresh) if hasattr(self._win, "refresh") else None
+        return True
+
 
 class _TypeAheadTree(_TypeAhead, QTreeView):
     def __init__(self, win):
@@ -4300,7 +4350,7 @@ class _TypeAheadList(_TypeAhead, QListView):
     # follow the pointer, dropped icons land where they were dropped) and reorders rows on
     # a drop between items. Use the plain item-view behavior: drag files, drop into folders.
     def startDrag(self, actions):
-        QAbstractItemView.startDrag(self, actions)
+        _TypeAhead.startDrag(self, actions)
 
     def dragMoveEvent(self, e):
         QAbstractItemView.dragMoveEvent(self, e)

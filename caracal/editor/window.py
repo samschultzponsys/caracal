@@ -1244,6 +1244,10 @@ class NotepadWindow(QMainWindow):
             doc.edit.print_(printer)
 
     def make_default(self):
+        from caracal import compat
+        if compat.WINDOWS:
+            self._make_default_windows()
+            return
         from caracal.explorer import openwith
         types = ("text/plain", "application/json", "application/x-yaml", "application/yaml",
                  "text/x-yaml", "application/toml", "text/markdown", "text/x-log",
@@ -1262,6 +1266,26 @@ class NotepadWindow(QMainWindow):
             QMessageBox.warning(self, TITLE, "Some types couldn't be set:\n" + "\n".join(failed))
         else:
             self.statusBar().showMessage("Caracal Notepad now opens text files.", 6000)
+
+    def _make_default_windows(self):
+        """Windows lets only the person choose default apps: add Caracal Notepad to the
+        Open with lists and to Settings → Default apps, then open that page."""
+        from caracal.win import assoc
+        try:
+            assoc.register_notepad()
+        except OSError as e:
+            QMessageBox.warning(self, TITLE, "Couldn't register Caracal Notepad:\n%s" % e)
+            return
+        QMessageBox.information(
+            self, TITLE, "Caracal Notepad is now in Windows' Open with lists for text, JSON, "
+            "YAML, XML, TOML, Markdown and log files.\n\nWindows only lets you choose "
+            "default apps yourself: in Settings → Default apps → Caracal (opening now), "
+            "pick the types it should open. Or right-click a file → Open with → Choose "
+            "another app → Caracal Notepad → Always.")
+        try:
+            assoc.open_default_apps_settings()
+        except OSError:
+            pass
 
     def about(self):
         QMessageBox.about(self, "About %s" % TITLE, "<b>%s</b> — part of %s %s<br><br>A simple text editor that colours JSON, YAML and "
