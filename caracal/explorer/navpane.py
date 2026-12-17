@@ -8,7 +8,7 @@ from PySide6.QtCore import QMimeData, QPersistentModelIndex, QSize, Qt, Signal
 from PySide6.QtGui import QDrag, QPainter, QPen, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QStyledItemDelegate, QTreeView
 
-from caracal import features, fsinfo
+from caracal import features, fsinfo, netroute
 from caracal.background import run_async
 from caracal.explorer import places, theme
 
@@ -106,6 +106,15 @@ TRASH = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.l
                      "Trash", "files")
 
 
+def drive_label(name, server, shown, route_kind=""):
+    """"UltraTemp (\\\\10.0.0.5)", or with how it's reached: "UltraTemp (\\\\10.0.0.5 · VPN)".
+    When the name already holds the address it isn't repeated: "10.0.0.5 share (VPN)"."""
+    has = bool(server) and server.lower() in (name or "").lower()
+    if route_kind and features.on("features/route_label"):
+        return "%s (%s)" % (name, route_kind) if has else "%s (%s · %s)" % (name, shown, route_kind)
+    return name if has else "%s (%s)" % (name, shown)
+
+
 def offline_when(synced):
     """"Last synced 14:05" / "Last synced 3 Dec 14:05" / "Not synced yet"."""
     import time
@@ -156,6 +165,7 @@ class NavPane(QTreeView):
         self.root_map = {}
         self.tags = []          # [(name, "#colour" or None)] tags in use, for the Tags section
         self.offline = []       # [(local, remote, last synced or None)] offline copies
+        self.routes = {}        # server → netroute.route() (LAN / VPN / WAN)
 
     # -- building ----------------------------------------------------------------
 
@@ -211,11 +221,15 @@ class NavPane(QTreeView):
         for d in self.drives:
             up = d.state in ("connected", "ready")
             server = d.spec.get("server", "")
-            label = ("%s (\\\\%s)" % (d.name, server) if d.kind == "smb" else
-                     "%s (%s:)" % (d.name, server)) if mapped_style else d.name
+            shown = ("\\\\%s" % server) if d.kind == "smb" else "%s:" % server
+            r = self.routes.get(server) or {}
+            label = drive_label(d.name, server, shown, r.get("kind", "")) if mapped_style \
+                else d.name
             it = self._item(label, "drive-network" if up else "drive-network-offline",
                             "net:sys:" + d.id, lazy=d.mount_point if up else None)
             self._set_status(it, d.state, d.mount_point, d.id)
+            if r.get("kind"):
+                it.setToolTip(it.toolTip() + "\n" + netroute.describe(r))
             fast = getattr(self, "faster", {}).get(d.id)
             if fast and features.on("features/nfs_tip"):
                 it.setToolTip(it.toolTip() + "\nFaster connection available: this folder is also "
@@ -223,10 +237,15 @@ class NavPane(QTreeView):
             out.append(it)
         for loc in self.locations:
             up = loc.state == "connected"
-            label = "%s (%s)" % (loc.name, loc.spec.get("host") or loc.kind) if mapped_style else loc.name
+            host = loc.spec.get("host") or ""
+            r = self.routes.get(host) or {}
+            label = drive_label(loc.name, host, host or loc.kind, r.get("kind", "")) \
+                if mapped_style else loc.name
             it = self._item(label, "drive-network" if up else "drive-network-offline",
                             "net:user:" + loc.id, lazy=loc.mount_point if up else None)
             self._set_status(it, loc.state, loc.mount_point)
+            if r.get("kind"):
+                it.setToolTip(it.toolTip() + "\n" + netroute.describe(r))
             it.setData(it.toolTip(), Qt.UserRole + 20)          # base tooltip
             vt = getattr(self, "vfs_text", {}).get(loc.id)
             if vt:

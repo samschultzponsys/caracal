@@ -2,7 +2,7 @@
 
 Working notes for the next session. Newest first.
 
-## 2026-12-16 — v4.3: Convert to (pictures, music, video) + convert and remove original
+## 2026-12-17 — v4.5: Convert to (pictures, music, video) + convert and remove original
 
 Sam asked for right-click conversions (HEIC, JPEG XL, WebP… then audio and video), plus
 "convert and delete original" with verification that the conversion worked.
@@ -43,6 +43,40 @@ Sam asked for right-click conversions (HEIC, JPEG XL, WebP… then audio and vid
 - Tests: tests/test_convert.py (FFmpeg tests skip without ffmpeg).
 - Open: animated GIF → WebP in remove mode keeps the original (dwebp can't decode animated
   WebP for the strict check) — safe, could use magick/anim_dump later.
+## 2026-12-17 — v4.4: LAN / VPN / WAN label on drives
+
+- Sam: "UltraTemp" showed its IP twice in the nav pane; wanted the second to say VPN or LAN.
+  netroute.py (no Qt): resolve host → `ip route get` → dev; classify: NM type
+  wireguard/tun/vpn or dev prefix (wg, tun, tap, tailscale, zt, ppp, …) or 100.64/10 → VPN;
+  private/link-local → LAN; public → WAN; lo → This PC. 30 s cache, one nmcli call per batch.
+  window._drives_changed computes routes in its worker (nav.routes_next → nav.routes, part of
+  the rebuild signature); navpane.drive_label drops the address when the name holds it.
+  features/route_label (on). Not checked on Sam's VPN: if his VPN interface has an unusual
+  name and isn't a NetworkManager VPN it'd show LAN/WAN — add the prefix to VPN_PREFIXES.
+- Built in a session that started before 4.2 (Notepad) / 4.3 landed; rebased onto them.
+
+## 2026-12-16 — v4.3: tidy up ~/SpazcatDrive2
+
+Sam: ~/SpazcatDrive2 still in home, nothing in Caracal mentions it. Screenshot showed it IS
+the working Spazcat Drive location (the 3.9 merge stopped the old ~/SpazcatDrive service,
+then the move timed out; ⧉ only fires while two mounts exist, so nothing was left to flag).
+He wants it simply renamed.
+- duplicates.tidy(locations, prefer, kept, old_mounts, extra_skip) → items: "move" (numbered
+  leaf matching the drive's name, or in ~ while locations/root=mnt; target = same folder
+  without the digits when free, "also" = /mnt/<Leaf>) and "leftover" (unmounted folders in
+  ~ or /mnt named like a drive ± digits, or recorded old mount points; empty → may rmdir).
+  remove_leftover() = rmdir only.
+- MainWindow.check_tidy runs after check_duplicates (25 s after start, and after merges/moves);
+  notifies once per path (tidy/notified); Explorer tidy_btn "⚑ Tidy up …" → tidy_up():
+  Rename / Move to /mnt/… / Choose another folder… / Keep it here (tidy/kept). Old mount
+  points recorded in tidy/old_mounts by _after_location_moved. move_location's work is now
+  _move_location_to(loc, target). Feature features/tidy_check (on).
+- Explorer: _label(loc) uses the drive name (address bar's root_map) at a drive's top
+  folder for tab text, window title and the search placeholder.
+- Release build images now come from quay.io/fedora/fedora:42 and
+  public.ecr.aws/docker/library/debian:trixie (Docker Hub answered 429 to the runner twice).
+- Sam reported a hard crash with a VPN remote folder open (4.2); asked for Help → Copy
+  support info (fault.log becomes a crash report on the next start). Not investigated yet.
 
 ## 2026-12-16 — v4.2: Caracal Notepad
 

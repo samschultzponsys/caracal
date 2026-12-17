@@ -120,6 +120,7 @@ class MainWindow(QMainWindow):
         self._stuck_notified = set()
         self._dup_notified = set()
         self.duplicates = []
+        self.tidy_items = []
         self._health_last = {}
         self._offline_running = False
         self._offline_last = 0.0
@@ -566,7 +567,150 @@ class MainWindow(QMainWindow):
                             "to keep just one." % (d["loc"].name, d["loc"].mount_point,
                                                    d["mount_point"]), timeout=12000)
             self._dup_notified |= new
+            self.check_tidy(notify)
         run_async(self, lambda: duplicates.find(locs), done, busy=False)
+
+    # -- tidy up: a drive in a stray folder (~/SpazcatDrive2), old mount folders left behind --
+
+    def _json_list(self, key):
+        try:
+            v = json.loads(self.settings.value(key, "[]") or "[]")
+        except (TypeError, ValueError):
+            v = []
+        return [p for p in v if isinstance(p, str)] if isinstance(v, list) else []
+
+    def check_tidy(self, notify=True):
+        """Look for a drive left in a numbered or out-of-place folder and for leftover
+        mount folders; show ⚑ in Explorer's status bar and notify once per folder."""
+        from caracal import duplicates, features
+        if not features.on("features/tidy_check"):
+            self._set_tidy([])
+            return
+        locs = list(self.locations)
+        prefer = str(self.settings.value("locations/root", "mnt") or "mnt")
+        kept = self._json_list("tidy/kept")
+        olds = self._json_list("tidy/old_mounts")
+        skip = [d["mount_point"] for d in self.duplicates] + [d.mount_point for d in self.drives]
+        try:
+            from caracal import offline
+            skip += [i.get("local", "") for i in offline.load(self.settings) if i.get("local")]
+        except Exception:
+            pass
+
+        def work():
+            return duplicates.tidy(locs, prefer, kept, olds, skip)
+
+        def done(items, _err):
+            self._set_tidy(items or [])
+            told = set(self._json_list("tidy/notified"))
+            new = [i for i in self.tidy_items if i["path"] not in told]
+            if new and notify:
+                self.notify(self._tidy_text(new[0]) + " Click ⚑ in Explorer's status bar to "
+                            "tidy it up.", timeout=12000)
+                self.settings.setValue("tidy/notified", json.dumps(
+                    sorted(told | {i["path"] for i in new})))
+        run_async(self, work, done, busy=False)
+
+    def _set_tidy(self, items):
+        self.tidy_items = list(items)
+        for w in list(self.explorers):
+            if hasattr(w, "set_tidy_items"):
+                w.set_tidy_items(self.tidy_items)
+
+    @staticmethod
+    def _tidy_text(item):
+        home = os.path.expanduser("~")
+        short = lambda p: "~" + p[len(home):] if p.startswith(home + "/") else p  # noqa: E731
+        loc = item.get("loc")
+        if item["kind"] == "move":
+            if os.path.dirname(item["target"]) == os.path.dirname(item["path"]):
+                return "%s is mounted at %s; it could be renamed %s." % (
+                    loc.name, short(item["path"]), os.path.basename(item["target"]))
+            return "%s is mounted at %s; it could go in %s." % (loc.name, short(item["path"]),
+                                                                short(item["target"]))
+        if item.get("empty"):
+            return "%s is an empty folder left over from %s." % (
+                short(item["path"]), loc.name if loc else "an old drive")
+        return "%s looks like an old copy of %s and still has files in it." % (
+            short(item["path"]), loc.name if loc else "a drive")
+
+    def _tidy_keep(self, path):
+        kept = set(self._json_list("tidy/kept")) | {path}
+        self.settings.setValue("tidy/kept", json.dumps(sorted(kept)))
+        self.check_tidy(notify=False)
+
+    def tidy_up(self, item, parent=None):
+        """Explorer's ⚑ button: deal with one tidy-up item."""
+        from caracal import duplicates
+        parent = parent or self
+        home = os.path.expanduser("~")
+        short = lambda p: "~" + p[len(home):] if p.startswith(home + "/") else p  # noqa: E731
+        loc = item.get("loc")
+        box = QMessageBox(parent)
+        box.setWindowTitle("Tidy up")
+        box.setIcon(QMessageBox.Question)
+        if item["kind"] == "move":
+            same_dir = os.path.dirname(item["target"]) == os.path.dirname(item["path"])
+            if same_dir:
+                box.setText("<b>%s</b> is mounted at <b>%s</b>. Rename the folder to <b>%s</b>?"
+                            % (loc.name, short(item["path"]), os.path.basename(item["target"])))
+            else:
+                box.setText("<b>%s</b> is mounted at <b>%s</b>. Move it to <b>%s</b>?"
+                            % (loc.name, short(item["path"]), short(item["target"])))
+            box.setInformativeText("The drive is disconnected for a moment and reconnected "
+                                   "there. Your pins, indexed folders and saved searches "
+                                   "follow it. Nothing on the drive changes.")
+            move = box.addButton("Rename" if same_dir else "Move", QMessageBox.AcceptRole)
+            also = None
+            if item.get("also"):
+                also = box.addButton("Move to %s" % short(item["also"]), QMessageBox.ActionRole)
+            other = box.addButton("Choose another folder…", QMessageBox.ActionRole)
+            keep = box.addButton("Keep it here", QMessageBox.RejectRole)
+            box.addButton(QMessageBox.Cancel)
+            box.exec()
+            if box.clickedButton() is move:
+                self._move_location_to(loc, item["target"], parent)
+            elif also is not None and box.clickedButton() is also:
+                self._move_location_to(loc, item["also"], parent)
+            elif box.clickedButton() is other:
+                self.move_location(loc, parent)
+            elif box.clickedButton() is keep:
+                self._tidy_keep(item["path"])
+            return
+        where = (" (%s is at %s now)" % (loc.name, short(loc.mount_point))) if loc else ""
+        if item.get("empty"):
+            box.setText("<b>%s</b> is an empty folder left over from an old mount%s. "
+                        "Remove it?" % (short(item["path"]), where))
+            remove = box.addButton("Remove folder", QMessageBox.AcceptRole)
+            keep = box.addButton("Keep it", QMessageBox.RejectRole)
+            box.addButton(QMessageBox.Cancel)
+            box.exec()
+            if box.clickedButton() is remove:
+                if not duplicates.remove_leftover(item["path"]):
+                    QMessageBox.warning(parent, "Tidy up", "Couldn't remove %s. It may no "
+                                        "longer be empty, or need admin rights (folders in "
+                                        "/mnt)." % item["path"])
+                self.check_tidy(notify=False)
+            elif box.clickedButton() is keep:
+                self._tidy_keep(item["path"])
+            return
+        box.setIcon(QMessageBox.Information)
+        box.setText("<b>%s</b> isn't a drive%s, but it's named like one and has files in it."
+                    % (short(item["path"]), where))
+        box.setInformativeText("It may hold files saved while the drive wasn't connected, or "
+                               "be an old sync folder. Caracal won't delete it: open it, move "
+                               "anything you need onto the drive, then delete the folder.")
+        open_b = box.addButton("Open folder", QMessageBox.AcceptRole)
+        keep = box.addButton("Stop showing this", QMessageBox.RejectRole)
+        box.addButton(QMessageBox.Close)
+        box.exec()
+        if box.clickedButton() is open_b:
+            if self.explorers:
+                self.explorers[-1].new_tab(item["path"])
+            else:
+                self.open_explorer(item["path"])
+        elif box.clickedButton() is keep:
+            self._tidy_keep(item["path"])
 
     def merge_duplicate(self, dup, parent=None):
         from caracal import duplicates
@@ -666,7 +810,10 @@ class MainWindow(QMainWindow):
         dlg.ok_button.setText("Move")
         if not dlg.exec():
             return
-        target = dlg.path()
+        self._move_location_to(loc, dlg.path(), parent)
+
+    def _move_location_to(self, loc, target, parent=None):
+        from caracal import duplicates
         old = loc.mount_point
 
         def done(_new, err):
@@ -676,6 +823,7 @@ class MainWindow(QMainWindow):
                 duplicates.rewrite_paths(self.settings, old, target)
                 self._after_location_moved(old, target)
             self.refresh()
+            QTimer.singleShot(3000, lambda: self.check_tidy(notify=False))
         self._with_folder(target, lambda: run_async(self, lambda: duplicates.move(loc, target),
                                                     done), parent)
 
@@ -693,6 +841,9 @@ class MainWindow(QMainWindow):
             then()
 
     def _after_location_moved(self, old, new):
+        olds = [p for p in self._json_list("tidy/old_mounts") if p != new]
+        if old and old not in olds:
+            self.settings.setValue("tidy/old_mounts", json.dumps((olds + [old])[-20:]))
         for w in list(self.explorers):
             w.location_moved(old, new)
 

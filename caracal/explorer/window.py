@@ -475,6 +475,12 @@ class ExplorerWindow(QMainWindow):
         self.dup_btn.clicked.connect(self._merge_clicked)
         self.dup_btn.hide()
         sb.addPermanentWidget(self.dup_btn)
+        self.tidy_btn = QToolButton()
+        self.tidy_btn.setAutoRaise(True)
+        self.tidy_btn.setStyleSheet("color: #c77700; font-weight: bold;")
+        self.tidy_btn.clicked.connect(self._tidy_clicked)
+        self.tidy_btn.hide()
+        sb.addPermanentWidget(self.tidy_btn)
         self.index_btn = QToolButton()
         self.index_btn.setAutoRaise(True)
         self.index_btn.clicked.connect(self._index_clicked)
@@ -488,6 +494,7 @@ class ExplorerWindow(QMainWindow):
             self.ctl.index.changed.connect(self._index_timer.start)
         self.set_stuck_warning(getattr(self.ctl, "stuck_mounts", []))
         self.set_duplicate_warning(getattr(self.ctl, "duplicates", []) if not self.embedded else [])
+        self.set_tidy_items(getattr(self.ctl, "tidy_items", []) if not self.embedded else [])
         self.refresh_version()
         self.sb_details = self._tbtn("details-view", "Details (Ctrl+Shift+6)",
                                      lambda: self.set_view("details"))
@@ -900,6 +907,33 @@ class ExplorerWindow(QMainWindow):
                                     + "\n\nClick to keep just one.")
         self.dup_btn.setVisible(bool(self._dups))
 
+    def _label(self, loc):
+        """Tab/window name: a drive's own name at its top folder ("Spazcat Drive", not the
+        folder it's mounted on, "SpazcatDrive2"), else the folder's name."""
+        if features.on("features/crumb_drive_names") and loc not in PSEUDO:
+            try:
+                root = self.address._root_for(loc)
+            except Exception:
+                root = None
+            if root and root[0] == loc and root[1]:
+                return root[1]
+        return location_label(loc)
+
+    def set_tidy_items(self, items):
+        self._tidy = list(items) if isinstance(items, (list, tuple)) else []
+        if self._tidy:
+            first = os.path.basename(self._tidy[0]["path"])
+            self.tidy_btn.setText("⚑ Tidy up %s" % (first if len(self._tidy) == 1
+                                                   else "%d folders" % len(self._tidy)))
+            self.tidy_btn.setToolTip("\n".join(self.ctl._tidy_text(i) for i in self._tidy)
+                                     + "\n\nClick to sort it out.")
+        self.tidy_btn.setVisible(bool(self._tidy))
+
+    def _tidy_clicked(self):
+        items = getattr(self, "_tidy", [])
+        if items:
+            self.ctl.tidy_up(items[0], self)
+
     def _merge_clicked(self):
         dups = getattr(self, "_dups", [])
         if dups:
@@ -1103,17 +1137,18 @@ class ExplorerWindow(QMainWindow):
             self._index_timer.start()
         self._end_search(clear_box=True)
         i = self.tabbar.currentIndex()
-        self.tabbar.setTabText(i, location_label(loc))
+        label = self._label(loc)
+        self.tabbar.setTabText(i, label)
         self.tabbar.setTabToolTip(i, loc)
         self.tabbar.setTabIcon(i, theme.get().icon(PSEUDO[loc][1]) if loc in PSEUDO
                                else theme.get().icon("folder"))
-        self.setWindowTitle(location_label(loc))
+        self.setWindowTitle(label)
         self.address.set_location(loc)
         self.back_btn.setEnabled(t["index"] > 0)
         self.fwd_btn.setEnabled(t["index"] < len(t["history"]) - 1)
         self.up_btn.setEnabled(loc not in PSEUDO)
         self.search.setPlaceholderText("Search %s%s" % (
-            location_label(loc), "" if explorer_setting(self.settings, "search_as_you_type", False)
+            label, "" if explorer_setting(self.settings, "search_as_you_type", False)
             else " (Enter)"))
         if not (explorer_setting(self.settings, "nav_follow", True) and self.nav.reveal(loc)):
             self.nav.select_location(loc)
@@ -1665,12 +1700,19 @@ class ExplorerWindow(QMainWindow):
             up = d.state in ("connected", "ready")
             usage = self.ctl._usage.get(d.id) if d.state == "connected" else None
             sub = format_usage(*usage) if usage else "%s · %s" % (d.remote, STATE_LABELS.get(d.state, d.state))
+            kind = (self.nav.routes.get(d.spec.get("server", "")) or {}).get("kind")
+            if kind and up and features.on("features/route_label"):
+                sub += " · " + kind
             tiles.append(Tile("net:sys:" + d.id, theme.get().icon("drive-network" if up else "drive-network-offline"),
                               d.name, sub, *(usage or (None, None))))
         for l_ in self.nav.locations:
             up = l_.state == "connected"
+            kind = (self.nav.routes.get(l_.spec.get("host", "")) or {}).get("kind")
+            sub = "%s · %s" % (l_.remote, STATE_LABELS.get(l_.state, l_.state))
+            if kind and up and features.on("features/route_label"):
+                sub += " · " + kind
             tiles.append(Tile("net:user:" + l_.id, theme.get().icon("drive-network" if up else "drive-network-offline"),
-                              l_.name, "%s · %s" % (l_.remote, STATE_LABELS.get(l_.state, l_.state))))
+                              l_.name, sub))
         return tiles
 
     def _tile_activated(self, key):
@@ -1724,16 +1766,27 @@ class ExplorerWindow(QMainWindow):
             self._drives_again = True
             return
         self._drives_inflight = True
+        want_routes = features.on("features/route_label")
+        servers = [d.spec.get("server", "") for d in self.ctl.drives]
 
         def work():
             fsinfo.invalidate()
             locs = user_mounts.load_locations()
             user_mounts.refresh_states(locs)
-            return locs
+            routes = {}
+            if want_routes:
+                from caracal import netroute
+                try:
+                    routes = netroute.routes(servers + [l_.spec.get("host", "") for l_ in locs])
+                except Exception:
+                    routes = {}
+            return locs, routes
 
-        def done(locs, _err):
+        def done(res, _err):
             self._drives_inflight = False
-            if locs is not None:
+            if res is not None:
+                locs, routes = res
+                self.nav.routes_next = routes
                 self._apply_drives(locs)
             if self._drives_again:
                 self._drives_again = False
@@ -1742,8 +1795,13 @@ class ExplorerWindow(QMainWindow):
 
     def _apply_drives(self, locs):
         faster = dict(getattr(self.ctl, "faster", {}))
+        routes = getattr(self.nav, "routes_next", None)
+        if routes is None:
+            routes = self.nav.routes
+        self.nav.routes = routes
         sig = ([(d.id, d.name, d.state, fsinfo.is_mounted(d.mount_point)) for d in self.ctl.drives],
-               [(l.id, l.name, l.state) for l in locs], sorted(faster.items()))
+               [(l.id, l.name, l.state) for l in locs], sorted(faster.items()),
+               sorted((h, r.get("kind"), r.get("dev")) for h, r in routes.items()))
         self.nav.faster = faster
         self.nav.locations = locs
         self.nav.drives = list(self.ctl.drives)

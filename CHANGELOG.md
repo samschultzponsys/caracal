@@ -2,7 +2,7 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
-## [4.3] - 2026-12-16
+## [4.5] - 2026-12-17
 
 ### Added
 - **Convert to** in Explorer's right-click menu: convert pictures, music and videos to other formats, several at once, with a progress window and Cancel.
@@ -15,6 +15,19 @@ All notable user-facing changes to Caracal (called CataMount before 0.7).
 
 ### Changed
 - Picture → "Save a copy as" is replaced by Convert to (it returns if you turn Convert to off).
+
+## [4.4] - 2026-12-17
+
+### Added
+- **LAN or VPN next to each network drive.** The navigation pane, This PC and the drive's tooltip show how its server is reached right now — e.g. "UltraTemp (\\10.8.0.5 · VPN)" away from home, "(LAN)" on the same network, "WAN" for a public address — worked out from the network interface the connection uses. An address that's already in the drive's name isn't shown twice. Switch: Preferences → Features → "Show how each drive is reached".
+
+## [4.3] - 2026-12-16
+
+### Added
+- **Tidy up drive folders.** When a drive is left in a numbered folder like `~/SpazcatDrive2` (for example after merging a drive that was mounted twice), Caracal now points it out and offers to rename the folder to `SpazcatDrive` or move it to `/mnt`. Empty folders left behind by old mounts can be removed with one click; folders that still have files in them are only opened for you, never deleted. Look for **⚑ Tidy up** in Explorer's status bar (Preferences → Features → Network drives to turn it off).
+
+### Fixed
+- **A drive's window and tab show the drive's name** ("Spazcat Drive") instead of the folder it's mounted on ("SpazcatDrive2"), matching the address bar. The search box says "Search Spazcat Drive" too.
 
 ## [4.2] - 2026-12-16
 

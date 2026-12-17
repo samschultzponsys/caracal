@@ -568,6 +568,17 @@ class OfflineNavTest(unittest.TestCase):
         w.close()
 
 
+class RouteLabelTest(unittest.TestCase):
+    def test_labels(self):
+        dl = navpane.drive_label
+        self.assertEqual(dl("UltraTemp", "10.8.0.5", "\\\\10.8.0.5"), "UltraTemp (\\\\10.8.0.5)")
+        self.assertEqual(dl("UltraTemp", "10.8.0.5", "\\\\10.8.0.5", "VPN"),
+                         "UltraTemp (\\\\10.8.0.5 · VPN)")
+        self.assertEqual(dl("UltraTemp 10.8.0.5", "10.8.0.5", "10.8.0.5:", "LAN"),
+                         "UltraTemp 10.8.0.5 (LAN)")
+        self.assertEqual(dl("UltraTemp 10.8.0.5", "10.8.0.5", "10.8.0.5:"), "UltraTemp 10.8.0.5")
+
+
 class SessionTest(unittest.TestCase):
     def test_save_and_restore_windows(self):
         from caracal.explorer.window import ExplorerWindow

@@ -62,12 +62,12 @@ jobs:
         run: |
           mkdir -p .cache/dnf .cache/apt
           docker run --rm -v "$PWD:/src" -v "$PWD/.cache/dnf:/var/cache/dnf" -w /src \
-            fedora:42 bash packaging/build-rpm.sh
+            quay.io/fedora/fedora:42 bash packaging/build-rpm.sh
 
       - name: Build DEB (Debian)
         run: |
           docker run --rm -v "$PWD:/src" -v "$PWD/.cache/apt:/var/cache/apt/archives" -w /src \
-            debian:trixie bash packaging/build-deb.sh
+            public.ecr.aws/docker/library/debian:trixie bash packaging/build-deb.sh
 
       - name: Checksums
         run: |
