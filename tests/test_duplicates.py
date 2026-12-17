@@ -238,3 +238,57 @@ class TidyTest(unittest.TestCase):
         os.makedirs(old)
         loc = cloud("Spazcat Drive", "https://drive.spazcat.com/dav/", mp)
         self.assertEqual([f["path"] for f in self._tidy([loc], old_mounts=[old])], [old])
+
+
+class MergeLeftoverTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.src = os.path.join(self.tmp.name, "Spazcat Drive")
+        self.dst = os.path.join(self.tmp.name, "mnt")
+
+    def _write(self, root, rel, data, mtime=1_700_000_000):
+        p = os.path.join(root, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as fh:
+            fh.write(data)
+        os.utime(p, (mtime, mtime))
+
+    def test_plan_and_merge(self):
+        from caracal import duplicates
+        self._write(self.src, "same.txt", b"abc")
+        self._write(self.dst, "same.txt", b"abc", 1_700_000_001)        # within slack
+        self._write(self.src, "new/only.txt", b"new")
+        self._write(self.src, "doc.txt", b"mine")
+        self._write(self.dst, "doc.txt", b"theirs!")
+        os.symlink("same.txt", os.path.join(self.src, "link"))
+        plan = duplicates.plan_merge(self.src, self.dst)
+        self.assertEqual(plan["same"], ["same.txt"])
+        self.assertEqual(plan["copy"], ["new/only.txt"])
+        self.assertEqual(plan["differ"], ["doc.txt"])
+        self.assertEqual(plan["skipped"], ["link"])
+        self.assertEqual(plan["bytes"], 3 + 4)
+        res = duplicates.merge_into(self.src, self.dst, plan, "old Spazcat Drive folder",
+                                    progress=lambda d, t: None)
+        self.assertEqual(res, {"copied": 2, "errors": []})
+        with open(os.path.join(self.dst, "new/only.txt"), "rb") as fh:
+            self.assertEqual(fh.read(), b"new")
+        with open(os.path.join(self.dst, "doc.txt"), "rb") as fh:
+            self.assertEqual(fh.read(), b"theirs!")                     # drive copy untouched
+        kept = [n for n in os.listdir(self.dst) if n.startswith("doc (from old Spazcat Drive")]
+        self.assertEqual(len(kept), 1)
+        with open(os.path.join(self.dst, kept[0]), "rb") as fh:
+            self.assertEqual(fh.read(), b"mine")
+        self.assertFalse([n for n in os.listdir(self.dst) if n.endswith(".caracal-part")])
+        # a second run finds nothing new to copy
+        again = duplicates.plan_merge(self.src, self.dst)
+        self.assertEqual(again["copy"], [])
+
+    def test_kept_name_numbered(self):
+        from caracal import duplicates
+        first = duplicates.kept_copy_name("a/b.txt", "old X folder", self.dst, when=0)
+        self._write(self.dst, first, b"x")
+        second = duplicates.kept_copy_name("a/b.txt", "old X folder", self.dst, when=0)
+        self.assertNotEqual(first, second)
+        self.assertTrue(second.endswith(" 2).txt"))

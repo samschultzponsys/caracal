@@ -10,6 +10,7 @@ kept, so `systemctl --user enable --now <unit>` brings it back. Qt-free."""
 
 import os
 import re
+import stat as _stat
 import subprocess
 import time
 from urllib.parse import urlsplit
@@ -391,3 +392,100 @@ def remove_leftover(path):
     """Remove an empty leftover folder. False if it has anything in it (nothing is
     deleted then) or is mounted."""
     return _rmdir_if_empty(path)
+
+
+# -- merging a leftover folder into its drive ------------------------------------------------
+
+MERGE_MTIME_SLACK = 2.0          # FAT, SMB and WebDAV round modification times
+
+
+def plan_merge(src, dst, should_stop=lambda: False):
+    """Compare a leftover folder with the drive it was named after, without downloading
+    anything (only the drive's file details are read, and only for names in src).
+    Returns {"copy": [rel], "differ": [rel], "same": [rel], "skipped": [rel], "bytes": n}:
+    copy = not on the drive; differ = on the drive with another size or date (both are kept);
+    same = already there; skipped = links and special files, which are left alone."""
+    plan = {"copy": [], "differ": [], "same": [], "skipped": [], "bytes": 0}
+    for dirpath, dirs, files in os.walk(src):
+        if should_stop():
+            raise InterruptedError
+        dirs.sort()
+        for name in sorted(files):
+            p = os.path.join(dirpath, name)
+            rel = os.path.relpath(p, src)
+            try:
+                st = os.lstat(p)
+            except OSError:
+                plan["skipped"].append(rel)
+                continue
+            if not _stat.S_ISREG(st.st_mode):
+                plan["skipped"].append(rel)
+                continue
+            try:
+                dst_st = os.stat(os.path.join(dst, rel))
+            except FileNotFoundError:
+                plan["copy"].append(rel)
+                plan["bytes"] += st.st_size
+                continue
+            except OSError:
+                plan["skipped"].append(rel)
+                continue
+            if dst_st.st_size == st.st_size and \
+                    abs(dst_st.st_mtime - st.st_mtime) <= MERGE_MTIME_SLACK:
+                plan["same"].append(rel)
+            else:
+                plan["differ"].append(rel)
+                plan["bytes"] += st.st_size
+    return plan
+
+
+def kept_copy_name(rel, folder_label, dst, when=None):
+    """Where the folder's version of a file that differs goes, next to the drive's copy:
+    'report (from old Spazcat Drive folder 2026-12-17).pdf', numbered if that is taken."""
+    d, name = os.path.split(rel)
+    stem, ext = os.path.splitext(name)
+    stamp = time.strftime("%Y-%m-%d", time.localtime(when or time.time()))
+    label = folder_label.replace("/", "-")
+    n = 1
+    while True:
+        extra = "" if n == 1 else " %d" % n
+        cand = os.path.join(d, "%s (from %s %s%s)%s" % (stem, label, stamp, extra, ext))
+        if not os.path.lexists(os.path.join(dst, cand)):
+            return cand
+        n += 1
+
+
+def merge_into(src, dst, plan, folder_label, should_stop=lambda: False,
+               progress=lambda done, total: None):
+    """Copy what plan_merge found onto the drive: missing files to the same place, files that
+    differ next to the drive's copy under kept_copy_name (the drive's own copy is never
+    changed). Each copy is checked by size. Returns {"copied": n, "errors": [text]}."""
+    import shutil
+    jobs = [(rel, rel) for rel in plan["copy"]] + \
+           [(rel, kept_copy_name(rel, folder_label, dst)) for rel in plan["differ"]]
+    res = {"copied": 0, "errors": []}
+    total, done = plan["bytes"], 0
+    for rel, out in jobs:
+        if should_stop():
+            raise InterruptedError
+        s, t = os.path.join(src, rel), os.path.join(dst, out)
+        tmp = os.path.join(os.path.dirname(t), ".caracal-" + os.path.basename(t) + ".caracal-part")
+        try:
+            os.makedirs(os.path.dirname(t), exist_ok=True)
+            shutil.copy2(s, tmp)
+            if os.stat(tmp).st_size != os.stat(s).st_size:
+                raise OSError("the copy on the drive has the wrong size")
+            if os.path.lexists(t):                      # appeared meanwhile: keep both
+                out = kept_copy_name(rel, folder_label, dst)
+                t = os.path.join(dst, out)
+            os.replace(tmp, t)
+            res["copied"] += 1
+            done += os.stat(s).st_size
+        except OSError as exc:
+            res["errors"].append("%s: %s" % (rel, exc.strerror or exc))
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+        progress(done, total)
+    return res

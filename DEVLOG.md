@@ -3,6 +3,21 @@
 Working notes for the next session. Newest first.
 
 
+## 2026-12-17 — v5.4: Tidy up → Merge a leftover folder into its drive
+
+Sam (screenshot of the "~/Spazcat Drive isn't a drive" tidy box): wanted it to do more than a
+message. `duplicates.plan_merge(src, dst)` walks only the leftover folder and stats the same
+names on the drive (no downloads): copy / differ / same (size equal and mtime within 2 s) /
+skipped (links, special files). `merge_into` copies via a `.caracal-part` temp file, checks
+the size, never overwrites the drive's file (a differing file goes in as
+`kept_copy_name`: "name (from old <folder> folder YYYY-MM-DD)ext", numbered). MainWindow:
+`_merge_leftover` → `_confirm_merge` (summary + Show Details list; Copy and move to Trash /
+Copy only) → `_run_merge` (progress, cancel; trashes with fileops.trash_item only when there
+were no errors). Button only shown when the drive is mounted.
+
+Known: `tests/test_editor_ui ... test_windows_without_tabs_and_tabs_with` fails in the full
+suite on main (passes alone) — came from another session's Notepad work, not fixed here.
+
 ## 2026-12-17 — workflow: parallel sessions on main
 
 Sam asked whether sessions should use branches. Decision: no, keep pushing to `main`; the only

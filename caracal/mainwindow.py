@@ -805,23 +805,161 @@ class MainWindow(QMainWindow):
             elif box.clickedButton() is keep:
                 self._tidy_keep(item["path"])
             return
+        from caracal import fsinfo
         box.setIcon(QMessageBox.Information)
         box.setText("<b>%s</b> isn't a drive%s, but it's named like one and has files in it."
                     % (short(item["path"]), where))
-        box.setInformativeText("It may hold files saved while the drive wasn't connected, or "
-                               "be an old sync folder. Caracal won't delete it: open it, move "
-                               "anything you need onto the drive, then delete the folder.")
-        open_b = box.addButton("Open folder", QMessageBox.AcceptRole)
+        connected = bool(loc and fsinfo.is_mounted(loc.mount_point))
+        if connected:
+            box.setInformativeText(
+                "It may hold files saved while the drive wasn't connected, or be an old sync "
+                "folder. <b>Merge into %s</b> compares it with the drive, copies over only "
+                "what's missing or different (the drive's own files are never changed), then "
+                "moves this folder to the Trash." % loc.name)
+        else:
+            box.setInformativeText(
+                "It may hold files saved while the drive wasn't connected, or be an old sync "
+                "folder. Connect %s to merge it in, or open it and move what you need."
+                % (loc.name if loc else "the drive"))
+        merge_b = box.addButton("Merge into %s…" % loc.name, QMessageBox.AcceptRole) \
+            if connected else None
+        open_b = box.addButton("Open folder", QMessageBox.ActionRole)
         keep = box.addButton("Stop showing this", QMessageBox.RejectRole)
         box.addButton(QMessageBox.Close)
+        if merge_b is not None:
+            box.setDefaultButton(merge_b)
         box.exec()
-        if box.clickedButton() is open_b:
+        if merge_b is not None and box.clickedButton() is merge_b:
+            self._merge_leftover(item, parent)
+        elif box.clickedButton() is open_b:
             if self.explorers:
                 self.explorers[-1].new_tab(item["path"])
             else:
                 self.open_explorer(item["path"])
         elif box.clickedButton() is keep:
             self._tidy_keep(item["path"])
+
+    def _merge_leftover(self, item, parent):
+        """Tidy up → Merge: compare the leftover folder with its drive, copy what's missing or
+        different, then (unless asked not to) move the folder to the Trash."""
+        from PySide6.QtWidgets import QProgressDialog
+        from caracal import duplicates
+        src, loc = item["path"], item["loc"]
+        dst = loc.mount_point
+        home = os.path.expanduser("~")
+        label = "~" + src[len(home):] if src.startswith(home + "/") else src
+        stop = {"stop": False}
+        wait = QProgressDialog("Comparing %s with %s…" % (label, loc.name), "Cancel", 0, 0, parent)
+        wait.setWindowTitle("Tidy up")
+        wait.setMinimumDuration(300)
+        wait.canceled.connect(lambda: stop.update(stop=True))
+
+        def planned(plan, err):
+            wait.close()
+            if stop["stop"] or isinstance(err, InterruptedError):
+                return
+            if err:
+                QMessageBox.warning(parent, "Tidy up", "Couldn't compare the folders: %s" % err)
+                return
+            self._confirm_merge(item, plan, label, parent)
+        run_async(self, lambda: duplicates.plan_merge(
+            src, dst, should_stop=lambda: stop["stop"]), planned)
+
+    def _confirm_merge(self, item, plan, label, parent):
+        from caracal.model import format_size
+        src, loc = item["path"], item["loc"]
+        n_copy, n_diff, n_same = len(plan["copy"]), len(plan["differ"]), len(plan["same"])
+        files = lambda n: "%d file%s" % (n, "" if n == 1 else "s")  # noqa: E731
+        lines = []
+        if n_same:
+            lines.append("%s already on %s (same size and date): nothing to do."
+                         % (files(n_same), loc.name))
+        if n_copy:
+            lines.append("<b>%s %s on the drive</b>: copied to the same place."
+                         % (files(n_copy), "isn't" if n_copy == 1 else "aren't"))
+        if n_diff:
+            lines.append("<b>%s differ%s</b> from the drive's copy: both are kept. This folder's "
+                         "version is saved next to the drive's as “name (from old %s folder, date)”."
+                         % (files(n_diff), "s" if n_diff == 1 else "", os.path.basename(src)))
+        if plan["skipped"]:
+            lines.append("%d link%s or special file%s left alone." % (
+                len(plan["skipped"]), "" if len(plan["skipped"]) == 1 else "s",
+                "" if len(plan["skipped"]) == 1 else "s"))
+        box = QMessageBox(parent)
+        box.setWindowTitle("Merge into %s" % loc.name)
+        box.setIcon(QMessageBox.Question)
+        todo = n_copy + n_diff
+        box.setText("<b>%s</b> compared with <b>%s</b>" % (label, loc.name))
+        box.setInformativeText("<br>".join("• " + l for l in lines) + "<br><br>" + (
+            "%s to copy (%s). Afterwards the folder goes to the Trash, so it can be "
+            "restored." % (files(todo), format_size(plan["bytes"])) if todo else
+            "Everything in it is already on the drive. Move the folder to the Trash?"))
+        detail = (["Copied (not on the drive):"] + ["  " + r for r in plan["copy"]] +
+                  ["", "Kept as a second copy (differs):"] + ["  " + r for r in plan["differ"]] +
+                  ["", "Already on the drive:"] + ["  " + r for r in plan["same"]])
+        box.setDetailedText("\n".join(detail))
+        go = box.addButton("Copy and move folder to Trash" if todo else "Move folder to Trash",
+                           QMessageBox.AcceptRole)
+        only = box.addButton("Copy only", QMessageBox.ActionRole) if todo else None
+        box.addButton(QMessageBox.Cancel)
+        box.setDefaultButton(go)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is go:
+            self._run_merge(item, plan, label, parent, trash_after=True)
+        elif only is not None and clicked is only:
+            self._run_merge(item, plan, label, parent, trash_after=False)
+
+    def _run_merge(self, item, plan, label, parent, trash_after):
+        from PySide6.QtWidgets import QProgressDialog
+        from caracal import duplicates
+        from caracal.explorer import fileops
+        src, loc = item["path"], item["loc"]
+        state = {"stop": False, "done": 0, "total": max(1, plan["bytes"])}
+        prog = QProgressDialog("Copying to %s…" % loc.name, "Cancel", 0, 1000, parent)
+        prog.setWindowTitle("Merge into %s" % loc.name)
+        prog.setMinimumDuration(300)
+        prog.canceled.connect(lambda: state.update(stop=True))
+        timer = QTimer(prog)
+        timer.timeout.connect(lambda: prog.setValue(int(1000 * state["done"] / state["total"])))
+        timer.start(200)
+
+        def work():
+            res = duplicates.merge_into(
+                src, loc.mount_point, plan, "old %s folder" % os.path.basename(src), should_stop=lambda: state["stop"],
+                progress=lambda d, _t: state.update(done=d))
+            res["trashed"] = False
+            if trash_after and not res["errors"]:
+                fileops.trash_item(src)
+                res["trashed"] = True
+            return res
+
+        def done(res, err):
+            timer.stop()
+            prog.close()
+            self.check_tidy(notify=False)
+            if isinstance(err, InterruptedError):
+                QMessageBox.information(parent, "Merge into %s" % loc.name,
+                                        "Stopped. Files copied so far stay on the drive; %s "
+                                        "wasn't touched." % label)
+                return
+            if err:
+                QMessageBox.warning(parent, "Merge into %s" % loc.name, "%s" % err)
+                return
+            msg = "Copied %d file%s to %s." % (res["copied"], "" if res["copied"] == 1 else "s",
+                                               loc.name)
+            if res["trashed"]:
+                msg += " %s is in the Trash." % label
+            if res["errors"]:
+                box = QMessageBox(QMessageBox.Warning, "Merge into %s" % loc.name,
+                                  msg + " %d file%s couldn't be copied, so %s was left where it "
+                                  "is." % (len(res["errors"]), "" if len(res["errors"]) == 1
+                                           else "s", label), QMessageBox.Ok, parent)
+                box.setDetailedText("\n".join(res["errors"]))
+                box.exec()
+            else:
+                self.notify(msg)
+        run_async(self, work, done)
 
     def merge_duplicate(self, dup, parent=None):
         from caracal import duplicates

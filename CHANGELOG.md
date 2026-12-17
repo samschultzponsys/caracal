@@ -2,6 +2,16 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [5.4] - 2026-12-17
+
+### Added
+- **Tidy up → Merge into the drive.** When Caracal finds a folder named like one of your drives that isn't the drive (for example `~/Spazcat Drive` left over from before the drive moved to `/mnt`), the ⚑ window now offers **Merge into Spazcat Drive…**. Caracal compares the folder with the drive without downloading anything and shows what it found:
+  - files already on the drive (same size and date): nothing to do;
+  - files that aren't on the drive: copied to the same place;
+  - files that differ from the drive's copy: **both are kept**. The drive's file is never changed; the folder's version goes next to it as "name (from old Spazcat Drive folder, date)".
+
+  **Show Details…** lists every file. **Copy and move folder to Trash** copies, checks each copy, and only then moves the folder to the Trash (so it can still be restored). If any file couldn't be copied, the folder is left where it is. **Copy only** keeps the folder. The drive has to be connected; if it isn't, the window says so.
+
 ## [5.3] - 2026-12-17
 
 ### Added

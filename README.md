@@ -500,8 +500,12 @@ explained instead, with how to remove it in that app; Caracal never deletes sync
 **Tidy up.** If a drive ended up in a numbered folder (`~/SpazcatDrive2`, e.g. after a merge)
 or in your home folder while new drives go in `/mnt`, or an old mount folder was left
 behind, the status bar shows "⚑ Tidy up …" (and you get one notification). Click it to
-rename the drive's folder, move it, or remove an empty leftover folder; a leftover with
-files in it is only opened for you, never deleted. "Keep it" stops asking about that folder.
+rename the drive's folder, move it, or remove an empty leftover folder. A leftover with
+files in it can be **merged into the drive** (5.4): Caracal compares it with the drive (no
+downloads), copies only what's missing or different (when a file differs, both versions are
+kept and the drive's copy is never changed), checks each copy, then moves the folder to the
+Trash; **Copy only** keeps the folder, and nothing goes to the Trash if any copy failed.
+"Keep it" stops asking about that folder.
 Switch: Preferences → Features → Network drives.
 
 **Keep a copy on this computer (offline copies):** right-click a folder on any network drive

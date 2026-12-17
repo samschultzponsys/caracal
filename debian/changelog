@@ -1,3 +1,11 @@
+caracal (5.4) unstable; urgency=medium
+
+  * Tidy up: a leftover folder named like a drive can now be merged into the
+    drive: only missing or different files are copied (both versions kept),
+    then the folder goes to the Trash.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Fri, 18 Dec 2026 02:00:00 +0000
+
 caracal (5.3) unstable; urgency=medium
 
   * Convert to offers to install a missing converter (FFmpeg, ImageMagick,
