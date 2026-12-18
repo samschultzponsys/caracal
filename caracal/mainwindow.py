@@ -135,7 +135,8 @@ class BackgroundProgress(QProgressDialog):
         self._finished = True
         self.blockSignals(True)
         self.hide()
-        self.deleteLater()
+        from caracal.background import dispose_later
+        dispose_later(self)
 
 
 class MainWindow(QMainWindow):

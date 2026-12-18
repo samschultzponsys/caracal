@@ -2,6 +2,22 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-18 — v7.8: index worker process + parallel folder reads
+
+- `caracal/index_worker.py`: the crawler runs in a child process (`python -m caracal.index_worker ADDR`,
+  or `Caracal.exe --index-worker ADDR` when frozen; launch.py / win/__main__.py dispatch it). It talks over
+  multiprocessing.connection with an authkey from env `CARACAL_INDEX_KEY`. Messages are ("job",id,job), ("stop",id),
+  ("busy",s) and ("quit",); replies are ("progress",info), ("done",id,changes) and ("error",id,kind,text).
+  The child runs at nice 10 / ionice idle-ish on Linux, and BELOW_NORMAL + CREATE_NO_WINDOW on Windows.
+  `threads.busy_hooks` forward user_busy() to the child, so it still yields while a folder opens.
+- IndexManager._run_crawl: if the worker can't start, it sets `worker_error` and runs the job in-process
+  (`index_worker.run_job`). Settings: `index/separate_process` (True) and `index/read_workers` (8, 1–64).
+- crawler `_Reader`: LIFO prefetch pool (ahead=512) for scandir; the incremental scan stats known dirs in
+  chunks via threads.map_threads. No concurrent.futures, because Python 3.15 lazy imports broke it in threads.
+- The Windows smoke test asserts the worker process is alive after an indexed search.
+- Test-suite segfault: a QDialog was destroyed from DeferredDelete during GC. tests/conftest.py now flushes
+  deferred deletes per module, and `background.dispose_later` keeps parentless objects alive until destroyed.
+
 ## 2026-12-18 — v7.7: ribbon tabs restyled
 
 Sam (screenshot of a grey File tab and plain Home/Share/View on Windows dark): "these buttons

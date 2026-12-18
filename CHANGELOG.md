@@ -2,6 +2,15 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [7.8] - 2026-12-18
+
+- Indexing now runs in its own lower-priority process, so building a big index no longer
+  makes the window stutter or folders slow to open (Linux and Windows).
+- The indexer reads several folders at once, which makes big network shares much faster to
+  index. Preferences → Search: **Index in a separate process** and **Folders read at once**
+  (default 8). Uses a bit more memory.
+- Fixed a rare crash when a progress or reset dialog closed.
+
 ## [7.7] - 2026-12-18
 
 ### Changed

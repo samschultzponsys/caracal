@@ -120,3 +120,19 @@ def run_async(parent, fn, callback, busy=True):
 
     threading.Thread(target=work, daemon=True).start()
     return relay
+
+
+_disposing = {}
+
+
+def dispose_later(obj):
+    """obj.deleteLater(), safely for an object with no parent: Python could free it before
+    Qt's deferred delete runs, and that delete then crashed Caracal. It's kept alive here
+    until Qt has deleted it."""
+    if obj is None:
+        return
+    if obj.parent() is None:
+        key = id(obj)
+        _disposing[key] = obj
+        obj.destroyed.connect(lambda *_a, k=key: _disposing.pop(k, None))
+    obj.deleteLater()

@@ -212,7 +212,8 @@ class Job(QObject):
     def _finish(self, ok, text, code=None):
         if self.dialog is not None:
             self.dialog.hide()
-            self.dialog.deleteLater()
+            from caracal.background import dispose_later
+            dispose_later(self.dialog)
         self.code = code
         self.finished.emit(ok, text)
 

@@ -205,6 +205,11 @@ def run():
                      for r in range(w.results_model.rowCount())]
             if "notes.md" not in names:
                 raise AssertionError("Explorer search in an indexed folder: %r" % names)
+            proc = getattr(ctl.index, "_proc", None)
+            if getattr(ctl.index, "worker_error", None) or proc is None or not proc.alive():
+                raise AssertionError("the index worker process didn't run: %s"
+                                     % getattr(ctl.index, "worker_error", "not started"))
+            say("     index worker process %d" % proc.proc.pid)
             w._end_search(clear_box=True)
         step("index a folder and search it", indexed_search)
 

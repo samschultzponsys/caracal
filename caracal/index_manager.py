@@ -17,7 +17,7 @@ import time
 from PySide6.QtCore import QObject, QSocketNotifier, QTimer, Signal
 
 from caracal import paths as pth
-from caracal import crawler, indexdb
+from caracal import crawler, index_worker, indexdb, threads
 
 INDEX_DEFAULTS = {
     "index/rescan_minutes": 15,
@@ -28,6 +28,8 @@ INDEX_DEFAULTS = {
     "index/mount_ready": True,
     "index/skip_system": True,
     "index/yield_browse": True,
+    "index/separate_process": True,
+    "index/read_workers": 8,
 }
 
 
@@ -305,6 +307,12 @@ class IndexManager(QObject):
             self.watcher.close()
         # last encrypted snapshot (the worker is idle or finishing its current folder)
         self.worker.join(timeout=10)
+        proc = getattr(self, "_proc", None)
+        if proc is not None:
+            if proc.busy in threads.busy_hooks:
+                threads.busy_hooks.remove(proc.busy)
+            proc.close()
+            self._proc = None
         from caracal import indexstore
         indexstore.save()
         ro = getattr(self, "_ro", None)
@@ -376,22 +384,35 @@ class IndexManager(QObject):
             info["kind"] = kind
             self.relay.progress.emit(info)
 
-        from caracal import threads
-        threads.yield_to_user = self.opt("index/yield_browse")
-        c = crawler.Crawler(self.db_path, drive_id, d.name, d.mount_point,
-                            should_stop=should_stop, progress=progress,
-                            skip_system=self.opt("index/skip_system"))
+        job = {"db": self.db_path, "drive": drive_id, "name": d.name, "mount": d.mount_point,
+               "kind": kind, "skip_system": self.opt("index/skip_system"),
+               "yield": self.opt("index/yield_browse"),
+               "workers": max(1, min(64, self.opt("index/read_workers"))),
+               "content_max": (self.opt("index/max_content_mb") * 1024 * 1024
+                               if self.content_enabled(drive_id) else None)}
         if kind == "dirs":
             with self._dirty_lock:
-                rels = self._dirty.pop(drive_id, set())
-            if rels:
-                c.sync_dirs(rels)
-        else:
-            c.scan(full=(kind == "full"))
-            if self.opt("index/watch_local"):
-                self._watch_drive(drive_id, d.mount_point)
-        if self.content_enabled(drive_id) and kind in ("scan", "full", "dirs", "content"):
-            c.index_contents(self.opt("index/max_content_mb") * 1024 * 1024)
+                job["rels"] = sorted(self._dirty.pop(drive_id, set()))
+            if not job["rels"] and job["content_max"] is None:
+                return
+        self._run_crawl(job, should_stop, progress)
+        if kind in ("scan", "full") and self.opt("index/watch_local"):
+            self._watch_drive(drive_id, d.mount_point)
+
+    def _run_crawl(self, job, should_stop, progress):
+        """In the index's own process (index/separate_process, on), so building a big index
+        doesn't slow the window down; in this process if that can't start."""
+        if self.opt("index/separate_process"):
+            if getattr(self, "_proc", None) is None:
+                self._proc = index_worker.WorkerProcess()
+                threads.busy_hooks.append(self._proc.busy)
+            try:
+                return self._proc.run(job, should_stop, progress)
+            except OSError as exc:
+                if self._proc.alive() or "worker" not in str(exc):
+                    raise                       # the drive's own error
+                self.worker_error = str(exc)    # couldn't start: do it here instead
+        return index_worker.run_job(job, should_stop, progress)
 
     # -- results back on the UI thread ---------------------------------------------
 

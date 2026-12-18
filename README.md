@@ -793,6 +793,10 @@ poppler-utils). The first crawl reads the whole share once; after that:
 - changes you make from this computer are picked up within seconds;
 - indexing can pause on battery, and pauses for a moment while a folder opens (so building a
   big index doesn't slow browsing down). All of these are in **Preferences → Search**.
+- indexing runs in its own lower-priority process (so it never makes the window stutter) and
+  reads several folders at once (**Folders read at once**, default 8; more helps on slow or
+  high-latency shares and costs a little more memory). Turn off **Index in a separate process**
+  to run it inside Caracal as before. Linux and Windows.
 
 **Search from:**
 

@@ -615,6 +615,18 @@ class PreferencesDialog(QDialog):
         self.yield_browse.setToolTip("Indexing stops for a moment each time you open a folder "
                                      "(until it has loaded), so a big index being built "
                                      "doesn't slow browsing down.")
+        self.separate_proc = QCheckBox("Index in a separate process")
+        self.separate_proc.setChecked(setting(settings, "index/separate_process"))
+        self.separate_proc.setToolTip("Indexing runs as its own lower-priority process, so "
+                                      "building a big index doesn't slow Caracal's windows "
+                                      "down. Off: it runs inside Caracal (uses less memory).")
+        self.read_workers = QSpinBox()
+        self.read_workers.setRange(1, 64)
+        self.read_workers.setValue(setting(settings, "index/read_workers"))
+        self.read_workers.setToolTip("How many folders indexing reads at the same time. More "
+                                     "is much faster on network and cloud drives (each folder "
+                                     "waits on the server); a single hard disk can get slower "
+                                     "above about 4.")
         self.mount_ready = QCheckBox("Connect on-access drives to index them")
         self.mount_ready.setToolTip("Drives that connect on first access are mounted when "
                                     "it's time to update their index.")
@@ -646,10 +658,11 @@ class PreferencesDialog(QDialog):
         iform.addRow("Check for changes every:", self.rescan)
         iform.addRow("Full refresh every:", self.full)
         iform.addRow("Read contents of files up to:", self.max_content)
+        iform.addRow("Folders read at once:", self.read_workers)
         iform.addRow("Index storage:", self.storage)
         iform.addRow("", storage_note)
-        for w in (self.watch_local, self.pause_battery, self.yield_browse, self.mount_ready,
-                  self.skip_system):
+        for w in (self.watch_local, self.pause_battery, self.yield_browse, self.separate_proc,
+                  self.mount_ready, self.skip_system):
             iform.addRow(w)
         idx_box.setLayout(iform)
         self._tray_box, self._idx_box = tray_box, idx_box
@@ -703,7 +716,8 @@ class PreferencesDialog(QDialog):
             else:
                 continue
             n += changed
-        fresh.deleteLater()
+        from caracal.background import dispose_later
+        dispose_later(fresh)
         if page.isAncestorOf(self.keys_editor):
             before = self.keys_editor.mapping()
             self.keys_editor.reset_all()
@@ -1403,6 +1417,8 @@ class PreferencesDialog(QDialog):
         s.setValue("index/watch_local", self.watch_local.isChecked())
         s.setValue("index/pause_on_battery", self.pause_battery.isChecked())
         s.setValue("index/yield_browse", self.yield_browse.isChecked())
+        s.setValue("index/separate_process", self.separate_proc.isChecked())
+        s.setValue("index/read_workers", self.read_workers.value())
         s.setValue("index/mount_ready", self.mount_ready.isChecked())
         s.setValue("index/skip_system", self.skip_system.isChecked())
         self.storage_choice = self.storage.currentData()

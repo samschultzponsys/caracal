@@ -8,12 +8,18 @@ import time
 
 _busy_until = 0.0
 yield_to_user = True        # index/yield_browse; the index manager keeps it in step
+busy_hooks = []             # also tell these (the index worker process): fn(seconds)
 
 
 def user_busy(seconds=2.0):
     """A folder is being opened: background work should wait for `seconds`."""
     global _busy_until
     _busy_until = max(_busy_until, time.monotonic() + seconds)
+    for fn in list(busy_hooks):
+        try:
+            fn(seconds)
+        except Exception:  # noqa: BLE001 - never let a hook break opening a folder
+            pass
 
 
 def wait_while_busy(check=lambda: None, limit=20.0):

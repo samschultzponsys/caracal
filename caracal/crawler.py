@@ -29,9 +29,78 @@ class Stopped(Exception):
     pass
 
 
+class _Reader:
+    """Reads folder listings on several threads ahead of the walk (a network share answers
+    each folder slowly, so reading several at once is several times faster). The queue is
+    last-in-first-out like the walk's own stack, so the folders read first are the ones the
+    walk wants next. At most `ahead` finished listings wait in memory."""
+
+    def __init__(self, fn, workers, ahead=512):
+        import queue
+        import threading
+        self.fn, self.ahead = fn, ahead
+        self.q = queue.LifoQueue()
+        self.cv = threading.Condition()
+        self.pending, self.taken, self.done = set(), set(), {}
+        self.closed = False
+        self.threads = [threading.Thread(target=self._work, daemon=True)
+                        for _ in range(max(1, workers))]
+        for t in self.threads:
+            t.start()
+
+    def want(self, rels):
+        """Read these soon; the last one first."""
+        with self.cv:
+            for r in rels:
+                if r not in self.pending and r not in self.done:
+                    self.pending.add(r)
+                    self.q.put(r)
+
+    def get(self, rel):
+        with self.cv:
+            if rel in self.done:
+                self.pending.discard(rel)
+                return self.done.pop(rel)
+            if rel in self.taken:                   # being read right now: wait for it
+                while rel not in self.done:
+                    self.cv.wait(0.5)
+                self.pending.discard(rel)
+                return self.done.pop(rel)
+            self.pending.discard(rel)               # still queued: read it here instead
+        return self.fn(rel)
+
+    def _work(self):
+        while True:
+            with self.cv:
+                while len(self.done) >= self.ahead and not self.closed:
+                    self.cv.wait(0.5)
+            r = self.q.get()
+            if r is None:
+                return
+            with self.cv:
+                if self.closed:
+                    return
+                if r not in self.pending or r in self.taken or r in self.done:
+                    continue
+                self.taken.add(r)
+            res = self.fn(r)
+            with self.cv:
+                self.taken.discard(r)
+                if r in self.pending:
+                    self.done[r] = res
+                self.cv.notify_all()
+
+    def close(self):
+        with self.cv:
+            self.closed = True
+            self.cv.notify_all()
+        for _ in self.threads:
+            self.q.put(None)
+
+
 class Crawler:
     def __init__(self, db_path, drive_id, name, mount_point, should_stop=None, progress=None,
-                 throttle=0.0, skip_system=True):
+                 throttle=0.0, skip_system=True, workers=1):
         self.db_path = db_path
         self.drive_id = drive_id
         self.name = name
@@ -40,6 +109,8 @@ class Crawler:
         self.progress = progress or (lambda **kw: None)
         self.throttle = throttle
         self.skip_system = skip_system
+        self.workers = max(1, int(workers or 1))    # folders read at once
+        self._reader = None
         self.conn = None
         self.dirs_done = 0
         self.entries = 0
@@ -73,36 +144,52 @@ class Crawler:
 
     # -- names ---------------------------------------------------------------
 
+    def _read(self, rel):
+        """One folder's listing: ("ok", folder mtime, [(name, is_dir, size, mtime)]),
+        ("missing",), ("denied",) or ("error", OSError). Safe on any thread."""
+        path = self._abs(rel)
+        try:
+            st = os.stat(path)
+            out = []
+            with os.scandir(path) as it:
+                for entry in it:
+                    name = entry.name
+                    if self._skip(name):
+                        continue
+                    try:
+                        est = entry.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    is_dir = statmod.S_ISDIR(est.st_mode)
+                    out.append((name, is_dir, 0 if is_dir else est.st_size, est.st_mtime))
+            return ("ok", st.st_mtime, out)
+        except FileNotFoundError:
+            return ("missing",)
+        except PermissionError:
+            return ("denied",)
+        except OSError as exc:
+            return ("error", exc)
+
     def sync_dir(self, rel, recurse_all):
         """Bring one folder's entries in line with the share. Returns new subfolders
         (or all subfolders when recurse_all)."""
         self._check()
         threads.wait_while_busy(self._check)       # a folder is being opened: give way
-        path = self._abs(rel)
-        try:
-            st = os.stat(path)
-            listing = list(os.scandir(path))
-        except FileNotFoundError:
+        res = self._reader.get(rel) if self._reader is not None else self._read(rel)
+        if res[0] == "missing":
             indexdb.delete_tree(self.conn, self.drive_id, rel)
             self.changed += 1
             return []
-        except PermissionError:
+        if res[0] == "denied":
             return []
-        dir_id = indexdb.add_dir(self.conn, self.drive_id, rel, st.st_mtime)
+        if res[0] == "error":
+            raise res[1]
+        _ok, dir_mtime, listing = res
+        dir_id = indexdb.add_dir(self.conn, self.drive_id, rel, dir_mtime)
         existing = indexdb.dir_entries(self.conn, dir_id)
         seen = set()
         subdirs = []
-        for entry in listing:
-            name = entry.name
-            if self._skip(name):
-                continue
-            try:
-                est = entry.stat(follow_symlinks=False)
-            except OSError:
-                continue
-            is_dir = statmod.S_ISDIR(est.st_mode)
-            size = 0 if is_dir else est.st_size
-            mtime = est.st_mtime
+        for name, is_dir, size, mtime in listing:
             seen.add(name)
             self.entries += 1
             old = existing.get(name)
@@ -144,10 +231,21 @@ class Crawler:
         return subdirs
 
     def _walk(self, start, recurse_all):
-        stack = [start]
-        while stack:
-            rel = stack.pop()
-            stack.extend(reversed(self.sync_dir(rel, recurse_all)))
+        own = self._reader is None and self.workers > 1
+        if own:
+            self._reader = _Reader(self._read, self.workers)
+        try:
+            stack = [start]
+            while stack:
+                rel = stack.pop()
+                subs = list(reversed(self.sync_dir(rel, recurse_all)))
+                if self._reader is not None:
+                    self._reader.want(subs)
+                stack.extend(subs)
+        finally:
+            if own:
+                self._reader.close()
+                self._reader = None
 
     def scan(self, full=False):
         """Full or incremental name scan. Returns number of changes."""
@@ -165,12 +263,26 @@ class Crawler:
                     (self.drive_id,)).fetchall()]
                 mtimes = dict(self.conn.execute(
                     "SELECT path, mtime FROM dirs WHERE drive=?", (self.drive_id,)).fetchall())
-                for rel in known:
+                stats = {}
+
+                def stat_of(rel):
+                    try:
+                        return os.stat(self._abs(rel))
+                    except OSError as exc:
+                        return exc
+                for n, rel in enumerate(known):
                     self._check()
                     if rel not in mtimes:
                         continue  # removed meanwhile with its parent
+                    if rel not in stats:
+                        # check the next few hundred folders at once (several in flight)
+                        chunk = known[n:n + 256]
+                        stats = dict(zip(chunk, threads.map_threads(stat_of, chunk,
+                                                                    self.workers)))
                     try:
-                        st = os.stat(self._abs(rel))
+                        st = stats[rel]
+                        if isinstance(st, OSError):
+                            raise st
                     except FileNotFoundError:
                         indexdb.delete_tree(self.conn, self.drive_id, rel)
                         mtimes = dict(self.conn.execute(
