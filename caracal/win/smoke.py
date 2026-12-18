@@ -227,7 +227,9 @@ def run():
             if err and "rate limit" not in err:
                 raise AssertionError(err)
             rel = up.cache.get("release")
-            if rel and not updater.pick_assets(rel, "win"):
+            # (the release being built is published before its installer is uploaded)
+            if rel and rel.get("version") != caracal.__version__ and \
+                    not updater.pick_assets(rel, "win"):
                 raise AssertionError("no Windows installer in release %s" % rel.get("version"))
             say("     update check: %s" % (err or "ok, latest %s" % (rel or {}).get("version")))
         step("update check over HTTPS", update_check)
