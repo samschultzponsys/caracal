@@ -2,6 +2,11 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [6.9] - 2026-12-18
+
+### Fixed
+- **Tidy up → Merge did nothing after "Comparing…".** When the compare finished, closing its progress window counted as pressing Cancel, so the result was thrown away and the "compared with" box never appeared. It now shows what would be copied and goes on to the merge.
+
 ## [6.8] - 2026-12-18
 
 ### Added

@@ -129,8 +129,13 @@ class BackgroundProgress(QProgressDialog):
             self.hide()
 
     def finish(self):
+        """The job is over: go away without a close event, because QProgressDialog's
+        closeEvent emits canceled(), and the compare's result was thrown away as
+        "cancelled" (Tidy up → Merge flashed "Comparing" and then did nothing)."""
         self._finished = True
-        self.close()
+        self.blockSignals(True)
+        self.hide()
+        self.deleteLater()
 
 
 class MainWindow(QMainWindow):
@@ -934,13 +939,14 @@ class MainWindow(QMainWindow):
         tick()
 
         def planned(plan, err):
+            stopped = state["stop"]                 # before the window goes away
             timer.stop()
             wait.finish()
             self.set_task("merge", None)
-            if not state["stop"] and not err and not parent_visible(parent):
+            if not stopped and not err and not parent_visible(parent):
                 self.notify("Finished comparing %s with %s. Have a look at what would be "
                             "copied." % (label, loc.name))
-            if state["stop"] or isinstance(err, InterruptedError):
+            if stopped or isinstance(err, InterruptedError):
                 return
             if err:
                 QMessageBox.warning(parent, "Tidy up", "Couldn't compare the folders: %s" % err)

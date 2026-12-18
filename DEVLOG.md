@@ -2,6 +2,18 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-18 — v6.9: the real Tidy up → Merge bug
+
+Sam: "it popped up in the bottom bar for a second 'comparing' then went away". Reproduced
+offscreen: `_merge_leftover.planned` closed the progress dialog *before* checking
+state["stop"], and QProgressDialog.closeEvent emits canceled() → stop=True → the plan was
+silently dropped (since 5.5's wait.close()). This was very likely the "still not working on
+the huge share" all along. Fix: BackgroundProgress.finish() blocks signals, hides and
+deleteLater()s (no close event); planned reads `stopped` before finishing. Regression test
+tests/test_mainwindow_start.TidyMergeFlowTest runs compare → confirm → merge → trash (fails on
+6.8). Lesson: never close a QProgressDialog whose canceled() you listen to before reading
+the result.
+
 ## 2026-12-18 — v6.8: Tidy up progress in the status bar
 
 Sam: "is there some kind of notification or status bar on what it's doing".
