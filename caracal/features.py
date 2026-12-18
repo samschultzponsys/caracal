@@ -270,7 +270,7 @@ FEATURES = (
             "move between networks (your own drives), or ask first (system drives)."),
     # cloud drives (rclone files-on-demand locations; server features need Nextcloud/FileRun)
     Feature("features/sync_status", "Cloud drives", "Sync status on files",
-            "A small mark on each file: on the server only, on this device, or waiting to upload."),
+            "Files that are only on the server show a faded icon (with a small cloud on larger icons); files waiting to upload get an amber arrow. Files on this device look normal."),
     Feature("features/uploads_list", "Cloud drives", "Uploads list (right-click a cloud drive → Uploads…)",
             "Right-click a cloud drive → Uploads… lists files still waiting to upload, and why if"
             " one keeps failing."),

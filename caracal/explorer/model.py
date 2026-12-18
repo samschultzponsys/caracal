@@ -99,16 +99,20 @@ class _Relay(QObject):
             getattr(owner, name)(*args)
 
 
-BADGE_COLORS = {"online": "#3b82f6", "local": "#16a34a", "partial": "#16a34a",
-                "uploading": "#f59e0b"}
+BADGE_COLORS = {"online": "#3b82f6", "partial": "#3b82f6", "uploading": "#f59e0b"}
+GHOST = 0.45            # opacity of a file that's only on the server
 
 
 def sync_badge(icon, status, edge=64):
-    """icon with a small status dot in the bottom-left corner: blue cloud (server only),
-    green check (on this device), green half (partly), amber arrow (waiting to upload)."""
+    """How a cloud file's icon shows where it is. On this device: unchanged (no mark).
+    On the server only (or partly): the icon faded, and from 32 px up a small blue cloud in
+    the bottom-right corner. Waiting to upload: an amber up arrow there (a dot when tiny)."""
     from PySide6.QtCore import QPointF, QRectF
     from PySide6.QtGui import QIcon, QPainter, QPainterPath, QPen, QPixmap
+    if status not in BADGE_COLORS:
+        return icon
     out = QIcon()
+    color = QColor(BADGE_COLORS[status])
     for size in (16, 24, 32, 48, edge, 128, 256):
         base = icon.pixmap(size, size)
         if base.isNull():
@@ -118,42 +122,46 @@ def sync_badge(icon, status, edge=64):
         pm.fill(Qt.transparent)
         p = QPainter(pm)
         p.setRenderHint(QPainter.Antialiasing)
-        p.drawPixmap(0, 0, base)
         w = base.width() / base.devicePixelRatio()
-        d = max(7.0, w * 0.38)
-        r = QRectF(0.5, w - d - 0.5, d, d)
-        p.setPen(QPen(QColor("white"), max(1.0, d / 9)))
-        color = QColor(BADGE_COLORS[status])
-        p.setBrush(color if status != "online" else QColor("white"))
-        if status == "online":
-            p.setPen(QPen(color, max(1.0, d / 8)))
-        p.drawEllipse(r)
-        pen = QPen(QColor("white") if status != "online" else color, max(1.0, d / 8))
-        pen.setCapStyle(Qt.RoundCap)
-        p.setPen(pen)
-        p.setBrush(Qt.NoBrush)
-        c = r.center()
-        k = d / 2
-        if status == "local":
-            path = QPainterPath(QPointF(c.x() - k * .45, c.y()))
-            path.lineTo(c.x() - k * .1, c.y() + k * .35)
-            path.lineTo(c.x() + k * .5, c.y() - k * .35)
-            p.drawPath(path)
-        elif status == "partial":
-            p.setBrush(QColor("white"))
-            p.drawPie(r.adjusted(d * .22, d * .22, -d * .22, -d * .22), 90 * 16, 180 * 16)
-        elif status == "uploading":
-            p.drawLine(QPointF(c.x(), c.y() + k * .5), QPointF(c.x(), c.y() - k * .45))
-            p.drawLine(QPointF(c.x() - k * .38, c.y() - k * .08), QPointF(c.x(), c.y() - k * .45))
-            p.drawLine(QPointF(c.x() + k * .38, c.y() - k * .08), QPointF(c.x(), c.y() - k * .45))
-        else:
-            cloud = QPainterPath()
-            cloud.addEllipse(QRectF(c.x() - k * .55, c.y() - k * .05, k * .6, k * .45))
-            cloud.addEllipse(QRectF(c.x() - k * .25, c.y() - k * .35, k * .6, k * .6))
-            cloud.addEllipse(QRectF(c.x() + k * .05, c.y() - k * .05, k * .55, k * .45))
+        if status != "uploading":
+            p.setOpacity(GHOST)
+        p.drawPixmap(0, 0, base)
+        p.setOpacity(1.0)
+        if status == "uploading" and w < 28:
+            d = max(5.0, w * 0.34)
+            p.setPen(QPen(QColor("white"), 1.0))
             p.setBrush(color)
+            p.drawEllipse(QRectF(w - d - 0.5, w - d - 0.5, d, d))
+        elif w >= 28:
+            d = w * 0.42
+            r = QRectF(w - d - 0.5, w - d - 0.5, d, d)
             p.setPen(Qt.NoPen)
-            p.drawPath(cloud.simplified())
+            p.setBrush(QColor(255, 255, 255, 235))
+            p.drawEllipse(r)
+            c = r.center()
+            k = d / 2
+            if status == "uploading":
+                pen = QPen(color, max(1.5, d / 7))
+                pen.setCapStyle(Qt.RoundCap)
+                pen.setJoinStyle(Qt.RoundJoin)
+                p.setPen(pen)
+                p.setBrush(Qt.NoBrush)
+                arrow = QPainterPath(QPointF(c.x() - k * .38, c.y() - k * .02))
+                arrow.lineTo(c.x(), c.y() - k * .45)
+                arrow.lineTo(c.x() + k * .38, c.y() - k * .02)
+                p.drawPath(arrow)
+                p.drawLine(QPointF(c.x(), c.y() + k * .48), QPointF(c.x(), c.y() - k * .4))
+            else:
+                def blob(x, y, rad):
+                    q = QPainterPath()
+                    q.addEllipse(QPointF(c.x() + k * x, c.y() + k * y), k * rad, k * rad)
+                    return q
+                base = QPainterPath()
+                base.addRoundedRect(QRectF(c.x() - k * .62, c.y() - k * .02, k * 1.24, k * .44),
+                                    k * .22, k * .22)
+                cloud = base.united(blob(-.28, -.02, .3)).united(blob(.12, -.12, .38))
+                p.setBrush(color)
+                p.drawPath(cloud)
         p.end()
         out.addPixmap(pm)
     return out
@@ -231,7 +239,7 @@ class DirModel(QAbstractItemModel):
 
     def _badged(self, icon, e):
         st = getattr(self, "sync", {}).get(e.name) if not e.is_dir else None
-        if not st or not getattr(self, "sync_marks", True):
+        if st not in BADGE_COLORS or not getattr(self, "sync_marks", True):
             return icon
         cache = self.__dict__.setdefault("_badge_cache", {})
         key = (icon.cacheKey(), st)

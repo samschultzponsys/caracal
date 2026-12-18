@@ -2,6 +2,14 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-18 — v7.3: cloud file marks redone
+
+Sam (screenshot of 16 px list icons with a badge on every file): "when a file is on my machine
+not just a virtual file, let's not show any icon … needs to look better". model.sync_badge:
+"local" → no change; "online"/"partial" → icon at 45% opacity (GHOST) and, from 32 px, a blue
+cloud on a white disc bottom-right; "uploading" → amber up arrow (≥32 px) or amber dot.
+_badged skips statuses not in BADGE_COLORS. Tooltip Status line unchanged.
+
 ## 2026-12-18 — v7.2: quick look skips other media kinds
 
 Sam: "don't play videos, music etc when scrolling through pictures in popup mode … and don't

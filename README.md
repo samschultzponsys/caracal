@@ -607,9 +607,10 @@ to the original rclone setup** undoes it.
 
 **Cloud extras (4.0)** — all on by default, each with its own switch in Preferences → Cloud drives:
 
-- **Sync status on every file**: a cloud badge (only online), a green tick (on this device),
-  a half tick (partly downloaded) or blue arrows (waiting to upload), plus a Status line in
-  the tooltip. Right-click the location → **Uploads…** lists what's still waiting.
+- **Sync status on files**: files on this device look normal (no mark). Files that are only
+  on the server (or partly downloaded) show a **faded icon**, with a small blue cloud on
+  larger icons; files waiting to upload get an amber arrow (a dot on small icons). The
+  tooltip has a Status line. Right-click the location → **Uploads…** lists what's still waiting.
 - **Free up space** on a file or folder drops the local copy but keeps it online (refused
   while it has changes waiting to upload).
 - **Share link…** makes a public link (optional password, expiry date, allow editing).

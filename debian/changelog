@@ -1,3 +1,9 @@
+caracal (7.3) unstable; urgency=medium
+
+  * Cloud files: no mark when on this device; online-only files faded with a cloud.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Fri, 18 Dec 2026 21:00:00 +0000
+
 caracal (7.2) unstable; urgency=medium
 
   * Quick look arrow keys: from a picture skip videos and music, from a video skip

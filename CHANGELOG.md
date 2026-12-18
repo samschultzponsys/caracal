@@ -2,6 +2,11 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [7.3] - 2026-12-18
+
+### Changed
+- **Cleaner cloud file marks.** Files that are on this computer no longer get a mark. Files that are only on the server (not downloaded yet) show a faded icon, plus a small blue cloud on larger icons. Files waiting to upload get an amber arrow (a small dot in the list views). The tiny marks on every small icon are gone.
+
 ## [7.2] - 2026-12-18
 
 ### Added
