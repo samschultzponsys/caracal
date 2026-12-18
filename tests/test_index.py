@@ -137,9 +137,6 @@ class IndexTests(unittest.TestCase):
         self.assertIsNotNone(q.mtime_min)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class ServiceAndCliTests(unittest.TestCase):
     def test_searcher_and_cli(self):
@@ -217,3 +214,51 @@ class CachedListingTests(unittest.TestCase):
             self.assertEqual(model2.item_count(), 3)
             self.assertEqual(model2.stale_error, "Host is down")
             conn.close()
+
+
+class WindowsPathsTest(unittest.TestCase):
+    """Searching inside a folder with Windows paths (backslashes, drive letters, any case)."""
+
+    def test_folder_scope_with_backslashes(self):
+        import ntpath
+        from unittest import mock
+        from caracal import paths as pth
+        db = os.path.join(tempfile.mkdtemp(), "i.sqlite")
+        conn = indexdb.connect(db)
+        mp = "C:\\Users\\Sam Smith\\Docs"
+        indexdb.upsert_drive(conn, "f1", "Docs", mp)
+        d_root = indexdb.add_dir(conn, "f1", "", 0)
+        d_sub = indexdb.add_dir(conn, "f1", "Work/2024_q1", 0)
+        d_other = indexdb.add_dir(conn, "f1", "Work/2024xq1", 0)
+        indexdb.add_file(conn, "f1", d_root, "report top.txt", False, 1, 0)
+        indexdb.add_file(conn, "f1", d_sub, "report a.txt", False, 1, 0)
+        indexdb.add_file(conn, "f1", d_other, "report b.txt", False, 1, 0)
+        conn.commit()
+
+        def key(p):
+            return ntpath.normcase(ntpath.normpath(p))
+
+        def under(c, par):
+            c, par = key(c), key(par)
+            return c == par or c.startswith(par.rstrip("\\") + "\\")
+
+        def relative(path, base):
+            return path.rstrip("\\")[len(base.rstrip("\\")):].lstrip("\\/")
+        with mock.patch.object(pth, "WINDOWS", True), \
+                mock.patch.object(pth, "under", under), \
+                mock.patch.object(pth, "relative", relative):
+            def names(folder):
+                q = indexdb.parse_query("report")
+                q.folder = folder
+                return sorted(r.name for r in indexdb.search(conn, q)[0])
+            self.assertEqual(names(mp), ["report a.txt", "report b.txt", "report top.txt"])
+            self.assertEqual(names(mp + "\\work\\2024_Q1"), ["report a.txt"])   # any case
+            self.assertEqual(names(mp + "\\Work"), ["report a.txt", "report b.txt"])
+            self.assertEqual(names("D:\\Elsewhere"), [])
+        ro = indexdb.connect(db, readonly=True)          # file: URI from the path
+        self.assertIsNotNone(ro)
+        self.assertEqual(ro.execute("SELECT COUNT(*) FROM files").fetchone()[0], 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

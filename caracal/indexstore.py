@@ -313,7 +313,8 @@ def _wipe(path):
 
 def _snapshot(src, dst):
     """A consistent copy of a live SQLite database (WAL included)."""
-    s = sqlite3.connect("file:%s?mode=ro" % src, uri=True, timeout=30)
+    from pathlib import Path
+    s = sqlite3.connect(Path(os.path.abspath(src)).as_uri() + "?mode=ro", uri=True, timeout=30)
     d = sqlite3.connect(dst)
     try:
         s.backup(d)

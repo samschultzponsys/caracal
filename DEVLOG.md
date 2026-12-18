@@ -2,6 +2,23 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-18 — v7.6: Windows search and updates
+
+- Sam: "search is totally broken in the Windows release". Found: indexdb.search's folder scope
+  compared `mount_point || '/' || d.path` with LIKE ESCAPE '\\' — a Windows path's
+  backslashes became escapes, so nothing in an indexed folder ever matched. Now per drive:
+  pth.under + relative path with "/" (COLLATE NOCASE on Windows). Result.path/folder_path
+  use os.sep. Read-only connects use Path.as_uri() (file:///C:/…). cached_listing's rel
+  uses "/". Explorer.run_search falls back to walking if the index can't be opened or
+  queried. Test: tests/test_index.WindowsPathsTest (ntpath simulation).
+- Sam: "no Windows auto updater either". WinController checked only with the default
+  interval and showed just a green dot. Now: Linux's version_html (red dot + "Update to
+  X.Y"), update_check_hours, 10-min tick with wake detection, check on app activation.
+  Installing was already there (Changelog → Install → silent setup).
+- Smoke test (runs on the built .exe in the release): "index a folder and search it" and
+  "update check over HTTPS" (TLS backend present, kind == win, latest release has the
+  installer). If the Windows job fails on these, the log shows what's wrong.
+
 ## 2026-12-18 — v7.5: colourful ribbon; no console flash on Windows
 
 - Sam: "bring some color to the ribbon buttons, it's all very drab". Theme.command_icon(slot):

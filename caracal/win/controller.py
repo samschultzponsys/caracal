@@ -11,8 +11,9 @@ backups through the helper) are hidden or explain that they're Linux-only."""
 
 import os
 import sys
+import time
 
-from PySide6.QtCore import QObject, QSettings, QTimer, QUrl
+from PySide6.QtCore import QObject, QSettings, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
@@ -68,10 +69,15 @@ class WinController(QObject):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._refresh_in_background)
         self.timer.start(max(2, int(setting(self.settings, "refresh_seconds"))) * 1000)
+        # Updates: like Linux, every few hours (Preferences), after the computer wakes up and
+        # when you come back to Caracal (a check older than 15 minutes is then due)
         self.update_timer = QTimer(self)
-        self.update_timer.timeout.connect(self._auto_check)
-        self.update_timer.start(3600 * 1000)
+        self.update_timer.timeout.connect(self._update_tick)
+        self.update_timer.start(10 * 60 * 1000)
+        self._update_tick_wall = time.time()
         QTimer.singleShot(8000, self._auto_check)
+        QApplication.instance().applicationStateChanged.connect(
+            lambda st: self._auto_check(soon=True) if st == Qt.ApplicationActive else None)
         self._update_tray()
 
     # -- drives -----------------------------------------------------------
@@ -520,9 +526,16 @@ class WinController(QObject):
 
     # -- updates ----------------------------------------------------------
 
-    def _auto_check(self):
+    def _auto_check(self, soon=False):
         if setting(self.settings, "auto_check_updates"):
-            self.updates.check()
+            hours = max(1, setting(self.settings, "update_check_hours"))
+            self.updates.check(interval=900 if soon else hours * 3600)
+
+    def _update_tick(self):
+        now = time.time()
+        slept = now - self._update_tick_wall > 20 * 60      # the 10-min timer missed a beat
+        self._update_tick_wall = now
+        self._auto_check(soon=slept)
 
     def check_updates(self):
         self.updates.check(manual=True)
@@ -531,8 +544,11 @@ class WinController(QObject):
         upd = self.updates.update
         if upd:
             return ('<a href="changelog" style="text-decoration:none">v%s '
-                    '<span style="color:#16A34A">●</span></a>' % __version__,
-                    "Update available: %s — click for details" % upd["version"])
+                    '<span style="color:#DC2626">●</span> '
+                    '<span style="color:#DC2626;font-weight:600">Update to %s</span></a>'
+                    % (__version__, upd["version"]),
+                    "Caracal %s is available — click to see what's new and update"
+                    % upd["version"])
         return '<a href="changelog">v%s</a>' % __version__, "What's new (changelog)"
 
     def _refresh_version(self):

@@ -60,7 +60,10 @@ def connect(path=None, readonly=False):
     if readonly:
         if not os.path.exists(path):
             return None
-        conn = sqlite3.connect("file:%s?mode=ro" % path, uri=True, timeout=5,
+        from pathlib import Path
+        # a proper file: URI ("file:///C:/Users/…?mode=ro" on Windows; spaces and # escaped)
+        conn = sqlite3.connect(Path(os.path.abspath(path)).as_uri() + "?mode=ro", uri=True,
+                               timeout=5,
                                check_same_thread=False)
     else:
         os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
@@ -422,7 +425,12 @@ def _fts_phrase(text):
 
 
 def _like(text):
-    return "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    return "%" + _like_prefix(text)
+
+
+def _like_prefix(text):
+    """LIKE pattern for "starts with text" (escape character \\)."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
 @dataclass
@@ -440,12 +448,13 @@ class Result:
 
     @property
     def path(self):
-        return os.path.join(self.mount_point, self.folder, self.name) if self.folder \
-            else os.path.join(self.mount_point, self.name)
+        return os.path.join(self.folder_path, self.name)
 
     @property
     def folder_path(self):
-        return os.path.join(self.mount_point, self.folder) if self.folder else self.mount_point
+        # index paths use "/"; on Windows give back a normal "C:\\…\\…" path
+        return os.path.join(self.mount_point, self.folder.replace("/", os.sep)) \
+            if self.folder else self.mount_point
 
 
 ORDERS = {
@@ -510,9 +519,22 @@ def search(conn, query, limit=500, order="name", descending=False, drives=None):
         where.append("(LOWER(dr.name) LIKE ? OR LOWER(dr.mount_point) LIKE ?)")
         where_args += [_like(q.drive)] * 2
     if q.folder:
-        where.append("(dr.mount_point || '/' || d.path || '/') LIKE ? ESCAPE '\\'")
-        where_args.append(q.folder.rstrip("/").replace("%", "\\%").replace("_", "\\_")
-                          + "/%")
+        # Per drive: the folder relative to its mount point (index paths use "/"). Comparing
+        # whole paths in SQL broke on Windows: "\" is LIKE's escape character there.
+        scoped = []
+        for did, mp in conn.execute("SELECT id, mount_point FROM drives").fetchall():
+            if not mp or not pth.under(q.folder, mp):
+                continue
+            rel = pth.relative(q.folder, mp).replace("\\", "/").strip("/")
+            if not rel:
+                scoped.append("f.drive=?")
+                where_args.append(did)
+            else:
+                scoped.append("(f.drive=? AND (d.path=? COLLATE NOCASE OR d.path LIKE ? "
+                              "ESCAPE '\\'))" if pth.WINDOWS else
+                              "(f.drive=? AND (d.path=? OR d.path LIKE ? ESCAPE '\\'))")
+                where_args += [did, rel, _like_prefix(rel + "/")]
+        where.append("(%s)" % " OR ".join(scoped) if scoped else "0")
     if drives is not None:
         where.append("f.drive IN (%s)" % ",".join("?" * len(drives)) if drives else "0")
         where_args += list(drives)

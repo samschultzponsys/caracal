@@ -4132,12 +4132,17 @@ class ExplorerWindow(QMainWindow):
         self.results_model.removeRows(0, self.results_model.rowCount())
         self.content.setCurrentWidget(self.results)
         indexed = self._indexed_scope(scope)
-        if indexed is not None:
-            conn = indexdb.connect(readonly=True)
+        conn = indexdb.connect(readonly=True) if indexed is not None else None
+        if conn is not None:
             q = indexdb.parse_query(text)
             q.folder = scope
-            rows, total, ms = indexdb.search(conn, q, limit=2000, drives=indexed or None)
-            conn.close()
+            try:
+                rows, total, ms = indexdb.search(conn, q, limit=2000, drives=indexed or None)
+            except Exception:       # index busy or being rebuilt: search the folders instead
+                rows = None
+            finally:
+                conn.close()
+        if conn is not None and rows is not None:
             if q.tags:
                 from caracal.explorer import tags as ftags
                 rows = [r for r in rows if ftags.has_all(r.path, q.tags)]

@@ -207,7 +207,7 @@ class IndexManager(QObject):
         path = os.path.abspath(path)
         for drive_id in self.covering(path):
             root = (self.drives[drive_id].mount_point or "").rstrip("/")
-            rel = "" if path == root else os.path.relpath(path, root)
+            rel = "" if path == root else os.path.relpath(path, root).replace(os.sep, "/")
             if getattr(self, "_ro_stale", False) and getattr(self, "_ro", None) is not None:
                 self._ro.close()
                 self._ro, self._ro_stale = None, False

@@ -79,6 +79,7 @@ def run():
     from caracal import paths as pth
     say("Caracal for Windows %s from %s (frozen=%s)" % (
         caracal.__version__, os.path.dirname(caracal.__file__), getattr(sys, "frozen", False)))
+    from caracal import updater
     from caracal.win import controller, netdrives, volumes
     ctl = None
 
@@ -171,6 +172,65 @@ def run():
         step("search window", lambda: (ctl.open_search("notes", docs), spin(800)))
         step("index status", lambda: None)
         step("refresh", ctl.refresh)
+
+        def indexed_search():
+            """Index the Documents folder, then search inside it from Explorer (in 7.5 and
+            before, searching an indexed folder found nothing on Windows)."""
+            from caracal import indexdb
+            ctl.index.add_folder(docs)
+            for _ in range(60):
+                spin(250)
+                conn = indexdb.connect(readonly=True)
+                if conn is not None:
+                    try:
+                        q = indexdb.parse_query("notes")
+                        q.folder = docs
+                        found = indexdb.search(conn, q)[0]
+                    except Exception:
+                        found = []
+                    finally:
+                        conn.close()
+                    if found:
+                        break
+            else:
+                raise AssertionError("the index never found notes.md in %s" % docs)
+            if w is None:
+                return
+            w.go(docs)
+            spin(500)
+            w.search.setText("notes")
+            w.run_search()
+            spin(1500)
+            names = [w.results_model.item(r, 0).text()
+                     for r in range(w.results_model.rowCount())]
+            if "notes.md" not in names:
+                raise AssertionError("Explorer search in an indexed folder: %r" % names)
+            w._end_search(clear_box=True)
+        step("index a folder and search it", indexed_search)
+
+        def update_check():
+            """The real update check over HTTPS (the frozen app's TLS backend) and the
+            Windows installer in the latest release."""
+            from PySide6.QtNetwork import QSslSocket
+            if not QSslSocket.supportsSsl():
+                raise AssertionError("no TLS backend in the build: %s"
+                                     % QSslSocket.availableBackends())
+            up = ctl.updates
+            if getattr(sys, "frozen", False) and up.kind != "win":
+                raise AssertionError("install kind %r, not win" % up.kind)
+            up.check(manual=True)
+            for _ in range(80):
+                spin(250)
+                if not up._checking:
+                    break
+            err = up.cache.get("error", "")
+            if err and "rate limit" not in err:
+                raise AssertionError(err)
+            rel = up.cache.get("release")
+            if rel and not updater.pick_assets(rel, "win"):
+                raise AssertionError("no Windows installer in release %s" % rel.get("version"))
+            say("     update check: %s" % (err or "ok, latest %s" % (rel or {}).get("version")))
+        step("update check over HTTPS", update_check)
 
     def shell_switches():
         from caracal.win import shell

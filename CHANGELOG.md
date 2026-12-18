@@ -2,6 +2,12 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [7.6] - 2026-12-18
+
+### Fixed
+- **Windows: searching an indexed folder found nothing.** Windows paths (with their backslashes) never matched the index, so search in Explorer came back empty in any indexed folder. Results now also show normal Windows paths.
+- **Windows: updates.** The version in the status bar now shows a red dot and "Update to X.Y" when there's an update, like on Linux. Caracal checks on the interval set in Preferences, and again when the computer wakes up or you come back to Caracal; before, it checked about once an hour at most. Click it to see what's new and install.
+
 ## [7.5] - 2026-12-18
 
 ### Added
