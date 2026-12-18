@@ -2,6 +2,12 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [7.4] - 2026-12-18
+
+### Fixed
+- **The navigation pane no longer scrolls by itself.** Before, it jumped to centre the open folder, slid sideways on deep folders, and shifted when it folded the branches you'd left. Now it moves only when you scroll it or use the arrow keys. Right-click empty space in the pane → "Scroll to the open folder" brings back the old jump. In the Details view, clicking a file no longer slides the list sideways either.
+- **Folders open faster while the search index is being built.** Indexing now pauses while a folder opens and its icons load, then carries on. Preferences → Search → "Pause indexing while a folder opens" (on by default).
+
 ## [7.3] - 2026-12-18
 
 ### Changed

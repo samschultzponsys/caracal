@@ -610,6 +610,11 @@ class PreferencesDialog(QDialog):
         self.watch_local.setChecked(setting(settings, "index/watch_local"))
         self.pause_battery = QCheckBox("Pause indexing on battery power")
         self.pause_battery.setChecked(setting(settings, "index/pause_on_battery"))
+        self.yield_browse = QCheckBox("Pause indexing while a folder opens")
+        self.yield_browse.setChecked(setting(settings, "index/yield_browse"))
+        self.yield_browse.setToolTip("Indexing stops for a moment each time you open a folder "
+                                     "(until it has loaded), so a big index being built "
+                                     "doesn't slow browsing down.")
         self.mount_ready = QCheckBox("Connect on-access drives to index them")
         self.mount_ready.setToolTip("Drives that connect on first access are mounted when "
                                     "it's time to update their index.")
@@ -643,7 +648,8 @@ class PreferencesDialog(QDialog):
         iform.addRow("Read contents of files up to:", self.max_content)
         iform.addRow("Index storage:", self.storage)
         iform.addRow("", storage_note)
-        for w in (self.watch_local, self.pause_battery, self.mount_ready, self.skip_system):
+        for w in (self.watch_local, self.pause_battery, self.yield_browse, self.mount_ready,
+                  self.skip_system):
             iform.addRow(w)
         idx_box.setLayout(iform)
         self._tray_box, self._idx_box = tray_box, idx_box
@@ -1396,6 +1402,7 @@ class PreferencesDialog(QDialog):
         s.setValue("index/max_content_mb", self.max_content.value())
         s.setValue("index/watch_local", self.watch_local.isChecked())
         s.setValue("index/pause_on_battery", self.pause_battery.isChecked())
+        s.setValue("index/yield_browse", self.yield_browse.isChecked())
         s.setValue("index/mount_ready", self.mount_ready.isChecked())
         s.setValue("index/skip_system", self.skip_system.isChecked())
         self.storage_choice = self.storage.currentData()

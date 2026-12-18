@@ -18,7 +18,7 @@ import stat as statmod
 import struct
 import time
 
-from caracal import extract, indexdb
+from caracal import extract, indexdb, threads
 
 SKIP_NAMES = {"$RECYCLE.BIN", "System Volume Information", "#recycle", "#snapshot",
               "@eaDir", ".snapshot", ".snapshots", "@Recycle", ".AppleDouble", ".Trashes",
@@ -77,6 +77,7 @@ class Crawler:
         """Bring one folder's entries in line with the share. Returns new subfolders
         (or all subfolders when recurse_all)."""
         self._check()
+        threads.wait_while_busy(self._check)       # a folder is being opened: give way
         path = self._abs(rel)
         try:
             st = os.stat(path)
@@ -232,6 +233,7 @@ class Crawler:
             done = 0
             for fid, rel, name, _size, mtime in todo:
                 self._check()
+                threads.wait_while_busy(self._check)
                 path = os.path.join(self._abs(rel), name)
                 text = extract.extract(path)
                 indexdb.set_content(self.conn, fid, text, mtime)

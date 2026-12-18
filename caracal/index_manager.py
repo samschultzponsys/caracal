@@ -27,6 +27,7 @@ INDEX_DEFAULTS = {
     "index/max_content_mb": 20,
     "index/mount_ready": True,
     "index/skip_system": True,
+    "index/yield_browse": True,
 }
 
 
@@ -375,6 +376,8 @@ class IndexManager(QObject):
             info["kind"] = kind
             self.relay.progress.emit(info)
 
+        from caracal import threads
+        threads.yield_to_user = self.opt("index/yield_browse")
         c = crawler.Crawler(self.db_path, drive_id, d.name, d.mount_point,
                             should_stop=should_stop, progress=progress,
                             skip_system=self.opt("index/skip_system"))

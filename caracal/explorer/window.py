@@ -1962,6 +1962,11 @@ class ExplorerWindow(QMainWindow):
             "explorer/nav_collapse", not explorer_setting(self.settings, "nav_collapse", True)))
         a.setCheckable(True)
         a.setChecked(explorer_setting(self.settings, "nav_collapse", True))
+        a = m.addAction("Scroll to the open folder", lambda: self.settings.setValue(
+            "explorer/nav_scroll", not explorer_setting(self.settings, "nav_scroll", False)))
+        a.setCheckable(True)
+        a.setChecked(explorer_setting(self.settings, "nav_scroll", False))
+        a.setToolTip("Off: the navigation pane only scrolls when you scroll it.")
         m.exec(pos)
 
     def _net_mount_point(self, key):
@@ -4400,6 +4405,13 @@ class _TypeAheadTree(_TypeAhead, QTreeView):
     def __init__(self, win):
         QTreeView.__init__(self)
         _TypeAhead.__init__(self, win)
+
+    def scrollTo(self, index, hint=QAbstractItemView.EnsureVisible):
+        """Up and down only: clicking a file with a long name (or a column off to the
+        right) doesn't shift the list sideways."""
+        h = self.horizontalScrollBar().value()
+        QTreeView.scrollTo(self, index, hint)
+        self.horizontalScrollBar().setValue(h)
 
 
 class _TypeAheadList(_TypeAhead, QListView):

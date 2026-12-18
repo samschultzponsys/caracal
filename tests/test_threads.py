@@ -39,5 +39,42 @@ class ThreadsTest(unittest.TestCase):
         self.assertEqual(out, [[1, 2]])
 
 
+class GiveWayTest(unittest.TestCase):
+    def tearDown(self):
+        threads._busy_until = 0.0
+        threads.yield_to_user = True
+
+    def test_background_waits_while_a_folder_opens(self):
+        self.assertLess(threads.wait_while_busy(), 0.05)          # nothing opening
+        threads.user_busy(0.3)
+        self.assertGreaterEqual(threads.wait_while_busy(), 0.25)
+        threads.user_busy(5)
+        self.assertLess(threads.wait_while_busy(limit=0.2), 0.5)   # never stuck for long
+        threads.yield_to_user = False                              # setting off
+        self.assertLess(threads.wait_while_busy(), 0.05)
+
+    def test_stop_while_waiting(self):
+        threads.user_busy(5)
+
+        def check():
+            raise InterruptedError
+        with self.assertRaises(InterruptedError):
+            threads.wait_while_busy(check)
+
+    def test_crawler_gives_way(self):
+        import os
+        import tempfile
+        from caracal import crawler, indexdb
+        root = tempfile.mkdtemp()
+        os.makedirs(os.path.join(root, "a"))
+        db = os.path.join(tempfile.mkdtemp(), "i.sqlite")
+        c = crawler.Crawler(db, "d1", "D", root)
+        c.conn = indexdb.connect(db)
+        threads.user_busy(0.3)
+        t = time.monotonic()
+        c.sync_dir("", True)
+        self.assertGreaterEqual(time.monotonic() - t, 0.25)
+
+
 if __name__ == "__main__":
     unittest.main()

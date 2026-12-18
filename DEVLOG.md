@@ -2,6 +2,27 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-18 — v7.4: nav pane stays put; index gives way to browsing
+
+- Sam: "caracal at least on windows scrolls folders which should not happen at all ever".
+  Taken as the nav pane moving by itself (not confirmed with Sam): reveal() centred the
+  open folder (also re-run later via _pending_reveal when a slow folder loaded), Qt's
+  currentChanged→scrollTo slid it sideways, and _collapse_except moved rows under the
+  pointer. NavPane.scrollTo now only works for key presses (or explorer/nav_scroll, off,
+  in the pane's right-click menu) and always keeps the horizontal position; reveal()
+  anchors the top visible row (_anchor/_restore) across collapse/expand. _TypeAheadTree
+  (Details) keeps its horizontal position on scrollTo. Test: NavPaneTest.
+  test_pane_never_scrolls_by_itself (fails on 7.3). If Sam meant the file list, look at
+  window.py select_paths/_edit_when_ready scrollTo next.
+- Sam: local folders very slow on Windows with a big index running. Not profiled (no
+  Windows here). The indexer is a thread in the UI process (GIL plus disk). New
+  threads.user_busy()/wait_while_busy(): DirModel.setRootPath marks 3 s busy, the scan
+  re-marks it every 0.25 s while reading, and _loaded adds 1.5 s for icons and details;
+  Crawler.sync_dir and the content loop wait (≤20 s per wait, still stoppable).
+  index/yield_browse (default on) in Preferences → Search. If it's still slow, next
+  suspects: look.own_icon/path_icon (SHGetFileInfo on the UI thread for exe/lnk), Defender,
+  and the folder-size and metadata pools.
+
 ## 2026-12-18 — v7.3: cloud file marks redone
 
 Sam (screenshot of 16 px list icons with a badge on every file): "when a file is on my machine

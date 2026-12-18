@@ -13,7 +13,7 @@ if importlib.util.find_spec("PySide6") is None:  # CI runner without Qt
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import (QEvent, QEventLoop, QItemSelectionModel, QMimeData, QPointF,
+from PySide6.QtCore import (QEvent, QEventLoop, QItemSelectionModel, QMimeData, QPoint, QPointF,
                             QSettings, Qt, QTimer, QUrl)
 from PySide6.QtGui import QColor, QDropEvent, QImage, QKeyEvent
 from PySide6.QtWidgets import QApplication
@@ -118,6 +118,38 @@ class NavPaneTest(unittest.TestCase):
         n.reveal(self.deep)
         self.assertTrue(wait(lambda: n.currentIndex().data(navpane.LOC) == self.deep))
         self.assertFalse(n.isExpanded(_find(n, os.path.join(self.root, "@Shares"))))
+
+    def test_pane_never_scrolls_by_itself(self):
+        for i in range(60):
+            os.makedirs(os.path.join(self.root, "@Shares", "f%02d" % i))
+        n = navpane.NavPane()
+        n.resize(220, 200)
+        n.rebuild()
+        n.show()
+        target = os.path.join(self.root, "@Shares", "f45")
+        n.reveal(target)
+        self.assertTrue(wait(lambda: n.currentIndex().data(navpane.LOC) == target))
+        spin(50)
+        bar = n.verticalScrollBar()
+        self.assertGreater(bar.maximum(), 0)
+        bar.setValue(bar.maximum() // 3)
+        n.horizontalScrollBar().setValue(0)
+        before = (bar.value(), n.indexAt(QPoint(1, 1)).data(navpane.LOC))
+        n.reveal(os.path.join(self.root, "@Shares", "f50"))          # navigating elsewhere
+        n.setCurrentIndex(_find(n, os.path.join(self.root, "@Shares", "f02")))  # Qt's own
+        spin(50)
+        self.assertEqual((bar.value(), n.indexAt(QPoint(1, 1)).data(navpane.LOC)), before)
+        self.assertEqual(n.horizontalScrollBar().value(), 0)
+        # with the old behaviour switched on, it scrolls to the open folder
+        QSettings("caracal", "caracal").setValue("explorer/nav_scroll", True)
+        try:
+            bar.setValue(0)
+            n.reveal(os.path.join(self.root, "@Shares", "f55"))
+            spin(50)
+            self.assertGreater(bar.value(), 0)
+        finally:
+            QSettings("caracal", "caracal").remove("explorer/nav_scroll")
+        n.close()
 
     def test_address_bar_uses_drive_name(self):
         n = navpane.NavPane()

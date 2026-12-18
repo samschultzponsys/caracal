@@ -53,7 +53,8 @@ def group_of(key):
     if _starts(key, _LOCAL):
         # index/ prefs that are preferences rather than state
         if key in ("index/rescan_minutes", "index/full_hours", "index/max_content_mb",
-                   "index/watch_local", "index/pause_on_battery", "index/mount_ready",
+                   "index/watch_local", "index/pause_on_battery", "index/yield_browse",
+                   "index/mount_ready",
                    "index/skip_system"):
             return "prefs"
         return None

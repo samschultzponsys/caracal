@@ -1,8 +1,32 @@
 # Copyright 2026 Spazcat Enterprises
 # SPDX-License-Identifier: Apache-2.0
-"""A small ordered thread pool on plain threads (no concurrent.futures)."""
+"""A small ordered thread pool on plain threads (no concurrent.futures), and the
+"you're opening a folder" signal background work (the search index) gives way to."""
 
 import threading
+import time
+
+_busy_until = 0.0
+yield_to_user = True        # index/yield_browse; the index manager keeps it in step
+
+
+def user_busy(seconds=2.0):
+    """A folder is being opened: background work should wait for `seconds`."""
+    global _busy_until
+    _busy_until = max(_busy_until, time.monotonic() + seconds)
+
+
+def wait_while_busy(check=lambda: None, limit=20.0):
+    """Called between steps of background work: sleep while a folder is being opened (at
+    most `limit` s in one go, so the work still gets done). check() is called as it waits
+    (it may raise to stop)."""
+    if not yield_to_user:
+        return 0.0
+    start = time.monotonic()
+    while time.monotonic() < _busy_until and time.monotonic() - start < limit:
+        check()
+        time.sleep(0.05)
+    return time.monotonic() - start
 
 
 class Lister:

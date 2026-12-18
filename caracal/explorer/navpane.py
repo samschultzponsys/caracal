@@ -4,7 +4,8 @@
 
 import os
 
-from PySide6.QtCore import QMimeData, QPersistentModelIndex, QSize, Qt, Signal
+from PySide6.QtCore import (QMimeData, QModelIndex, QPersistentModelIndex, QPoint, QSize, Qt,
+                            Signal)
 from PySide6.QtGui import QDrag, QPainter, QPen, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QStyledItemDelegate, QTreeView
 
@@ -527,6 +528,63 @@ class NavPane(QTreeView):
         if pending and (pending == path or pth.under(pending, path)):
             self.reveal(pending)
 
+    # -- never scrolling by itself ------------------------------------------------------
+    # Qt scrolls a tree to the current item whenever it changes (sideways too, for deep
+    # folders), reveal() used to centre the open folder, and folding the branches you've left
+    # moved everything under the pointer. The pane now only scrolls when you scroll it, or
+    # with the arrow keys; "Scroll to the open folder" (explorer/nav_scroll, off) brings
+    # the old centring back.
+
+    def scrollTo(self, index, hint=QAbstractItemView.EnsureVisible):
+        if getattr(self, "_keys_scroll", False) or getattr(self, "_may_scroll", False):
+            h = self.horizontalScrollBar().value()
+            super().scrollTo(index, hint)
+            self.horizontalScrollBar().setValue(h)
+
+    def keyPressEvent(self, e):
+        self._keys_scroll = True
+        try:
+            super().keyPressEvent(e)
+        finally:
+            self._keys_scroll = False
+
+    def _anchor(self):
+        """(persistent index of the top visible row, its y), to put back after the tree
+        changes shape."""
+        top = self.indexAt(QPoint(1, 1))
+        if not top.isValid():
+            return None
+        return QPersistentModelIndex(top), self.visualRect(top).top(), \
+            self.horizontalScrollBar().value()
+
+    def _restore(self, anchor):
+        if anchor is None:
+            return
+        pidx, y, h = anchor
+        idx = QModelIndex(pidx)
+        # folded away: the nearest folder above it that's still showing
+        while idx.isValid() and idx.parent().isValid() and not self._shown(idx):
+            idx = idx.parent()
+        if idx.isValid():
+            bar = self.verticalScrollBar()
+            self.executeDelayedItemsLayout()
+            bar.setValue(bar.value() + self.visualRect(idx).top() - y)
+        self.horizontalScrollBar().setValue(h)
+
+    def _shown(self, idx):
+        p = idx.parent()
+        while p.isValid():
+            if not self.isExpanded(p):
+                return False
+            p = p.parent()
+        return True
+
+    @property
+    def scroll_to_open(self):
+        from PySide6.QtCore import QSettings
+        v = QSettings("caracal", "caracal").value("explorer/nav_scroll", False)
+        return v if isinstance(v, bool) else str(v).lower() in ("true", "1")
+
     def _clicked(self, index):
         loc = index.data(LOC)
         if loc:
@@ -562,6 +620,7 @@ class NavPane(QTreeView):
         if best is None:
             return False
         idx, base, _rank = best
+        anchor = self._anchor()
         if self.collapse_others:
             self._collapse_except(idx)
         rel = pth.relative(loc, base)
@@ -582,7 +641,14 @@ class NavPane(QTreeView):
                 break
             idx = nxt
         self.setCurrentIndex(idx)
-        self.scrollTo(idx, QAbstractItemView.PositionAtCenter)
+        if self.scroll_to_open:
+            self._may_scroll = True
+            try:
+                self.scrollTo(idx, QAbstractItemView.PositionAtCenter)
+            finally:
+                self._may_scroll = False
+        else:
+            self._restore(anchor)
         return True
 
     @property

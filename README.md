@@ -253,7 +253,10 @@ in the tray menu and under Network in Explorer.
   other), This PC (your folders, disks, USB drives, and network drives as "name (\\server)"),
   Network, Trash. Rename any of these in Preferences → Explorer. It expands to the folder
   you're in (even deep inside a slow share) and folds the branches you've left; right-click
-  empty space for "Expand to open folder" and "Collapse folders you've left".
+  empty space for "Expand to open folder" and "Collapse folders you've left". The pane
+  **never scrolls by itself** (not up and down, not sideways): it only moves when you scroll
+  it or use the arrow keys, and folding branches keeps what's under the pointer in place.
+  "Scroll to the open folder" in the same menu brings back scrolling to the open folder.
 - **LAN or VPN at a glance:** each network drive says how its server is reached right now —
   "UltraTemp (\\10.8.0.5 · VPN)", or "(LAN)" at home on the same network (WAN for a public
   address). Caracal asks the kernel which network interface it would use (`ip route get`):
@@ -785,7 +788,8 @@ poppler-utils). The first crawl reads the whole share once; after that:
 - once a day it does a full refresh, which also catches files edited in place on other
   computers;
 - changes you make from this computer are picked up within seconds;
-- indexing can pause on battery. All of these are in **Preferences → Search**.
+- indexing can pause on battery, and pauses for a moment while a folder opens (so building a
+  big index doesn't slow browsing down). All of these are in **Preferences → Search**.
 
 **Search from:**
 

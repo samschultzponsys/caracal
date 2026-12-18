@@ -290,6 +290,8 @@ class DirModel(QAbstractItemModel):
         self._refreshing = bool(self.all_entries)
         self.loaded_count = 0
         self.progress.emit()
+        from caracal import threads
+        threads.user_busy(3.0)              # the search index waits while this opens
         threading.Thread(target=self._scan, args=(gen, root), daemon=True).start()
 
     def _show_cached(self, root):
@@ -317,6 +319,7 @@ class DirModel(QAbstractItemModel):
         self._rebuild()
 
     def _scan(self, gen, root):
+        from caracal.threads import user_busy as busy
         out = []
         err = ""
         last, sent = time.monotonic(), 0
@@ -327,6 +330,7 @@ class DirModel(QAbstractItemModel):
                         return              # navigated away: stop reading the share
                     now = time.monotonic()
                     if now - last > 0.25:
+                        busy(2.0)               # still reading: the index keeps waiting
                         # show what we have so far (big or slow folders fill in as they load)
                         self._relay.partial.emit(gen, root, out[sent:], len(out))
                         last, sent = now, len(out)
@@ -384,6 +388,8 @@ class DirModel(QAbstractItemModel):
         self.loading = False
         self.from_index = False
         self.loaded_count = len(entries)
+        from caracal import threads
+        threads.user_busy(1.5)              # and while its icons and details come in
         if not err and root not in self.watcher.directories() and \
                 not fsinfo.is_unresponsive(root):
             self.watcher.addPath(root)
