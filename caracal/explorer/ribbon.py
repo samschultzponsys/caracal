@@ -163,7 +163,10 @@ class Ribbon(QWidget):
             h.addWidget(b)
         h.addStretch(1)
         self.pin_btn = QToolButton()
+        self.pin_btn.setObjectName("RibbonPin")
         self.pin_btn.setAutoRaise(True)
+        self.pin_btn.setIconSize(QSize(16, 16))
+        self.pin_btn.setCursor(Qt.PointingHandCursor)
         self.pin_btn.setToolTip("Expand / minimize the ribbon (Ctrl+F1)")
         self.pin_btn.clicked.connect(self.toggle_pinned)
         h.addWidget(self.pin_btn)
@@ -302,7 +305,14 @@ class Ribbon(QWidget):
         self._update_pin_icon()
 
     def _update_pin_icon(self):
-        self.pin_btn.setText("⌃" if self.pinned else "⌄")
+        from PySide6.QtGui import QIcon
+        g = theme.get().glyphs()
+        name = "sort-up" if self.pinned else "chev-down"      # up: minimize, down: expand
+        if g.get(name):
+            self.pin_btn.setText("")
+            self.pin_btn.setIcon(QIcon(g[name]))
+        else:
+            self.pin_btn.setText("⌃" if self.pinned else "⌄")
 
     def _after(self):
         if not self.pinned:

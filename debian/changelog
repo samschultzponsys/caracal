@@ -1,3 +1,9 @@
+caracal (7.7) unstable; urgency=medium
+
+  * Restyled ribbon tabs; a grey Windows accent falls back to Caracal blue.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Sat, 19 Dec 2026 01:00:00 +0000
+
 caracal (7.6) unstable; urgency=medium
 
   * Windows: searching an indexed folder works; update notice and checks like Linux.

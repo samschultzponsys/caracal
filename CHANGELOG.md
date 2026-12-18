@@ -2,6 +2,12 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [7.7] - 2026-12-18
+
+### Changed
+- **Livelier ribbon tabs.** File is a rounded, coloured button. Home, Share and View are bold, light up when you point at them, and the open tab is shown in the accent colour with a bar underneath. The expand/minimize arrow on the right is a proper chevron.
+- **Windows: a grey accent colour no longer greys out Caracal.** When Windows' accent colour is grey (common in dark mode), Caracal uses its own blue.
+
 ## [7.6] - 2026-12-18
 
 ### Fixed

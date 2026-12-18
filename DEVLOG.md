@@ -2,6 +2,16 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-18 — v7.7: ribbon tabs restyled
+
+Sam (screenshot of a grey File tab and plain Home/Share/View on Windows dark): "these buttons
+still need UI improvement". The grey came from the Windows accent colour (Theme init copies
+look.accent(); a grey one, saturation < 60, now keeps #0067C0). Tab strip QSS: rounded tabs,
+600 weight, subtle text, hover fill, checked = accent text + 3 px accent underline; File =
+rounded accent pill (win/look.accent_button paints a rounded rect to match). Pin button
+#RibbonPin uses the theme's chevron glyph SVGs. Next (approved by Sam: "make more processes
+as needed, RAM use is totally fine"): index worker process with parallel folder reads.
+
 ## 2026-12-18 — v7.6: Windows search and updates
 
 - Sam: "search is totally broken in the Windows release". Found: indexdb.search's folder scope

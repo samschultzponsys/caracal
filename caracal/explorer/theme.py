@@ -248,7 +248,12 @@ class Theme:
             look.install()
             # the Windows accent colour unless one was picked
             if str(self.data.get("accent") or "").upper() in ("", DEFAULT_THEME["accent"].upper()):
-                self.data["accent"] = look.accent() or DEFAULT_THEME["accent"]
+                win = look.accent()
+                # a grey Windows accent (common with dark mode) made the ribbon colourless:
+                # then Caracal keeps its own blue
+                if win and QColor(win).hsvSaturation() < 60:
+                    win = None
+                self.data["accent"] = win or DEFAULT_THEME["accent"]
         if high_contrast_wanted():
             self.data["mode"] = "contrast"
         if self.data.get("mode") == "contrast":
@@ -549,24 +554,27 @@ class Theme:
         #RibbonTabs {{ background: {c['chrome']}; }}
         #RibbonTabs QToolButton {{ border: none; padding: 2px 10px; color: {c['text']}; }}
         #RibbonTabs QToolButton:hover {{ background: {c['hover']}; }}
-        #RibbonTabs QToolButton#RibbonTab {{ padding: 3px 14px 4px 14px; margin: 2px 1px 0 1px;
-            border: 1px solid transparent; border-top: 2px solid transparent;
-            border-bottom: none; color: {c['text']}; }}
-        #RibbonTabs QToolButton#RibbonTab:hover {{ background: {c['hover']};
-            border-color: {c['border']}; border-top: 2px solid {accent}; }}
-        #RibbonTabs QToolButton#RibbonTab:checked {{ background: {c['content']};
-            border-color: {c['border']}; border-top: 2px solid {accent}; }}
+        #RibbonTabs QToolButton#RibbonTab {{ padding: 4px 14px 3px 14px; margin: 4px 2px 0 2px;
+            border: none; border-radius: 6px; border-bottom: 3px solid transparent;
+            color: {c['subtle']}; font-weight: 600; }}
+        #RibbonTabs QToolButton#RibbonTab:hover {{ background: {c['hover']}; color: {c['text']};
+            border-bottom: 3px solid {c['border']}; }}
+        #RibbonTabs QToolButton#RibbonTab:checked {{ background: {c['content']}; color: {accent};
+            border-bottom: 3px solid {accent}; border-bottom-left-radius: 0;
+            border-bottom-right-radius: 0; }}
+        #RibbonTabs QToolButton#RibbonPin {{ padding: 2px; margin: 4px 2px 0 2px; border-radius: 6px; }}
         #RibbonTabs #QAT QToolButton {{ padding: 2px 4px; border: 1px solid transparent; }}
         #RibbonTabs #QAT QToolButton:hover {{ background: {c['hover']}; border: 1px solid {c['border']}; }}
         #RibbonTabs #QAT QToolButton:pressed {{ background: {c['border']}; }}
         #BusyBar {{ border: 1px solid {c['border']}; background: {c['content']}; border-radius: 0; }}
         #BusyBar::chunk {{ background: #06B025; width: 18px; }}
-        #RibbonTabs QToolButton:checked {{ background: {c['content']}; border: 1px solid {c['border']};
-            border-bottom: none; }}
-        QToolButton#RibbonFile, #RibbonTabs QToolButton#RibbonFile {{ background-color: {accent}; color: {on_accent};
-            padding: 3px 14px 4px 14px; margin: 2px 1px 0 1px; border: 1px solid {accent};
-            border-top: 2px solid {accent}; border-bottom: none; }}
-        QToolButton#RibbonFile:hover, #RibbonTabs QToolButton#RibbonFile:hover {{ background-color: {accent}; color: {on_accent}; }}
+        QToolButton#RibbonFile, #RibbonTabs QToolButton#RibbonFile {{ background-color: {accent};
+            color: {on_accent}; padding: 4px 18px; margin: 4px 8px 2px 2px; border: none;
+            border-radius: 6px; font-weight: 600; }}
+        QToolButton#RibbonFile:hover, #RibbonTabs QToolButton#RibbonFile:hover {{
+            background-color: {QColor(accent).lighter(112).name()}; color: {on_accent}; }}
+        QToolButton#RibbonFile:pressed, #RibbonTabs QToolButton#RibbonFile:pressed {{
+            background-color: {QColor(accent).darker(115).name()}; }}
         #RibbonPanel {{ background: {c['content']}; border-top: 1px solid {c['border']};
             border-bottom: 1px solid {c['border']}; }}
         #RibbonPanel QToolButton {{ border: 1px solid transparent; border-radius: 2px; padding: 2px 4px;
