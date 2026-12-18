@@ -1398,15 +1398,8 @@ class PreferencesDialog(QDialog):
 
 
 def changelog_text():
-    here = os.path.dirname(os.path.abspath(__file__))
-    for path in (os.path.join(here, "..", "CHANGELOG.md"),
-                 "/usr/share/caracal/CHANGELOG.md"):
-        try:
-            with open(path, encoding="utf-8") as fh:
-                return fh.read()
-        except OSError:
-            continue
-    return "# Changelog\n\nThe changelog file could not be found."
+    from caracal import whatsnew
+    return whatsnew.changelog_text() or "# Changelog\n\nThe changelog file could not be found."
 
 
 class ChangelogDialog(QDialog):

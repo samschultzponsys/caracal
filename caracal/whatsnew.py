@@ -1,10 +1,13 @@
 # Copyright 2026 Spazcat Enterprises
 # SPDX-License-Identifier: Apache-2.0
-"""What's new after an update, built from the feature list so it can't go out of date:
-what's on now (and where to turn it off), what's off (and where to turn it on), and what
-needs setting up (and where to start). Shown once after each update and from Help."""
+"""What's new after an update: the CHANGELOG.md notes of every version since the one you
+were using, then from the feature list what's on now (and where to turn it off), what's off
+(and where to turn it on), and what needs setting up. Shown once after each update and
+from Help."""
 
 import html
+import os
+import re
 
 from caracal import __version__, features
 
@@ -45,7 +48,12 @@ SINCE = {
     "features/upload_problems": "4.9",
     # 5.3
     "features/convert_install": "5.3",
+    # 6.3 - 7.0
+    "features/rename_keep_ext": "6.3", "features/show_new": "6.4",
+    "features/scroll_top": "6.6", "features/notepad_own_taskbar": "7.0",
 }
+
+MAX_NOTES = 10          # versions of notes shown; older ones are in the full changelog
 
 # things that do nothing until you set them up: (since, title, what to do, action)
 # action: "backups", "prefs:<page>:<search>", or "" (instructions only)
@@ -96,6 +104,83 @@ def setup_since(seen, current=__version__):
     return [s for s in SETUP if lo < _vt(s[0]) <= hi]
 
 
+def changelog_text():
+    """CHANGELOG.md next to the package (source tree, PyInstaller folder) or installed."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    for path in (os.path.join(here, "..", "CHANGELOG.md"), "/usr/share/caracal/CHANGELOG.md"):
+        try:
+            with open(path, encoding="utf-8") as fh:
+                return fh.read()
+        except OSError:
+            continue
+    return ""
+
+
+def notes_since(seen, current=__version__, text=None):
+    """[(version, date, markdown)] from CHANGELOG.md for versions after `seen` up to
+    `current`, newest first."""
+    text = changelog_text() if text is None else text
+    lo, hi = _vt(seen), _vt(current)
+    out = []
+    for m in re.finditer(r"^## \[([0-9.]+)\](?:\s*-\s*(\S+))?[^\n]*\n(.*?)(?=^## \[|\Z)",
+                         text, re.M | re.S):
+        if lo < _vt(m.group(1)) <= hi:
+            out.append((m.group(1), m.group(2) or "", m.group(3).strip()))
+    return out
+
+
+def _inline(text):
+    e = html.escape(text, quote=False)
+    e = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", e)
+    e = re.sub(r"`([^`]+)`", r"<code>\1</code>", e)
+    return re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", r"<a href='\2'>\1</a>", e)
+
+
+def md_html(md):
+    """The little Markdown CHANGELOG.md uses: ### headings, - bullets (indented lines
+    continue them), paragraphs, **bold**, `code`, [links](https://…)."""
+    out, item, para = [], None, []
+    in_list = False
+
+    def end_item():
+        nonlocal item
+        if item is not None:
+            out.append("<li>%s</li>" % _inline(" ".join(item)))
+            item = None
+
+    def end_block():
+        nonlocal para, in_list
+        end_item()
+        if in_list:
+            out.append("</ul>")
+            in_list = False
+        if para:
+            out.append("<p>%s</p>" % _inline(" ".join(para)))
+            para = []
+    for raw in md.splitlines():
+        line = raw.strip()
+        if line.startswith(("- ", "* ")):
+            end_item()
+            if not in_list:
+                end_block()
+                out.append("<ul>")
+                in_list = True
+            item = [line[2:]]
+        elif line and item is not None and raw[:1] in (" ", "\t"):
+            item.append(line)
+        elif not line:
+            end_block()
+        elif line.startswith("#"):
+            end_block()
+            out.append("<h4>%s</h4>" % _inline(line.lstrip("#").strip()))
+        else:
+            if in_list:
+                end_block()
+            para.append(line)
+    end_block()
+    return "".join(out)
+
+
 def page_html(seen, settings=None, current=__version__):
     """The What's new page (HTML for a QTextBrowser). Links: "feature:<key>" opens the
     Features page at that switch; "action:<action>" opens what SETUP names."""
@@ -107,10 +192,18 @@ def page_html(seen, settings=None, current=__version__):
     out = ["<h2>What's new in Caracal %s</h2>" % e(current)]
     if seen:
         out.append("<p>Since version %s you were using.</p>" % e(seen))
-    out.append("<p>Every feature has a switch in <b>Preferences → Features</b>. Here's what "
-               "changed for you and where to look.</p>")
+    notes = notes_since(seen or previous(current), current)
+    for v, date, md in notes[:MAX_NOTES]:
+        out.append("<h3>Version %s%s</h3>%s" % (e(v), (" <small>(%s)</small>" % e(date)) if date else "",
+                                         md_html(md)))
+    if len(notes) > MAX_NOTES:
+        out.append("<p>…and %d earlier versions: see the <a href='action:changelog'>full "
+                   "changelog</a>.</p>" % (len(notes) - MAX_NOTES))
+    if on_now or off_now or setup:
+        out.append("<h3>Switches</h3><p>Every feature has a switch in <b>Preferences → "
+                   "Features</b>. New since %s:</p>" % e(seen or previous(current)))
     if on_now:
-        out.append("<h3>On now</h3><ul>")
+        out.append("<h4>On now</h4><ul>")
         for f in on_now:
             out.append("<li><b>%s</b>%s<br><a href='feature:%s'>Turn off in Preferences → "
                        "Features → %s</a></li>" % (
@@ -118,7 +211,7 @@ def page_html(seen, settings=None, current=__version__):
                            e(f.section)))
         out.append("</ul>")
     if off_now:
-        out.append("<h3>Off — turn on if you want them</h3><ul>")
+        out.append("<h4>Off — turn on if you want them</h4><ul>")
         for f in off_now:
             out.append("<li><b>%s</b>%s<br><a href='feature:%s'>Turn on in Preferences → "
                        "Features → %s</a></li>" % (
@@ -126,14 +219,13 @@ def page_html(seen, settings=None, current=__version__):
                            e(f.section)))
         out.append("</ul>")
     if setup:
-        out.append("<h3>Needs setting up</h3><p>These do nothing until you set them up:</p><ul>")
+        out.append("<h4>Needs setting up</h4><p>These do nothing until you set them up:</p><ul>")
         for _v, title, how, action in setup:
             link = (" <a href='action:%s'>Open</a>" % e(action)) if action else ""
             out.append("<li><b>%s</b> — %s%s</li>" % (e(title), e(how), link))
         out.append("</ul>")
-    if not (on_now or off_now or setup):
-        out.append("<p>Fixes and improvements; nothing new to set up. See the changelog for "
-                   "details.</p>")
+    if not (notes or on_now or off_now or setup):
+        out.append("<p>Fixes and improvements. See the changelog for details.</p>")
     out.append("<p><a href='action:changelog'>Full changelog</a></p>")
     return "".join(out)
 

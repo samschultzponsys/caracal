@@ -2,6 +2,11 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [7.1] - 2026-12-18
+
+### Changed
+- **What's new now says what's new.** After an update it shows the release notes of every version since the one you had (up to the last 10, then a link to the full changelog), with the new feature switches below them. Before, it only listed new switches and otherwise just said "Fixes and improvements".
+
 ## [7.0] - 2026-12-18
 
 ### Added

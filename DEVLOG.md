@@ -2,6 +2,17 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-18 — v7.1: What's new shows the changelog
+
+Sam: "the what's new messages don't really say anything". whatsnew.page_html only listed
+features from SINCE, which nobody had updated after 5.3, so every release since said "Fixes
+and improvements". Now it renders the CHANGELOG.md sections for versions in (seen, current]
+(notes_since + a small md_html for the Markdown we use: ### / - bullets / **bold** / `code` /
+links), newest first, max 10, then the switches. SINCE gained 6.3–7.0 keys; still add new
+feature keys there when adding a Feature. changelog_text() moved to whatsnew (dialogs uses
+it). tests/test_whatsnew.test_real_changelog_has_this_version fails if CHANGELOG.md lacks the
+current version. Windows has no What's new dialog (only the changelog).
+
 ## 2026-12-18 — v7.0: Notepad taskbar button; 'lazy_import' fix
 
 - Sam (screenshot): Tidy up → "Couldn't compare the folders: 'lazy_import' object is not

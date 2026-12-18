@@ -21,8 +21,8 @@ class WhatsNewTests(unittest.TestCase):
     def test_page_lists_on_off_and_setup(self):
         s = FakeSettings({"features/backups": False})
         page = whatsnew.page_html("3.9", s, current="4.0")
-        on = page.split("<h3>On now</h3>")[1].split("<h3>")[0]
-        off = page.split("<h3>Off")[1].split("<h3>")[0]
+        on = page.split("<h4>On now</h4>")[1].split("<h4>")[0]
+        off = page.split("<h4>Off")[1].split("<h4>")[0]
         self.assertIn("Sync status on files", on)
         self.assertNotIn("Duplicate", page)                 # 3.8: already had it
         self.assertIn("Scheduled backups", off)             # switched off -> in the Off list
@@ -35,6 +35,29 @@ class WhatsNewTests(unittest.TestCase):
         listed = {f.key for f in whatsnew.new_since("3.9", "4.0")}
         self.assertTrue(listed)
         self.assertTrue(listed <= set(features.BY_KEY))
+
+    def test_changelog_notes_since_seen(self):
+        text = ("# Changelog\n\n## [7.0] - 2026-12-18\n\n### Added\n- **Notepad** button.\n"
+                "  Pin it.\n\n### Fixed\n- A `bug` & more.\n\n## [6.9] - 2026-12-17\n\n"
+                "Plain text.\n\n## [6.8] - 2026-12-16\n\n- old\n")
+        notes = whatsnew.notes_since("6.8", "7.0", text)
+        self.assertEqual([v for v, _d, _m in notes], ["7.0", "6.9"])
+        html = whatsnew.md_html(notes[0][2])
+        self.assertEqual(html, "<h4>Added</h4><ul><li><b>Notepad</b> button. Pin it.</li></ul>"
+                               "<h4>Fixed</h4><ul><li>A <code>bug</code> &amp; more.</li></ul>")
+        self.assertEqual(whatsnew.md_html(notes[1][2]), "<p>Plain text.</p>")
+        with mock.patch.object(whatsnew, "changelog_text", return_value=text):
+            page = whatsnew.page_html("6.8", FakeSettings(), current="7.0")
+        self.assertIn("<h3>Version 7.0 <small>(2026-12-18)</small></h3>", page)
+        self.assertIn("<p>Plain text.</p>", page)
+        self.assertNotIn("old", page.split("Switches")[0])
+        self.assertIn("Notepad gets its own taskbar button", page)     # 7.0 switch
+
+    def test_real_changelog_has_this_version(self):
+        from caracal import __version__
+        notes = whatsnew.notes_since(whatsnew.previous(), __version__)
+        self.assertEqual(notes[0][0], __version__)
+        self.assertIn("<li>", whatsnew.md_html(notes[0][2]))
 
     def test_should_show(self):
         fresh = FakeSettings()
