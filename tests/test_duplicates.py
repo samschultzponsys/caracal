@@ -271,7 +271,7 @@ class MergeLeftoverTests(unittest.TestCase):
         self.assertEqual(plan["bytes"], 3 + 4)
         res = duplicates.merge_into(self.src, self.dst, plan, "old Spazcat Drive folder",
                                     progress=lambda d, t: None)
-        self.assertEqual(res, {"copied": 2, "errors": []})
+        self.assertEqual(res, {"copied": 2, "errors": [], "done": ["new/only.txt", "doc.txt"]})
         with open(os.path.join(self.dst, "new/only.txt"), "rb") as fh:
             self.assertEqual(fh.read(), b"new")
         with open(os.path.join(self.dst, "doc.txt"), "rb") as fh:
@@ -284,6 +284,80 @@ class MergeLeftoverTests(unittest.TestCase):
         # a second run finds nothing new to copy
         again = duplicates.plan_merge(self.src, self.dst)
         self.assertEqual(again["copy"], [])
+        self.assertEqual(again["differ"], [])        # its kept copy is there: no second one
+        self.assertIn("doc.txt", again["same"])
+        self.assertEqual(again["bytes"], 0)
+
+    def test_cache_room_waits_for_uploads(self):
+        """A cloud drive merge pauses while this computer is short of space and goes on once
+        uploads free it; the size check no longer blocks a merge bigger than the free space."""
+        import collections
+        from unittest import mock
+        try:
+            from caracal import mainwindow
+        except ImportError:
+            self.skipTest("no Qt")
+        Usage = collections.namedtuple("Usage", "total used free")
+        frees = iter([1, 1, 10 * 1024 ** 3])
+        import types
+        loc = types.SimpleNamespace(id="x", kind="cloud", spec={"vfs_full": True},
+                                    mount_point="/m", name="Spazcat Drive")
+        state = {"stop": False, "note": ""}
+        room = mainwindow.MainWindow._cache_room(None, loc, state)
+        with mock.patch("shutil.disk_usage", lambda _p: Usage(0, 0, next(frees))), \
+                mock.patch("caracal.user_mounts.pending_uploads", lambda _i: 3), \
+                mock.patch("time.sleep") as nap:
+            room(1024)
+        self.assertEqual(nap.call_count, 2)
+        self.assertEqual(state["note"], "")
+        with mock.patch("shutil.disk_usage", lambda _p: Usage(0, 0, 1)):
+            note, blocked = mainwindow.MainWindow._merge_room(loc, 150 * 1024 ** 3)
+        self.assertFalse(blocked)
+        self.assertIn("pauses", note)
+
+    def test_big_share_merge(self):
+        """Huge drives: cache-room pacing, direct writes, unreadable drive folders and
+        removing what's been merged while keeping what failed."""
+        from unittest import mock
+        from caracal import duplicates
+        self._write(self.src, "a/one.bin", b"1" * 3000)
+        self._write(self.src, "a/two.bin", b"2" * 10)
+        self._write(self.src, "bad/x.txt", b"x")
+        real = duplicates._list_dir
+
+        def flaky(p):
+            if p.endswith("bad"):
+                raise OSError(5, "Input/output error")
+            return real(p)
+        with mock.patch.object(duplicates, "_list_dir", flaky):
+            plan = duplicates.plan_merge(self.src, self.dst)
+        self.assertEqual(plan["unread"], ["bad/x.txt"])
+        self.assertEqual(plan["copy"], ["a/one.bin", "a/two.bin"])
+        asked, ticks, notes = [], [], []
+
+        def room(size):
+            asked.append(size)
+            if size == 10:
+                raise OSError(28, "No space left on device")
+        res = duplicates.merge_into(self.src, self.dst, plan, "old folder", room=room,
+                                    direct=True, progress=lambda d, t: ticks.append(d),
+                                    status=notes.append)
+        self.assertEqual(asked, [3000, 10])
+        self.assertEqual(res["done"], ["a/one.bin"])
+        self.assertEqual(len(res["errors"]), 1)
+        self.assertTrue(os.path.exists(os.path.join(self.dst, "a/one.bin")))
+        self.assertFalse(os.path.exists(os.path.join(self.dst, "a/two.bin")))
+        self.assertFalse([n for n in os.listdir(os.path.join(self.dst, "a")) if ".tmp" in n])
+        self.assertIn("a/one.bin", notes[0])
+        self.assertEqual(ticks[-1], 3000)
+        n = duplicates.remove_merged(self.src, res["done"] + ["missing.txt"])
+        self.assertEqual(n, 1)
+        self.assertFalse(os.path.exists(os.path.join(self.src, "a/one.bin")))
+        self.assertTrue(os.path.exists(os.path.join(self.src, "a/two.bin")))   # failed: kept
+        self.assertTrue(os.path.exists(os.path.join(self.src, "bad/x.txt")))
+        os.remove(os.path.join(self.src, "a/two.bin"))
+        duplicates.remove_merged(self.src, [])
+        self.assertTrue(os.path.isdir(self.src))
 
     def test_plan_lists_each_drive_folder_once_and_reports_progress(self):
         from unittest import mock

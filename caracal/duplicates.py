@@ -399,21 +399,37 @@ def remove_leftover(path):
 MERGE_MTIME_SLACK = 2.0          # FAT, SMB and WebDAV round modification times
 
 
-def _list_dir(path):
+def _list_dir(path, tries=3):
     """{name: (is_regular_file, size, mtime)} for one folder on the drive (one listing, so a
-    cloud drive asks its server once per folder, not once per file). {} if it's missing."""
-    out = {}
-    try:
-        with os.scandir(path) as it:
-            for e in it:
-                try:
-                    st = e.stat(follow_symlinks=True)
-                except OSError:
-                    continue
-                out[e.name] = (_stat.S_ISREG(st.st_mode), st.st_size, st.st_mtime)
-    except (FileNotFoundError, NotADirectoryError):
-        return {}
-    return out
+    cloud drive asks its server once per folder, not once per file). {} if it's missing.
+    A server that times out is asked again (3 tries); then OSError."""
+    for attempt in range(tries):
+        out = {}
+        try:
+            with os.scandir(path) as it:
+                for e in it:
+                    try:
+                        st = e.stat(follow_symlinks=True)
+                    except OSError:
+                        continue
+                    out[e.name] = (_stat.S_ISREG(st.st_mode), st.st_size, st.st_mtime)
+            return out
+        except (FileNotFoundError, NotADirectoryError):
+            return {}
+        except OSError:
+            if attempt == tries - 1:
+                raise
+            time.sleep(1 + 2 * attempt)
+    return {}
+
+
+def _kept_already(listing, name, size):
+    """Is this file's version already on the drive as an earlier merge's kept copy
+    ("name (from old … folder 2026-12-17)ext", same size)? Then a re-run skips it."""
+    stem, ext = os.path.splitext(name)
+    head = stem + " (from "
+    return any(n.startswith(head) and n.endswith(")" + ext) and v[0] and v[1] == size
+               for n, v in listing.items())
 
 
 def plan_merge(src, dst, should_stop=lambda: False, progress=lambda done, total: None,
@@ -421,11 +437,13 @@ def plan_merge(src, dst, should_stop=lambda: False, progress=lambda done, total:
     """Compare a leftover folder with the drive it was named after, without downloading
     anything: the folder is walked locally, then each matching folder on the drive is listed
     once (several at a time). progress(files_compared, files_total) is called as it goes.
-    Returns {"copy": [rel], "differ": [rel], "same": [rel], "skipped": [rel], "bytes": n}:
-    copy = not on the drive; differ = on the drive with another size or date (both are kept);
-    same = already there; skipped = links and special files, which are left alone."""
+    Returns {"copy": [rel], "differ": [rel], "same": [rel], "skipped": [rel], "unread": [rel],
+    "bytes": n}: copy = not on the drive; differ = on the drive with another size or date (both
+    are kept); same = already there (or kept by an earlier merge); skipped = links and special
+    files, which are left alone; unread = in drive folders that couldn't be listed (left in
+    the folder, never guessed)."""
     from concurrent.futures import ThreadPoolExecutor
-    plan = {"copy": [], "differ": [], "same": [], "skipped": [], "bytes": 0}
+    plan = {"copy": [], "differ": [], "same": [], "skipped": [], "unread": [], "bytes": 0}
     groups = []                                     # (rel_dir, [(name, size, mtime)])
     total = 0
     for dirpath, dirs, files in os.walk(src):
@@ -463,7 +481,15 @@ def plan_merge(src, dst, should_stop=lambda: False, progress=lambda done, total:
         for g in groups:
             futures.append(pool.submit(look, g))
         for (rel_dir, mine), fut in zip(groups, futures):
-            listing = fut.result()
+            try:
+                listing = fut.result()
+            except InterruptedError:
+                raise
+            except OSError:
+                plan["unread"] += [os.path.join(rel_dir, n) for n, _s, _m in mine]
+                done += len(mine)
+                progress(done, total)
+                continue
             for name, size, mtime in mine:
                 rel = os.path.join(rel_dir, name)
                 there = listing.get(name)
@@ -473,7 +499,8 @@ def plan_merge(src, dst, should_stop=lambda: False, progress=lambda done, total:
                     else:
                         plan["copy"].append(rel)
                     plan["bytes"] += size
-                elif there[1] == size and abs(there[2] - mtime) <= MERGE_MTIME_SLACK:
+                elif there[1] == size and abs(there[2] - mtime) <= MERGE_MTIME_SLACK or \
+                        _kept_already(listing, name, size):
                     plan["same"].append(rel)
                 else:
                     plan["differ"].append(rel)
@@ -484,7 +511,7 @@ def plan_merge(src, dst, should_stop=lambda: False, progress=lambda done, total:
                 for f in futures:
                     f.cancel()
                 raise InterruptedError
-    for k in ("copy", "differ", "same", "skipped"):
+    for k in ("copy", "differ", "same", "skipped", "unread"):
         plan[k].sort()
     return plan
 
@@ -506,36 +533,106 @@ def kept_copy_name(rel, folder_label, dst, when=None):
 
 
 def merge_into(src, dst, plan, folder_label, should_stop=lambda: False,
-               progress=lambda done, total: None):
+               progress=lambda done, total: None, room=None, status=lambda text: None,
+               direct=False):
     """Copy what plan_merge found onto the drive: missing files to the same place, files that
     differ next to the drive's copy under kept_copy_name (the drive's own copy is never
-    changed). Each copy is checked by size. Returns {"copied": n, "errors": [text]}."""
-    import shutil
-    jobs = [(rel, rel) for rel in plan["copy"]] + \
-           [(rel, kept_copy_name(rel, folder_label, dst)) for rel in plan["differ"]]
-    res = {"copied": 0, "errors": []}
+    changed). Each copy is checked by size. room(size), if given, is called before each file
+    and may wait (a cloud drive's upload cache filling this computer's disk) or raise OSError.
+    direct: write straight to the final name (rclone mounts upload a file only once it's
+    closed, and some servers refuse temporary names). Progress is in bytes, as each file goes.
+    Returns {"copied": n, "errors": [text], "done": [rel]}: done = files now on the drive."""
+    jobs = [(rel, None) for rel in plan["copy"]] + [(rel, "kept") for rel in plan["differ"]]
+    res = {"copied": 0, "errors": [], "done": []}
     total, done = plan["bytes"], 0
-    for rel, out in jobs:
+    chunk = 1024 * 1024
+    for i, (rel, kind) in enumerate(jobs):
         if should_stop():
             raise InterruptedError
-        s, t = os.path.join(src, rel), os.path.join(dst, out)
-        tmp = os.path.join(os.path.dirname(t), ".caracal-" + os.path.basename(t) + ".caracal-part")
+        s = os.path.join(src, rel)
+        tmp = None
+        target = None
         try:
+            size = os.stat(s).st_size
+            if room is not None:
+                room(size)
+            out = kept_copy_name(rel, folder_label, dst) if kind else rel
+            t = os.path.join(dst, out)
+            status("%s of %s: %s" % (format(i + 1, ","), format(len(jobs), ","), rel))
             os.makedirs(os.path.dirname(t), exist_ok=True)
-            shutil.copy2(s, tmp)
-            if os.stat(tmp).st_size != os.stat(s).st_size:
+            if direct:
+                if os.path.lexists(t):                 # appeared meanwhile: keep both
+                    t = os.path.join(dst, kept_copy_name(rel, folder_label, dst))
+                target = t
+            else:
+                tmp = target = os.path.join(os.path.dirname(t),
+                                            ".caracal-" + os.path.basename(t) + ".tmp")
+            start = done
+            with open(s, "rb") as fin, open(target, "wb") as fout:
+                while True:
+                    if should_stop():
+                        raise InterruptedError
+                    block = fin.read(chunk)
+                    if not block:
+                        break
+                    fout.write(block)
+                    done += len(block)
+                    progress(done, total)
+            try:
+                st = os.stat(s)
+                os.utime(target, (st.st_atime, st.st_mtime))
+            except OSError:
+                pass                                   # a date the server won't take is fine
+            if os.stat(target).st_size != size:
+                done = start + size
                 raise OSError("the copy on the drive has the wrong size")
-            if os.path.lexists(t):                      # appeared meanwhile: keep both
-                out = kept_copy_name(rel, folder_label, dst)
-                t = os.path.join(dst, out)
-            os.replace(tmp, t)
+            if tmp:
+                if os.path.lexists(t):                 # appeared meanwhile: keep both
+                    t = os.path.join(dst, kept_copy_name(rel, folder_label, dst))
+                os.replace(tmp, t)
+                tmp = None
             res["copied"] += 1
-            done += os.stat(s).st_size
+            res["done"].append(rel)
+        except InterruptedError:
+            _unlink(target)                            # a half-written file never stays
+            raise
         except OSError as exc:
             res["errors"].append("%s: %s" % (rel, exc.strerror or exc))
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
+            _unlink(tmp if tmp else (target if direct else None))
         progress(done, total)
     return res
+
+
+def _unlink(path):
+    if path:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+def remove_merged(src, rels, should_stop=lambda: False):
+    """Delete these files from the leftover folder (they're on the drive now) and the folders
+    they leave empty. Returns how many files were removed."""
+    n = 0
+    dirs = set()
+    root = src.rstrip(os.sep) + os.sep
+    for rel in rels:
+        if should_stop():
+            raise InterruptedError
+        p = os.path.join(src, rel)
+        try:
+            if os.path.isfile(p) and not os.path.islink(p):
+                os.unlink(p)
+                n += 1
+                dirs.add(os.path.dirname(p))
+        except OSError:
+            pass
+    for d in sorted(dirs, key=len, reverse=True):
+        while d.startswith(root):
+            try:
+                os.rmdir(d)
+            except OSError:
+                break
+            d = os.path.dirname(d)
+    return n

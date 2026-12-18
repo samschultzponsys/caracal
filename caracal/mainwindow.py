@@ -97,6 +97,9 @@ def _icon(widget, theme_name, fallback):
     return QIcon.fromTheme(theme_name, widget.style().standardIcon(fallback))
 
 
+MERGE_MARGIN = 2 * 1024 ** 3     # left free on this computer while a merge fills an upload cache
+
+
 class MainWindow(QMainWindow):
     def __init__(self, start_in_tray=False, search=None):
         super().__init__()
@@ -919,6 +922,9 @@ class MainWindow(QMainWindow):
             lines.append("<b>%s differ%s</b> from the drive's copy: both are kept. This folder's "
                          "version is saved next to the drive's as “name (from old %s folder, date)”."
                          % (files(n_diff), "s" if n_diff == 1 else "", os.path.basename(src)))
+        if plan.get("unread"):
+            lines.append("%s in drive folders that couldn't be read right now: left in the "
+                         "folder (run Merge again later for them)." % files(len(plan["unread"])))
         if plan["skipped"]:
             lines.append("%d link%s or special file%s left alone." % (
                 len(plan["skipped"]), "" if len(plan["skipped"]) == 1 else "s",
@@ -937,6 +943,8 @@ class MainWindow(QMainWindow):
             box.setInformativeText(box.informativeText() + "<br><br>" + room_note)
         detail = (["Copied (not on the drive):"] + ["  " + r for r in plan["copy"]] +
                   ["", "Kept as a second copy (differs):"] + ["  " + r for r in plan["differ"]] +
+                  ["", "Couldn't be compared (left in the folder):"] +
+                  ["  " + r for r in plan.get("unread", [])] +
                   ["", "Already on the drive:"] + ["  " + r for r in plan["same"]])
         box.setDetailedText("\n".join(detail))
         go = box.addButton("Copy and move folder to Trash" if todo else "Move folder to Trash",
@@ -963,8 +971,10 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def _merge_room(loc, need):
-        """(note, blocked): files copied onto a files-on-demand drive are stored in its local
-        cache until they upload, so the merge needs that much free space on this computer."""
+        """(note, blocked): files copied onto a files-on-demand drive wait in its local upload
+        cache, so a big merge is paced: copying pauses while this computer is low on space
+        and goes on as uploads finish. Never blocked up front (a 150 GB merge works with a
+        few GB free; only one file at a time has to fit)."""
         import shutil as _sh
         from caracal import user_mounts as _um
         from caracal.model import format_size
@@ -977,38 +987,100 @@ class MainWindow(QMainWindow):
             free = _sh.disk_usage(d or "/").free
         except OSError:
             return "", False
-        margin = 2 * 1024 ** 3
-        if need + margin > free:
-            return ("<b>Not enough room on this computer.</b> Files copied to %s wait in its "
-                    "upload cache until they're uploaded, so this needs %s free and there's %s. "
-                    "Free up space, or open the folder and move a part at a time."
-                    % (loc.name, format_size(need + margin), format_size(free))), True
+        if need + MERGE_MARGIN > free:
+            return ("This is more than the %s free on this computer. Files copied to %s wait "
+                    "in its upload cache until they're uploaded, so the copy goes at the "
+                    "speed of the upload: it pauses while space is short and carries on as "
+                    "files reach %s. You can keep working; leave Caracal running until it "
+                    "finishes." % (format_size(free), loc.name, loc.name)), False
         if need > 1024 ** 3:
             return ("%s of the free space on this computer is used by the upload cache until "
                     "the files reach %s; it's freed as they upload." % (format_size(need),
                                                                        loc.name)), False
         return "", False
 
+    def _cache_room(self, loc, state):
+        """room(size) for merge_into: wait until this computer has room for the next file in
+        the drive's upload cache (uploads finishing free it). If nothing is uploading and it
+        still doesn't fit, the drive's already-uploaded local copies are dropped once (as
+        Free up space does); a file that still can't fit is skipped with an error."""
+        import shutil as _sh
+        from caracal import fsinfo as _fs, user_mounts as _um
+        from caracal.model import format_size
+
+        def where():
+            d = _um.cache_dir(loc.id)
+            while d and not os.path.isdir(d):
+                d = os.path.dirname(d)
+            return d or "/"
+
+        def room(size):
+            waited, freed = 0, False
+            while True:
+                try:
+                    free = _sh.disk_usage(where()).free
+                except OSError:
+                    return
+                if free >= size + MERGE_MARGIN:
+                    state["note"] = ""
+                    return
+                if state["stop"]:
+                    raise InterruptedError
+                pending = _um.pending_uploads(loc.id)
+                state["note"] = ("Waiting for uploads to %s to make room on this computer "
+                                 "(%s free, %d file%s uploading)…" % (
+                                     loc.name, format_size(free), pending,
+                                     "" if pending == 1 else "s"))
+                if not pending and waited >= 30:
+                    if freed:
+                        state["note"] = ""
+                        raise OSError(28, "needs %s free on this computer, there's %s"
+                                      % (format_size(size + MERGE_MARGIN), format_size(free)))
+                    freed = True
+                    try:
+                        _um.free_up_space(loc)          # drop copies already uploaded
+                    except Exception:  # noqa: BLE001 - then the file is skipped below
+                        pass
+                    for _i in range(60):
+                        if _fs.is_mounted(loc.mount_point):
+                            break
+                        time.sleep(1)
+                time.sleep(5)
+                waited += 5
+        return room
+
     def _run_merge(self, item, plan, label, parent, trash_after):
         from PySide6.QtWidgets import QProgressDialog
         from caracal import duplicates
         from caracal.explorer import fileops
+        from caracal import user_mounts as _um
+        from caracal.model import format_size
         src, loc = item["path"], item["loc"]
-        state = {"stop": False, "done": 0, "total": max(1, plan["bytes"])}
+        state = {"stop": False, "done": 0, "total": max(1, plan["bytes"]), "file": "", "note": ""}
         prog = QProgressDialog("Copying to %s…" % loc.name, "Cancel", 0, 1000, parent)
         prog.setWindowTitle("Merge into %s" % loc.name)
         prog.setMinimumDuration(300)
+        prog.setMinimumWidth(520)
         prog.canceled.connect(lambda: state.update(stop=True))
         timer = QTimer(prog)
-        timer.timeout.connect(lambda: prog.setValue(int(1000 * state["done"] / state["total"])))
-        timer.start(200)
+
+        def tick():
+            prog.setValue(int(1000 * state["done"] / state["total"]))
+            prog.setLabelText("Copying to %s… %s of %s\n%s" % (
+                loc.name, format_size(state["done"]), format_size(plan["bytes"]),
+                state["note"] or state["file"]))
+        timer.timeout.connect(tick)
+        timer.start(250)
+        cloud = loc.kind in _um.RCLONE_KINDS
+        room = self._cache_room(loc, state) if cloud and loc.spec.get("vfs_full", True) else None
 
         def work():
             res = duplicates.merge_into(
-                src, loc.mount_point, plan, "old %s folder" % os.path.basename(src), should_stop=lambda: state["stop"],
-                progress=lambda d, _t: state.update(done=d))
+                src, loc.mount_point, plan, "old %s folder" % os.path.basename(src),
+                should_stop=lambda: state["stop"], progress=lambda d, _t: state.update(done=d),
+                room=room, status=lambda t: state.update(file=t), direct=cloud)
             res["trashed"] = False
-            if trash_after and not res["errors"]:
+            if trash_after and not res["errors"] and not plan.get("unread"):
                 fileops.trash_item(src)
                 res["trashed"] = True
             return res
@@ -1029,11 +1101,35 @@ class MainWindow(QMainWindow):
                                                loc.name)
             if res["trashed"]:
                 msg += " %s is in the Trash." % label
-            if res["errors"]:
+            left = len(res["errors"]) + len(plan.get("unread", []))
+            if left and trash_after:
+                # keep only what still needs attention, so the folder shrinks to the problems
+                merged = res["done"] + plan["same"]
                 box = QMessageBox(QMessageBox.Warning, "Merge into %s" % loc.name,
-                                  msg + " %d file%s couldn't be copied, so %s was left where it "
-                                  "is." % (len(res["errors"]), "" if len(res["errors"]) == 1
-                                           else "s", label), QMessageBox.Ok, parent)
+                                  msg + " %s couldn't be copied or compared, so %s wasn't moved "
+                                  "to the Trash." % (
+                                      "%d file%s" % (left, "" if left == 1 else "s"), label),
+                                  QMessageBox.NoButton, parent)
+                box.setInformativeText(
+                    "Remove the %s files that are on %s now from %s, leaving only the ones "
+                    "listed under Show Details? Then Merge again (or open the folder) for the "
+                    "rest." % (format(len(merged), ","), loc.name, label))
+                box.setDetailedText("\n".join(res["errors"] + [
+                    "%s: couldn't read that folder on the drive" % r
+                    for r in plan.get("unread", [])]))
+                rm = box.addButton("Remove merged files", QMessageBox.AcceptRole)
+                rm.setToolTip("Deletes from %s only files whose copy on %s was checked (same "
+                              "size). Files that failed stay." % (label, loc.name))
+                box.addButton("Keep the folder as it is", QMessageBox.RejectRole)
+                box.exec()
+                if box.clickedButton() is rm:
+                    run_async(self, lambda: duplicates.remove_merged(src, merged),
+                              lambda _n, _e: self.check_tidy(notify=False))
+            elif res["errors"]:
+                box = QMessageBox(QMessageBox.Warning, "Merge into %s" % loc.name,
+                                  msg + " %d file%s couldn't be copied." % (
+                                      len(res["errors"]), "" if len(res["errors"]) == 1
+                                      else "s"), QMessageBox.Ok, parent)
                 box.setDetailedText("\n".join(res["errors"]))
                 box.exec()
             else:

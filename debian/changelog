@@ -1,3 +1,10 @@
+caracal (6.7) unstable; urgency=medium
+
+  * Tidy up merge works on huge cloud drives (paced by the upload cache, retries,
+    progress per file, keeps only failed files).
+
+ -- Spazcat Enterprises <support@spazcat.com>  Fri, 18 Dec 2026 14:00:00 +0000
+
 caracal (6.6) unstable; urgency=medium
 
   * A wide up-arrow bar jumps scrolled lists back to the top.

@@ -2,6 +2,16 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [6.7] - 2026-12-18
+
+### Fixed
+- **Tidy up → Merge works on huge cloud drives.** It used to refuse when the leftover folder was bigger than the free space on this computer (Merge greyed out with "Not enough room"). Now the copy is paced: it pauses while the upload cache is short of room, shows "Waiting for uploads…", and carries on as files reach the drive, so a 150 GB merge works with a few GB free.
+- The merge shows how much has been copied and which file it's on, also during one big file, and Cancel works mid-file without leaving half a file on the drive.
+- Copies onto cloud drives go straight to their real name (no temporary file the server could refuse or upload twice).
+- A drive folder that times out while comparing is tried again, and if it still won't list, only its files are left out (before, the whole compare failed).
+- Running Merge again no longer makes another "(from old … folder)" copy of files it already kept.
+- When some files fail, Caracal offers to remove the files that are already safely on the drive from the leftover folder, so only the problem files are left to look at.
+
 ## [6.6] - 2026-12-17
 
 ### Added

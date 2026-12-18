@@ -2,6 +2,30 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-18 — v6.7: Tidy up → Merge on huge cloud drives
+
+Sam: "tidy up function still not working on the huge share" (no details; the FileRun share is
+~150 GB). Likely cause: 5.6's `_merge_room` disabled both merge buttons whenever
+bytes + 2 GB > free space, but rclone only keeps un-uploaded data plus `cache_gb` (20 GB
+default) of clean files. Fixes:
+- `_merge_room` never blocks now (note only). `_cache_room(loc, state)` → room(size) for
+  merge_into: waits (5 s polls, "Waiting for uploads…" in the progress label) until
+  size + MERGE_MARGIN (2 GB) is free; if nothing is uploading for 30 s it runs
+  user_mounts.free_up_space once (stops/starts the unit between files, waits ≤60 s for the
+  mount), then gives up on that file with ENOSPC.
+- merge_into: chunked copy (1 MB) with byte progress + cancel mid-file (partial removed);
+  `direct=True` for RCLONE_KINDS (no .caracal-part temp + rename); kept_copy_name computed
+  per file (was a lexists per differing file up front); utime best effort (copy2's chmod could
+  fail on FUSE); returns "done" list; status(text) per file.
+- plan_merge: `_list_dir` retries 3× on OSError; folders that still fail → plan["unread"]
+  (not copied, folder not trashed). `_kept_already`: a differing file whose
+  "name (from …)ext" copy with the same size exists counts as same (re-runs used to add
+  another copy every time).
+- After a merge with errors/unread: "Remove merged files" (duplicates.remove_merged:
+  unlink done + same, prune empty dirs) so the leftover shrinks to the failures.
+- Not verified against the real share. If it still fails, ask Sam what the box/progress says.
+- Tests: test_duplicates test_big_share_merge, test_cache_room_waits_for_uploads.
+
 ## 2026-12-17 — v6.6: jump-to-top bar on scrolled lists
 
 Sam (screenshot of the nav pane scrolled down): "a little button up here that jumps to the top
