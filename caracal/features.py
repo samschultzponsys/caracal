@@ -28,6 +28,9 @@ FEATURES = (
             "The left pane opens its tree down to the current folder."),
     Feature("explorer/nav_collapse", "Navigation pane", "Fold the branches I've left",
             "Keeps the tree short by collapsing folders you navigated away from."),
+    Feature("explorer/nav_scroll", "Navigation pane", "Scroll to the folder I'm in",
+            "The pane scrolls to show the open folder. Off: it only scrolls when you scroll "
+            "it (or use the arrow keys), and never slides sideways.", default=False),
     Feature("features/pin_drop", "Navigation pane", "Drop a folder on Quick access to pin it",
             "Drag a folder onto Quick access in the left pane to pin it there. Off: pin with "
             "right-click → Pin to Quick access only."),
@@ -58,6 +61,10 @@ FEATURES = (
             "Notepad windows show up on the taskbar (and in Alt+Tab grouping) as Caracal "
             "Notepad, apart from Caracal's Explorer windows. Off: they're grouped with Caracal. "
             "Applies to Notepad windows opened after the change."),
+    Feature("features/ribbon_color", "Views and previews", "Colourful command icons",
+            "The ribbon and toolbar buttons get a colour per kind of command: Copy and Paste "
+            "blue, Delete red, Rename amber, New green, views teal. Off: plain icons in the "
+            "text colour. Not used with High contrast."),
     Feature("features/scroll_top", "Views and previews", "Jump-to-top button on scrolled lists",
             "Once the navigation pane or the file list is scrolled down, a wide bar with an "
             "up arrow across its top takes you back to the top."),

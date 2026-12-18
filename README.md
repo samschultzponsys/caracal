@@ -248,6 +248,9 @@ Caracal (or clicking the tray icon) opens Explorer. Network drive management sta
 in the tray menu and under Network in Explorer.
 
 - **Layouts:** Windows 10 (ribbon, the default) or Windows 11 (command bar). Tabs are optional.
+  Command icons are **colour-coded** (Copy and Paste blue, Delete red, Rename amber, New green,
+  views teal); Preferences → Features → Views and previews → "Colourful command icons" turns
+  that off.
 - **Navigation pane:** Quick access (right-click any folder → Pin to Quick access, or drop a
   folder on Quick access; drag pinned folders to reorder them; pinned folders expand like any
   other), This PC (your folders, disks, USB drives, and network drives as "name (\\server)"),

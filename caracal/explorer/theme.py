@@ -74,6 +74,79 @@ ICON_SLOTS = {
     "settings": ("Settings", ["configure", "preferences-system"]),
 }
 
+# command colours (light Explorer, dark Explorer) for one-colour icons
+_BLUE, _RED, _AMBER = ("#1D6FD8", "#62AEFF"), ("#D92D20", "#FF6B61"), ("#C27803", "#FFB547")
+_GREEN, _PURPLE, _TEAL = ("#15803D", "#4ADE80"), ("#7C3AED", "#B794FF"), ("#0E7490", "#3CC8E6")
+_INDIGO, _SLATE = ("#4F46E5", "#9A9BFF"), ("#475569", "#AAB6C8")
+COMMAND_COLORS = {
+    "copy": _BLUE, "cut": _BLUE, "paste": _BLUE, "delete": _RED, "rename": _AMBER,
+    "new": _GREEN, "new-folder": _GREEN, "new-tab": _GREEN, "add-location": _GREEN,
+    "pin": _PURPLE, "tag": _PURPLE, "properties": _SLATE, "settings": _SLATE, "more": _SLATE,
+    "open": _INDIGO, "terminal": _INDIGO, "connect": _GREEN, "disconnect": _RED,
+    "view": _TEAL, "details-view": _TEAL, "icons-view": _TEAL, "preview-pane": _TEAL,
+    "sort": _TEAL, "refresh": _GREEN, "search": _BLUE, "recent": _AMBER, "eject": _SLATE,
+    "back": _BLUE, "forward": _BLUE, "up": _BLUE, "home": _BLUE,
+}
+_tint_engines = []          # Python icon engines must outlive their icons
+
+
+def _one_colour(icon):
+    """Is the icon grey/black/white only (so tinting it loses nothing)?"""
+    img = icon.pixmap(32, 32).toImage()
+    if img.isNull():
+        return False
+    seen = coloured = 0
+    for y in range(0, img.height(), 2):
+        for x in range(0, img.width(), 2):
+            c = img.pixelColor(x, y)
+            if c.alpha() < 60:
+                continue
+            seen += 1
+            if c.hsvSaturation() > 70 and c.value() > 40:
+                coloured += 1
+    return seen > 0 and coloured <= seen * 0.08
+
+
+def tinted(icon, color):
+    """icon in color (its shape and transparency kept), when it's a one-colour icon;
+    otherwise icon unchanged. Disabled buttons still draw it greyed out."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QIconEngine, QPainter, QPixmap
+    if not _one_colour(icon):
+        return icon
+
+    class Tint(QIconEngine):
+        def __init__(self, src, col):
+            super().__init__()
+            self.src, self.col = src, col
+
+        def pixmap(self, size, mode, state):
+            pm = self.src.pixmap(size, mode, state)
+            if mode == QIcon.Disabled or pm.isNull():
+                return pm
+            out = QPixmap(pm.size())
+            out.setDevicePixelRatio(pm.devicePixelRatio())
+            out.fill(Qt.transparent)
+            p = QPainter(out)
+            p.drawPixmap(0, 0, pm)
+            p.setCompositionMode(QPainter.CompositionMode_SourceIn)
+            p.fillRect(out.rect(), self.col)
+            p.end()
+            return out
+
+        def paint(self, painter, rect, mode, state):
+            painter.drawPixmap(rect, self.pixmap(rect.size(), mode, state))
+
+        def clone(self):
+            e = Tint(self.src, self.col)
+            _tint_engines.append(e)
+            return e
+
+    engine = Tint(icon, color)
+    _tint_engines.append(engine)
+    return QIcon(engine)
+
+
 DEFAULT_THEME = {
     "mode": "system",            # system | light | dark
     "icon_theme": "",            # "" = desktop's icon theme; else a freedesktop icon theme name
@@ -276,6 +349,28 @@ class Theme:
             icon = style.standardIcon(fallback)
         self._icons[slot] = icon
         return icon
+
+    def command_icon(self, slot):
+        """A ribbon / toolbar button's icon: the plain icon, in its command's colour when
+        Preferences → Features → "Colourful command icons" is on. Only one-colour icons
+        (Windows' icon font, Breeze's action icons) are tinted; coloured ones stay as they
+        are. Not in High contrast."""
+        icon = self.icon(slot)
+        colors = COMMAND_COLORS.get(slot)
+        if not colors or icon.isNull() or self.data.get("mode") == "contrast" or \
+                high_contrast_wanted():
+            return icon
+        try:
+            from caracal import features
+            if not features.on("features/ribbon_color"):
+                return icon
+        except Exception:
+            return icon
+        dark = self.is_dark()
+        key = ("tint", slot, dark)
+        if key not in self._icons:
+            self._icons[key] = tinted(icon, QColor(colors[1 if dark else 0]))
+        return self._icons[key]
 
     def file_icon(self, info):
         """Icon for a QFileInfo, honoring folder / ext-<ext> overrides."""

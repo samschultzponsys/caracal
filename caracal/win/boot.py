@@ -17,6 +17,7 @@ def setup():
     for name in ("stdout", "stderr"):
         if getattr(sys, name) is None:
             setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
+    hide_console_windows()
     base = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~\\AppData\\Local"),
                         "Caracal")
     for var, sub in (("XDG_CONFIG_HOME", "config"), ("XDG_DATA_HOME", "data"),
@@ -38,3 +39,25 @@ def setup():
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Spazcat.Caracal")
     except Exception:
         pass
+
+
+CREATE_NO_WINDOW = 0x08000000
+
+
+def hide_console_windows():
+    """Command-line tools Caracal runs in the background (ffmpeg and ffprobe for thumbnails
+    and previews, 7-Zip, PowerShell, net use…) flashed a black console window each time:
+    a windowed program's console children get a console of their own. Every subprocess now
+    starts without one, unless the caller chose its own creationflags (opening a terminal
+    passes creationflags=0 and still shows its window). QProcess already does this."""
+    import subprocess
+    if getattr(subprocess.Popen, "_caracal_no_window", False):
+        return
+    original = subprocess.Popen.__init__
+
+    def __init__(self, *args, **kwargs):
+        if "creationflags" not in kwargs and len(args) < 14:
+            kwargs["creationflags"] = CREATE_NO_WINDOW
+        original(self, *args, **kwargs)
+    subprocess.Popen.__init__ = __init__
+    subprocess.Popen._caracal_no_window = True

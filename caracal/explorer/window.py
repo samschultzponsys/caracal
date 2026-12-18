@@ -134,7 +134,7 @@ class ExplorerWindow(QMainWindow):
 
     def _tbtn(self, slot, tip, slot_fn=None, text=None, menu=None):
         b = QToolButton()
-        b.setIcon(theme.get().icon(slot))
+        b.setIcon(theme.get().command_icon(slot))
         b.setIconSize(QSize(20, 20))
         b.setToolTip(tip)
         b.setAccessibleName(text or tip.split(" (")[0])
@@ -1014,7 +1014,7 @@ class ExplorerWindow(QMainWindow):
         for b in self.findChildren(QToolButton):
             slot = getattr(b, "_slot", None)
             if slot:
-                b.setIcon(t.icon(slot))
+                b.setIcon(t.command_icon(slot))
         self.model.clear_thumbs()
         self.preview.video_modes = self.model.video_modes
         self.current_view().viewport().update()

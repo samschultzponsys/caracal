@@ -2,6 +2,22 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-18 — v7.5: colourful ribbon; no console flash on Windows
+
+- Sam: "bring some color to the ribbon buttons, it's all very drab". Theme.command_icon(slot):
+  COMMAND_COLORS (light/dark pairs) tint one-colour icons (Windows icon-font glyphs, Breeze
+  actions) with a Tint QIconEngine (SourceIn; disabled mode untouched); coloured icons are
+  detected (_one_colour samples saturation) and left alone. Used by ribbon _big/_small/QAT,
+  window._tbtn and apply_appearance. Feature features/ribbon_color (default on), off in High
+  contrast. Also explorer/nav_scroll is now a Feature (Navigation pane).
+- Sam: "every time I click a video in Windows I get an ffmpeg cmd popup for a second".
+  win/boot.hide_console_windows() wraps subprocess.Popen.__init__ to add CREATE_NO_WINDOW
+  when the caller didn't pass creationflags (terminal launches pass 0 and keep their
+  window). QProcess already does this on Windows. Test: tests/test_win_console.py.
+- Sam asked "can we not run things massively parallel?" (re: slow browsing during
+  indexing). The real fix is running the indexer in its own process (the GIL is shared by
+  every thread in the UI process). Proposed to Sam as the next structural step.
+
 ## 2026-12-18 — v7.4: nav pane stays put; index gives way to browsing
 
 - Sam: "caracal at least on windows scrolls folders which should not happen at all ever".

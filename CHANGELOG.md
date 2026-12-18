@@ -2,6 +2,14 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [7.5] - 2026-12-18
+
+### Added
+- **Colour in the ribbon.** Command icons in the ribbon and toolbar get a colour for each kind of command: Copy, Cut and Paste blue, Delete red, Rename amber, New green, Pin purple, Open and Terminal indigo, the views teal. Icons that already have colour are left alone. Switch: Preferences → Features → Views and previews → "Colourful command icons".
+
+### Fixed
+- **Windows: no more console window flashing up when you click a video.** ffmpeg (used for thumbnails and previews) and Caracal's other background tools now run without a console window.
+
 ## [7.4] - 2026-12-18
 
 ### Fixed

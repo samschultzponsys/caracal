@@ -224,7 +224,7 @@ class Ribbon(QWidget):
         for key, slot, tip in self.QAT_COMMANDS:
             if key in chosen:
                 b = QToolButton()
-                b.setIcon(theme.get().icon(slot))
+                b.setIcon(theme.get().command_icon(slot))
                 b.setIconSize(QSize(16, 16))
                 b.setToolTip(tip)
                 b.setAutoRaise(True)
@@ -320,7 +320,7 @@ class Ribbon(QWidget):
 
     def _big(self, slot, text, fn=None, menu=None):
         b = QToolButton()
-        b.setIcon(theme.get().icon(slot))
+        b.setIcon(theme.get().command_icon(slot))
         b.setIconSize(QSize(32, 32))
         b.setText(text)
         b.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
@@ -337,7 +337,7 @@ class Ribbon(QWidget):
     def _small(self, slot, text, fn=None, menu=None):
         b = QToolButton()
         if slot:
-            b.setIcon(theme.get().icon(slot))
+            b.setIcon(theme.get().command_icon(slot))
         b.setIconSize(QSize(16, 16))
         b.setText(text)
         b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
