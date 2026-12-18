@@ -117,6 +117,14 @@ class WorkerProcessTest(unittest.TestCase):
         self.assertGreaterEqual(time.monotonic() - t, 0.4)   # waited before reading
 
 
+try:
+    import PySide6  # noqa: F401
+    HAVE_QT = True
+except ImportError:
+    HAVE_QT = False
+
+
+@unittest.skipUnless(HAVE_QT, "needs PySide6")
 class ManagerUsesWorkerTest(unittest.TestCase):
     def test_manager_runs_jobs_in_the_worker(self):
         from caracal import index_manager
