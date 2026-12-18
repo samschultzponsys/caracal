@@ -193,8 +193,11 @@ def sort_key(col, e):
     v = value(col, e)
     kind = COLUMNS[col].kind
     if kind in ("name",) or COLUMNS[col].key in ("filename",):
-        from caracal.explorer.model import _natural
-        return _natural(v)
+        nk = e.__dict__.get("_nk")          # cached: re-sorting a big folder stays quick
+        if nk is None or nk[0] != v:
+            from caracal.explorer.model import _natural
+            nk = e.__dict__["_nk"] = (v, _natural(v))
+        return nk[1]
     if kind in ("text", "type"):
         if COLUMNS[col].key == "dimensions":
             m = e.meta or {}

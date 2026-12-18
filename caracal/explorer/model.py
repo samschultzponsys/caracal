@@ -8,6 +8,7 @@ don't freeze the window, and reloads when the folder changes."""
 
 import math
 import os
+import re
 import stat
 import threading
 import time
@@ -288,6 +289,7 @@ class DirModel(QAbstractItemModel):
             if self.from_index:
                 self.timing["index_s"] = time.monotonic() - self.load_started
         self._refreshing = bool(self.all_entries)
+        self._next_partial = 0.0
         self.loaded_count = 0
         self.progress.emit()
         from caracal import threads
@@ -368,7 +370,15 @@ class DirModel(QAbstractItemModel):
                 e.meta = self._meta_cache.get((e.path, e.mtime))
                 self._by_path[e.path] = e
             self.all_entries = self.all_entries + chunk
-            self._rebuild()
+            # Re-sorting and redrawing gets slower as a big folder fills in: space the
+            # updates out (at least 6x as long as the last one took, and 1 s past a few
+            # thousand items) so the window keeps responding while it loads.
+            now = time.monotonic()
+            if now >= getattr(self, "_next_partial", 0.0):
+                self._rebuild()
+                took = time.monotonic() - now
+                gap = max(0.25, took * 6, 1.0 if len(self.all_entries) > 3000 else 0.0)
+                self._next_partial = time.monotonic() + gap
         self.progress.emit()
 
     def _loaded(self, gen, root, entries, err=""):
@@ -1122,8 +1132,10 @@ class DirModel(QAbstractItemModel):
         return False   # FileOperation does the work (with progress)
 
 
+_DIGITS = re.compile(r"(\d+)")
+
+
 def _natural(name):
     """Natural sort: 'file 2' before 'file 10', case-insensitive (like Explorer)."""
-    import re
     return [(0, int(t), "") if t.isdigit() else (1, 0, t) for t in
-            re.split(r"(\d+)", name.lower()) if t != ""]
+            _DIGITS.split(name.lower()) if t != ""]

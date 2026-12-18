@@ -2,6 +2,11 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [7.9] - 2026-12-18
+
+- Opening a very big folder for the first time no longer makes Caracal stop responding: the
+  list fills in at a calmer pace while it loads, and re-sorting it is several times faster.
+
 ## [7.8] - 2026-12-18
 
 - Indexing now runs in its own lower-priority process, so building a big index no longer

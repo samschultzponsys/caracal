@@ -2,6 +2,17 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-18 — v7.9: big folders don't freeze while loading
+
+- DirModel._partial re-sorted and reset the whole model every 0.25 s while a folder loaded
+  (about 0.5 s per rebuild at 100k items, so the UI never got a turn: "Not responding"). Only
+  folders not yet in the index hit this, because an indexed folder shows the cached listing and skips
+  partial updates. Now the rebuilds are spaced out: at least 6× the last rebuild's time, and at least
+  1 s past 3,000 items. The name sort key is cached on the entry (columns.sort_key, `_nk`), which
+  makes a re-sort about 7× faster. Test: tests/test_big_folder.py.
+- Open: Sam reports "view options aren't working" on Windows. Every View-tab command works
+  on Linux (checked by script), so the cause is still unknown; waiting for details.
+
 ## 2026-12-18 — v7.8: index worker process + parallel folder reads
 
 - `caracal/index_worker.py`: the crawler runs in a child process (`python -m caracal.index_worker ADDR`,
