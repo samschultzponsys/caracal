@@ -454,6 +454,58 @@ class QuickLookMediaTest(unittest.TestCase):
         finally:
             quicklook.ding = saved
 
+    def test_arrows_skip_other_media(self):
+        from caracal.explorer import quicklook
+        files = ["a.jpg", "b.mp4", "c.mp3", "d.png", "e.mkv", "f.txt", "g.webm"]
+        pos = {"i": 0}
+
+        def step(n, wrap=False):
+            if wrap:
+                pos["i"] = 0 if n > 0 else len(files) - 1
+                return files[pos["i"]]
+            j = pos["i"] + n
+            if not 0 <= j < len(files):
+                return None
+            pos["i"] = j
+            return files[j]
+        q = quicklook.QuickLook(None, step)
+        q.show_path = lambda p: setattr(q, "path", p)
+        saved = quicklook.ding
+        quicklook.ding = lambda v=1.0: None
+        s = quicklook._settings()                    # the settings quick look reads
+        for k in ("wrap", "skip_from_picture", "skip_from_video"):
+            s.remove("quicklook/" + k)
+        try:
+            q.path = "a.jpg"
+            q.go(1)
+            self.assertEqual(q.path, "d.png")           # past the video and the song
+            q.go(1)
+            self.assertEqual(q.path, "f.txt")           # other files are still shown
+            q.path, pos["i"] = "b.mp4", 1
+            q.go(1)
+            self.assertEqual(q.path, "e.mkv")
+            q.go(1)
+            self.assertEqual(q.path, "f.txt")
+            q.path, pos["i"] = "g.webm", 6
+            q.go(1)                                      # round, past a.jpg
+            self.assertEqual(q.path, "b.mp4")
+            # only one of its kind and nothing else: stays put, selection back on it
+            files[:] = ["x.jpg", "y.mp4"]
+            q.path, pos["i"] = "x.jpg", 0
+            q.go(1)
+            self.assertEqual((q.path, pos["i"]), ("x.jpg", 0))
+            s.setValue("quicklook/wrap", False)
+            q.go(1)
+            self.assertEqual((q.path, pos["i"]), ("x.jpg", 0))
+            s.setValue("quicklook/skip_from_picture", False)
+            q.go(1)
+            self.assertEqual(q.path, "y.mp4")            # setting off: every file
+        finally:
+            quicklook.ding = saved
+            s.remove("quicklook/wrap")
+            s.remove("quicklook/skip_from_picture")
+            q.close()
+
     def test_picture_hover(self):
         from caracal.explorer.window import ExplorerWindow
         root, paths = self._pics(1)

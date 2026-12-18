@@ -272,7 +272,9 @@ in the tray menu and under Network in Explorer.
   playing with sound). Pictures fill the window's height (or the whole picture / the width,
   Preferences → Views and previews); **Ctrl+scroll zooms** around the pointer, drag to move
   around, double-click or Ctrl+0 goes back. Arrow keys step through the folder and **go round
-  to the start after the last file** with a short ding (both can be switched off), Enter opens
+  to the start after the last file** with a short ding (both can be switched off). Browsing
+  from a picture **skips the videos and music** in between, and from a video it skips the
+  pictures and music (two settings in Preferences → Views and previews). Enter opens
   the file, Space or Esc closes it. Videos loop; **scroll changes the volume** (start volume in
   Preferences) and **+ / − change the speed** (0.5×, 0.67×, 0.75×, 1×, 1.25×, 1.5×, 2×).
   Works in the Open/Save dialog too.

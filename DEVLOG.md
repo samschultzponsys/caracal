@@ -2,6 +2,15 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-18 — v7.2: quick look skips other media kinds
+
+Sam: "don't play videos, music etc when scrolling through pictures in popup mode … and don't
+show pictures when scrolling video". quicklook.media_kind / skips(kind); QuickLook.go keeps
+stepping past skipped kinds (wrap once, stops when it comes back to the start, and steps the
+selection back if nothing fits). Settings quicklook/skip_from_picture and
+quicklook/skip_from_video (default on) in Preferences → Views and previews → Quick look.
+Documents/other files are never skipped. Test: QuickLookMediaTest.test_arrows_skip_other_media.
+
 ## 2026-12-18 — v7.1: What's new shows the changelog
 
 Sam: "the what's new messages don't really say anything". whatsnew.page_html only listed

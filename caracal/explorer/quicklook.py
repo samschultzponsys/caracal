@@ -52,6 +52,28 @@ def setting(key, default, settings=None):
     return v
 
 
+def media_kind(path):
+    """'picture', 'video', 'audio' or '' (anything else) from the file name."""
+    name = os.path.basename(path or "")
+    if thumbs.is_picture(name):
+        return "picture"
+    if thumbs.is_video(name):
+        return "video"
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    return "audio" if ext in AUDIO_EXTS else ""
+
+
+def skips(kind, settings=None):
+    """Kinds the arrow keys step over, starting from a file of this kind: from a picture,
+    videos and music (quicklook/skip_from_picture); from a video, pictures and music
+    (quicklook/skip_from_video). Other files are never skipped."""
+    if kind == "picture" and setting("skip_from_picture", True, settings):
+        return {"video", "audio"}
+    if kind == "video" and setting("skip_from_video", True, settings):
+        return {"picture", "audio"}
+    return set()
+
+
 def fit_mode(kind, settings=None):
     """'height', 'fit' or 'width' for 'picture' or 'video'."""
     v = setting("fit_" + kind, "height" if kind == "picture" else "fit", settings)
@@ -568,18 +590,40 @@ class QuickLook(QDialog):
         return k in (Qt.Key_Space, Qt.Key_Escape, Qt.Key_Left, Qt.Key_Right, Qt.Key_Return,
                      Qt.Key_Enter) + (() if text_view else (Qt.Key_Up, Qt.Key_Down))
 
-    def go(self, n):
-        """Arrow keys: the next/previous file, round to the other end at the last one."""
-        nxt = self.step(n)
-        if nxt is None and setting("wrap", True):
-            try:
-                nxt = self.step(n, wrap=True)
-            except TypeError:                  # a caller without wrap support
+    def go(self, n, limit=20000):
+        """Arrow keys: the next/previous file, round to the other end at the last one.
+        From a picture, videos and music are stepped over (and from a video, pictures and
+        music) when those settings are on; with nothing else of the kind, nothing changes."""
+        skip = skips(media_kind(self.path))
+        wrapped = False
+        moved = 0
+        nxt = None
+        for _ in range(limit):
+            nxt = self.step(n)
+            if nxt is None and setting("wrap", True) and not wrapped:
+                try:
+                    nxt = self.step(n, wrap=True)
+                except TypeError:              # a caller without wrap support
+                    nxt = None
+                wrapped = nxt is not None
+            if nxt is None:
+                break
+            moved += 1
+            if nxt == self.path:               # all the way round: nothing else to show
                 nxt = None
-            if nxt and setting("ding", True):
-                ding((self._volume if self._volume is not None else 100) / 100.0)
-        if nxt:
-            self.show_path(nxt)
+                break
+            if media_kind(nxt) not in skip:
+                break
+        else:
+            nxt = None
+        if nxt is None:
+            if not wrapped:                    # put the selection back on this file
+                for _ in range(moved):
+                    self.step(-n)
+            return
+        if wrapped and setting("ding", True):
+            ding((self._volume if self._volume is not None else 100) / 100.0)
+        self.show_path(nxt)
 
     def keyPressEvent(self, e):
         k = e.key()

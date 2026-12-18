@@ -2,6 +2,11 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [7.2] - 2026-12-18
+
+### Added
+- **Quick look stays on pictures (or videos).** Browsing pictures with the arrow keys in quick look (Space) now skips the videos and music in between, so nothing starts playing. Browsing from a video skips the pictures and music. Other files are still shown. Both are on by default; turn them off in Preferences → Views and previews → Quick look.
+
 ## [7.1] - 2026-12-18
 
 ### Changed

@@ -882,6 +882,16 @@ class PreferencesDialog(QDialog):
                                   "the arrows stop at the ends.")
         self.x_ql_ding.setToolTip("A short chime when the arrow keys go round to the other end "
                                   "of the folder, so you know you've seen them all.")
+        self.x_ql_skip_pic = QCheckBox("From a picture, the arrow keys skip videos and music")
+        self.x_ql_skip_pic.setChecked(_ql.setting("skip_from_picture", True, s))
+        self.x_ql_skip_pic.setToolTip("Browsing pictures in quick look with the arrow keys goes "
+                                      "straight to the next picture (or other file) without "
+                                      "playing the videos and music in between.")
+        self.x_ql_skip_vid = QCheckBox("From a video, the arrow keys skip pictures and music")
+        self.x_ql_skip_vid.setChecked(_ql.setting("skip_from_video", True, s))
+        self.x_ql_skip_vid.setToolTip("Browsing videos in quick look with the arrow keys goes "
+                                      "straight to the next video (or other file), past the "
+                                      "pictures and music in between.")
         from caracal.explorer import foldersize
         self.x_folder_sizes = _combo(foldersize.MODES, foldersize.mode(s))
         rv = str(s.value("explorer/restore_windows", "open") or "open")
@@ -1078,7 +1088,8 @@ class PreferencesDialog(QDialog):
             g("Quick look (Space)", [("Pictures:", self.x_ql_fit_pic),
                                      ("Videos:", self.x_ql_fit_vid),
                                      ("Start volume:", self.x_ql_volume),
-                                     (None, self.x_ql_wrap), (None, self.x_ql_ding)],
+                                     (None, self.x_ql_wrap), (None, self.x_ql_ding),
+                                     (None, self.x_ql_skip_pic), (None, self.x_ql_skip_vid)],
               "Ctrl+scroll zooms, scroll changes the volume of videos and music, + and − "
               "change their speed."),
             g("Details view", [("Folder sizes in Details:", self.x_folder_sizes)]),
@@ -1296,6 +1307,8 @@ class PreferencesDialog(QDialog):
         s.setValue("quicklook/volume", self.x_ql_volume.value())
         s.setValue("quicklook/wrap", self.x_ql_wrap.isChecked())
         s.setValue("quicklook/ding", self.x_ql_ding.isChecked())
+        s.setValue("quicklook/skip_from_picture", self.x_ql_skip_pic.isChecked())
+        s.setValue("quicklook/skip_from_video", self.x_ql_skip_vid.isChecked())
         s.setValue("explorer/folder_sizes", self.x_folder_sizes.currentData())
         s.setValue("explorer/restore_windows", self.x_restore.currentData())
         s.setValue("explorer/search_as_you_type", self.x_live_search.isChecked())
