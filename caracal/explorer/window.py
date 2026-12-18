@@ -486,6 +486,15 @@ class ExplorerWindow(QMainWindow):
         self.dup_btn.clicked.connect(self._merge_clicked)
         self.dup_btn.hide()
         sb.addPermanentWidget(self.dup_btn)
+        # long background jobs (Tidy up → Merge…): what's happening, click to see the window
+        self.task_btn = QToolButton()
+        self.task_btn.setObjectName("TaskStatus")
+        self.task_btn.setAutoRaise(True)
+        self.task_btn.setStyleSheet("font-weight: bold; padding: 0px 4px; "
+                                    "color: palette(highlight);")
+        self.task_btn.clicked.connect(self._task_clicked)
+        self.task_btn.hide()
+        sb.addPermanentWidget(self.task_btn)
         self.tidy_btn = QToolButton()
         self.tidy_btn.setAutoRaise(True)
         self.tidy_btn.setStyleSheet("color: #c77700; font-weight: bold; padding: 0px 4px;")
@@ -506,6 +515,9 @@ class ExplorerWindow(QMainWindow):
         self.set_stuck_warning(getattr(self.ctl, "stuck_mounts", []))
         self.set_duplicate_warning(getattr(self.ctl, "duplicates", []) if not self.embedded else [])
         self.set_tidy_items(getattr(self.ctl, "tidy_items", []) if not self.embedded else [])
+        tasks = getattr(self.ctl, "tasks", None)
+        self.set_tasks(list(tasks.values()) if isinstance(tasks, dict) and not self.embedded
+                       else [])
         self.refresh_version()
         self.sb_details = self._tbtn("details-view", "Details (Ctrl+Shift+6)",
                                      lambda: self.set_view("details"))
@@ -942,6 +954,29 @@ class ExplorerWindow(QMainWindow):
             self.tidy_btn.setToolTip("\n".join(self.ctl._tidy_text(i) for i in self._tidy)
                                      + "\n\nClick to sort it out.")
         self.tidy_btn.setVisible(bool(self._tidy))
+
+    def set_tasks(self, tasks):
+        """Show the first running background job in the status bar (MainWindow.set_task)."""
+        self._tasks = [t for t in (tasks or []) if isinstance(t, dict) and t.get("text")]
+        if self._tasks:
+            t = self._tasks[0]
+            more = "  (+%d more)" % (len(self._tasks) - 1) if len(self._tasks) > 1 else ""
+            self.task_btn.setText(t["text"] + more)
+            self.task_btn.setToolTip("\n\n".join(
+                x["text"] + ("\n" + x["tip"] if x.get("tip") else "") for x in self._tasks)
+                + "\n\nClick to show the progress window.")
+        self.task_btn.setVisible(bool(self._tasks))
+
+    def _task_clicked(self):
+        tasks = getattr(self, "_tasks", [])
+        dlg = tasks[0].get("dialog") if tasks else None
+        if dlg is not None:
+            try:
+                dlg.show()
+                dlg.raise_()
+                dlg.activateWindow()
+            except RuntimeError:                  # closed meanwhile
+                pass
 
     def _tidy_clicked(self):
         items = getattr(self, "_tidy", [])

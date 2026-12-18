@@ -2,6 +2,20 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-18 — v6.8: Tidy up progress in the status bar
+
+Sam: "is there some kind of notification or status bar on what it's doing".
+- MainWindow.tasks {key: {text, tip, dialog}} + `set_task(key, text|None, tip, dialog)` pushes
+  to every ExplorerWindow.set_tasks (new windows read ctl.tasks in _build). Explorer status bar
+  `task_btn` (#TaskStatus, accent bold): first task's text (+N more), tooltip with tips, click
+  → dialog.show/raise. Key "merge" used by `_merge_leftover` (compare: counting / NN%) and
+  `_run_merge` (bytes, %, "Waiting for uploads" while room() waits; tip = current file).
+- `BackgroundProgress(QProgressDialog)`: closeEvent/reject only hide (the job goes on); Cancel
+  still emits canceled; `finish()` really closes. HIDE_NOTE appended to the labels.
+- notify() at merge start and end (end existed), and when a compare finishes while the
+  parent isn't the active window.
+- Test: test_gui_nav TaskStatusTest. Other long jobs could use set_task too (not done).
+
 ## 2026-12-18 — v6.7: Tidy up → Merge on huge cloud drives
 
 Sam: "tidy up function still not working on the huge share" (no details; the FileRun share is

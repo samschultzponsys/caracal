@@ -17,8 +17,8 @@ from PySide6.QtGui import (QAction, QBrush, QColor, QDesktopServices, QIcon, QKe
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout,
     QHeaderView, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QPlainTextEdit,
-    QPushButton, QStackedWidget, QStyle, QSystemTrayIcon, QTabWidget, QToolBar, QTreeWidget,
-    QTreeWidgetItem, QVBoxLayout, QWidget,
+    QProgressDialog, QPushButton, QStackedWidget, QStyle, QSystemTrayIcon, QTabWidget, QToolBar,
+    QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from caracal import APP_NAME, __version__
@@ -100,6 +100,39 @@ def _icon(widget, theme_name, fallback):
 MERGE_MARGIN = 2 * 1024 ** 3     # left free on this computer while a merge fills an upload cache
 
 
+HIDE_NOTE = ("\n\nYou can close this window: it keeps going, and Explorer's status bar "
+             "shows how far it is.")
+
+
+def parent_visible(w):
+    try:
+        return w is not None and w.isVisible() and w.isActiveWindow()
+    except RuntimeError:
+        return False
+
+
+class BackgroundProgress(QProgressDialog):
+    """A progress window that closing (✕ or Esc) only hides: the job goes on and is shown in
+    Explorer's status bar. Cancel still stops it."""
+
+    def closeEvent(self, e):
+        if getattr(self, "_finished", False):
+            super().closeEvent(e)
+            return
+        e.ignore()
+        self.hide()
+
+    def reject(self):
+        if getattr(self, "_finished", False):
+            super().reject()
+        else:
+            self.hide()
+
+    def finish(self):
+        self._finished = True
+        self.close()
+
+
 class MainWindow(QMainWindow):
     def __init__(self, start_in_tray=False, search=None):
         super().__init__()
@@ -126,6 +159,7 @@ class MainWindow(QMainWindow):
         self._dup_notified = set()
         self.duplicates = []
         self.tidy_items = []
+        self.tasks = {}          # key -> {"text", "tip", "dialog"}: shown in Explorer's status bar
         self._health_last = {}
         self._offline_running = False
         self._offline_last = 0.0
@@ -867,7 +901,6 @@ class MainWindow(QMainWindow):
     def _merge_leftover(self, item, parent):
         """Tidy up → Merge: compare the leftover folder with its drive, copy what's missing or
         different, then (unless asked not to) move the folder to the Trash."""
-        from PySide6.QtWidgets import QProgressDialog
         from caracal import duplicates
         src, loc = item["path"], item["loc"]
         dst = loc.mount_point
@@ -875,7 +908,7 @@ class MainWindow(QMainWindow):
         label = "~" + src[len(home):] if src.startswith(home + "/") else src
         state = {"stop": False, "done": 0, "total": 0}
         text = "Comparing %s with %s…" % (label, loc.name)
-        wait = QProgressDialog(text, "Cancel", 0, 0, parent)
+        wait = BackgroundProgress(text, "Cancel", 0, 0, parent)
         wait.setWindowTitle("Tidy up")
         wait.setMinimumDuration(300)
         wait.canceled.connect(lambda: state.update(stop=True))
@@ -885,17 +918,28 @@ class MainWindow(QMainWindow):
                 wait.setMaximum(state["total"])
                 wait.setValue(min(state["done"], state["total"]))
                 wait.setLabelText("%s\n%s of %s files compared. Nothing is changed until you "
-                                  "confirm." % (text, format(state["done"], ","),
-                                                format(state["total"], ",")))
+                                  "confirm.%s" % (text, format(state["done"], ","),
+                                                  format(state["total"], ","), HIDE_NOTE))
+                self.set_task("merge", "⟳ Comparing with %s · %d%%" % (
+                    loc.name, 100 * state["done"] // max(1, state["total"])),
+                    "%s of %s files compared." % (format(state["done"], ","),
+                                                  format(state["total"], ",")), wait)
             else:
-                wait.setLabelText("%s\nCounting files…" % text)
+                wait.setLabelText("%s\nCounting files…%s" % (text, HIDE_NOTE))
+                self.set_task("merge", "⟳ Comparing with %s · counting files" % loc.name,
+                              text, wait)
         timer = QTimer(wait)
         timer.timeout.connect(tick)
         timer.start(250)
+        tick()
 
         def planned(plan, err):
             timer.stop()
-            wait.close()
+            wait.finish()
+            self.set_task("merge", None)
+            if not state["stop"] and not err and not parent_visible(parent):
+                self.notify("Finished comparing %s with %s. Have a look at what would be "
+                            "copied." % (label, loc.name))
             if state["stop"] or isinstance(err, InterruptedError):
                 return
             if err:
@@ -1050,14 +1094,13 @@ class MainWindow(QMainWindow):
         return room
 
     def _run_merge(self, item, plan, label, parent, trash_after):
-        from PySide6.QtWidgets import QProgressDialog
         from caracal import duplicates
         from caracal.explorer import fileops
         from caracal import user_mounts as _um
         from caracal.model import format_size
         src, loc = item["path"], item["loc"]
         state = {"stop": False, "done": 0, "total": max(1, plan["bytes"]), "file": "", "note": ""}
-        prog = QProgressDialog("Copying to %s…" % loc.name, "Cancel", 0, 1000, parent)
+        prog = BackgroundProgress("Copying to %s…" % loc.name, "Cancel", 0, 1000, parent)
         prog.setWindowTitle("Merge into %s" % loc.name)
         prog.setMinimumDuration(300)
         prog.setMinimumWidth(520)
@@ -1066,11 +1109,19 @@ class MainWindow(QMainWindow):
 
         def tick():
             prog.setValue(int(1000 * state["done"] / state["total"]))
-            prog.setLabelText("Copying to %s… %s of %s\n%s" % (
+            prog.setLabelText("Copying to %s… %s of %s\n%s%s" % (
                 loc.name, format_size(state["done"]), format_size(plan["bytes"]),
-                state["note"] or state["file"]))
+                state["note"] or state["file"], HIDE_NOTE))
+            pct = 100 * state["done"] // state["total"]
+            self.set_task("merge", "⟳ %s into %s · %s of %s (%d%%)" % (
+                "Waiting for uploads, merging" if state["note"] else "Merging", loc.name,
+                format_size(state["done"]), format_size(plan["bytes"]), pct),
+                state["note"] or state["file"], prog)
         timer.timeout.connect(tick)
         timer.start(250)
+        tick()
+        self.notify("Merging %s into %s (%s). Progress is in Explorer's status bar; you'll get "
+                    "a notification when it's done." % (label, loc.name, format_size(plan["bytes"])))
         cloud = loc.kind in _um.RCLONE_KINDS
         room = self._cache_room(loc, state) if cloud and loc.spec.get("vfs_full", True) else None
 
@@ -1087,7 +1138,8 @@ class MainWindow(QMainWindow):
 
         def done(res, err):
             timer.stop()
-            prog.close()
+            prog.finish()
+            self.set_task("merge", None)
             self.check_tidy(notify=False)
             if isinstance(err, InterruptedError):
                 QMessageBox.information(parent, "Merge into %s" % loc.name,
@@ -1451,6 +1503,20 @@ class MainWindow(QMainWindow):
     def show_mount_check(self):
         from caracal.mountcheck_dialog import MountCheckDialog
         MountCheckDialog(self, self.dialog_parent()).exec()
+
+    def set_task(self, key, text=None, tip="", dialog=None):
+        """A long job's line in every Explorer window's status bar (None clears it)."""
+        if text is None:
+            if self.tasks.pop(key, None) is None:
+                return
+        else:
+            self.tasks[key] = {"text": text, "tip": tip, "dialog": dialog}
+        for w in list(self.explorers):
+            if hasattr(w, "set_tasks"):
+                try:
+                    w.set_tasks(list(self.tasks.values()))
+                except RuntimeError:
+                    pass
 
     def notify(self, message, warning=False, timeout=6000):
         """Desktop notification through the tray, or notify-send when there is no tray."""

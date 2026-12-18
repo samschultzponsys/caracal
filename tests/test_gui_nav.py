@@ -582,6 +582,34 @@ class ScrollTopTest(unittest.TestCase):
         w.close()
 
 
+class TaskStatusTest(unittest.TestCase):
+    def test_status_bar_shows_job_and_window_hides_not_cancels(self):
+        from caracal.explorer.window import ExplorerWindow
+        from caracal.mainwindow import BackgroundProgress
+        root = tempfile.mkdtemp(dir=_TMP.name)
+        _fake_drive(root)
+        w = ExplorerWindow(_Ctl(), root)
+        w.show()
+        cancelled = []
+        prog = BackgroundProgress("Copying…", "Cancel", 0, 100, w)
+        prog.canceled.connect(lambda: cancelled.append(1))
+        prog.show()
+        prog.close()                          # ✕ only hides it; the job goes on
+        self.assertFalse(prog.isVisible())
+        self.assertEqual(cancelled, [])
+        w.set_tasks([{"text": "⟳ Merging into Spazcat Drive · 1 GB of 9 GB (11%)",
+                      "tip": "a/b.bin", "dialog": prog}])
+        self.assertTrue(w.task_btn.isVisible())
+        self.assertIn("Merging", w.task_btn.text())
+        w.task_btn.click()                    # brings the window back
+        self.assertTrue(prog.isVisible())
+        w.set_tasks([])
+        self.assertFalse(w.task_btn.isVisible())
+        prog.finish()
+        self.assertFalse(prog.isVisible())
+        w.close()
+
+
 class CommandSearchTest(unittest.TestCase):
     def test_palette(self):
         from caracal.explorer.palette import CommandPalette

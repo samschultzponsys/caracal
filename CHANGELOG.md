@@ -2,6 +2,15 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [6.8] - 2026-12-18
+
+### Added
+- **See what Tidy up is doing.** While it compares or merges, every Explorer window's status bar shows it, for example "⟳ Merging into Spazcat Drive · 12 GB of 150 GB (8%)", or "Waiting for uploads…" while the upload catches up. Hover for the file it's on; click to bring the progress window back.
+- A notification when a merge starts and when it's done, and when a long compare finishes while you're elsewhere.
+
+### Changed
+- Closing the compare or merge progress window (✕ or Esc) now only hides it; the job keeps going. Cancel still stops it.
+
 ## [6.7] - 2026-12-18
 
 ### Fixed

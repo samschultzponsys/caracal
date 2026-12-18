@@ -1,3 +1,10 @@
+caracal (6.8) unstable; urgency=medium
+
+  * Tidy up shows its progress in Explorer's status bar and notifies; closing the
+    progress window hides it instead of cancelling.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Fri, 18 Dec 2026 15:00:00 +0000
+
 caracal (6.7) unstable; urgency=medium
 
   * Tidy up merge works on huge cloud drives (paced by the upload cache, retries,
