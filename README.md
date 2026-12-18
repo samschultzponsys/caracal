@@ -742,6 +742,11 @@ for text files**. Turn the Explorer behaviour off in Preferences → Features �
 **Tabs** are off by default: every file gets its own window, like Notepad. Turn them on
 in View → Tabs (or Preferences → Features → Notepad) and files open as tabs in one window.
 
+Notepad windows get **their own taskbar button**, apart from Caracal's Explorer windows
+(Linux on Wayland and X11, and Windows; pinning the Caracal Notepad shortcut collects them).
+To group them with Caracal again: Preferences → Features → Notepad → **Notepad gets its own
+taskbar button**.
+
 **Colours and mistakes.** The kind of file is picked from its name, or from what's in it
 for `.txt` files and new documents (Format → Language to choose it yourself). JSON, YAML,
 Markdown and common code and config files are coloured. JSON, YAML, XML, TOML and Python

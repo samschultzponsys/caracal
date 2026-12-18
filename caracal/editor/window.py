@@ -744,6 +744,15 @@ class NotepadWindow(QMainWindow):
             self.resize(900, 640)
         self._apply_tabs()
 
+    def setVisible(self, visible):
+        """The first show gives the window Notepad's own taskbar button (editor.taskbar)."""
+        if visible and not getattr(self, "_own_taskbar", False):
+            self._own_taskbar = True
+            from caracal.editor import taskbar
+            taskbar.show_as_notepad(self, lambda: super(NotepadWindow, self).setVisible(True))
+            return
+        super().setVisible(visible)
+
     # building -----------------------------------------------------------------------------
     def _build_status(self):
         sb = self.statusBar()

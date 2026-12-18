@@ -110,3 +110,40 @@ class NotepadTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OwnTaskbarTest(unittest.TestCase):
+    def tearDown(self):
+        QSettings("caracal", "caracal").remove("features/notepad_own_taskbar")
+        W.close_all()
+
+    def test_notepad_id_only_while_first_shown(self):
+        from PySide6.QtGui import QGuiApplication
+        from caracal.editor import taskbar
+        QGuiApplication.setDesktopFileName("com.spazcat.Caracal")
+        seen = []
+        orig = taskbar.show_as_notepad
+
+        def spy(window, show):
+            orig(window, lambda: (seen.append(QGuiApplication.desktopFileName()), show()))
+        taskbar.show_as_notepad = spy
+        try:
+            w = W.new_window()
+            w.show()
+        finally:
+            taskbar.show_as_notepad = orig
+        self.assertEqual(seen, [taskbar.APP_ID])
+        self.assertEqual(QGuiApplication.desktopFileName(), "com.spazcat.Caracal")
+        self.assertTrue(w.isVisible())
+        w.hide()
+        w.show()                                   # later shows keep the window as it is
+        self.assertTrue(w.isVisible())
+
+    def test_off_keeps_caracal_id(self):
+        from PySide6.QtGui import QGuiApplication
+        from caracal.editor import taskbar
+        QSettings("caracal", "caracal").setValue("features/notepad_own_taskbar", False)
+        QGuiApplication.setDesktopFileName("com.spazcat.Caracal")
+        seen = []
+        taskbar.show_as_notepad(None, lambda: seen.append(QGuiApplication.desktopFileName()))
+        self.assertEqual(seen, ["com.spazcat.Caracal"])

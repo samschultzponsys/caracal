@@ -54,6 +54,10 @@ FEATURES = (
             "Open indexed network folders instantly from the index",
             "Shows the index's copy while the live listing loads."),
     # files and folders
+    Feature("features/notepad_own_taskbar", "Notepad", "Notepad gets its own taskbar button",
+            "Notepad windows show up on the taskbar (and in Alt+Tab grouping) as Caracal "
+            "Notepad, apart from Caracal's Explorer windows. Off: they're grouped with Caracal. "
+            "Applies to Notepad windows opened after the change."),
     Feature("features/scroll_top", "Views and previews", "Jump-to-top button on scrolled lists",
             "Once the navigation pane or the file list is scrolled down, a wide bar with an "
             "up arrow across its top takes you back to the top."),

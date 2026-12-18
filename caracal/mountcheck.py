@@ -7,7 +7,6 @@ handle", or one that never answers — breaks anything that walks the folder tre
 sandbox setup does that for every app, so one dead mount can stop all Flatpak apps from
 opening. No Qt imports; every check runs with a timeout."""
 
-import concurrent.futures
 import errno
 import os
 import re
@@ -68,8 +67,8 @@ def check(timeout=6):
     mounts = network_mounts()
     if not mounts:
         return []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-        results = list(pool.map(lambda m: _probe(m["path"], timeout), mounts))
+    from caracal.threads import map_threads
+    results = map_threads(lambda m: _probe(m["path"], timeout), mounts, 8)
     for m, (status, msg) in zip(mounts, results):
         m["status"], m["message"] = status, msg
     return mounts

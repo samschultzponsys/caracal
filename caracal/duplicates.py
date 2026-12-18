@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 
 from caracal import paths as pth
 from caracal import fsinfo, user_mounts
+from caracal.threads import Lister as _Lister
 
 
 def host_of(text):
@@ -442,7 +443,6 @@ def plan_merge(src, dst, should_stop=lambda: False, progress=lambda done, total:
     are kept); same = already there (or kept by an earlier merge); skipped = links and special
     files, which are left alone; unread = in drive folders that couldn't be listed (left in
     the folder, never guessed)."""
-    from concurrent.futures import ThreadPoolExecutor
     plan = {"copy": [], "differ": [], "same": [], "skipped": [], "unread": [], "bytes": 0}
     groups = []                                     # (rel_dir, [(name, size, mtime)])
     total = 0
@@ -476,13 +476,10 @@ def plan_merge(src, dst, should_stop=lambda: False, progress=lambda done, total:
         rel_dir, _mine = group
         return _list_dir(os.path.join(dst, rel_dir))
 
-    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        futures = []
-        for g in groups:
-            futures.append(pool.submit(look, g))
-        for (rel_dir, mine), fut in zip(groups, futures):
+    with _Lister(look, groups, workers) as lister:
+        for i, (rel_dir, mine) in enumerate(groups):
             try:
-                listing = fut.result()
+                listing = lister.result(i)
             except InterruptedError:
                 raise
             except OSError:
@@ -508,8 +505,6 @@ def plan_merge(src, dst, should_stop=lambda: False, progress=lambda done, total:
             done += len(mine)
             progress(done, total)
             if should_stop():
-                for f in futures:
-                    f.cancel()
                 raise InterruptedError
     for k in ("copy", "differ", "same", "skipped", "unread"):
         plan[k].sort()

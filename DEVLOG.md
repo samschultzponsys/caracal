@@ -2,6 +2,26 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-18 — v7.0: Notepad taskbar button; 'lazy_import' fix
+
+- Sam (screenshot): Tidy up → "Couldn't compare the folders: 'lazy_import' object is not
+  callable". Not our code: `from concurrent.futures import ThreadPoolExecutor` inside
+  plan_merge, run on a worker thread, gave back an unresolved lazy-import object (newer Python's
+  lazy imports; concurrent.futures loads ThreadPoolExecutor lazily). New caracal/threads.py
+  (Lister, map_threads: plain threading, ordered results) now backs duplicates.plan_merge and
+  mountcheck.check. explorer/model.py and convertui.py still import ThreadPoolExecutor at module
+  level on the main thread (works so far); move them to caracal.threads if they ever break.
+  Not reproduced here (container has Python ≤3.13). Ask Sam to retry Tidy up on 7.0.
+- Sam: Notepad instances should be their own thing on the taskbar. caracal/editor/taskbar.py:
+  NotepadWindow.setVisible's first show runs with QGuiApplication.desktopFileName swapped to
+  com.spazcat.Caracal.Notepad (Wayland xdg app_id + KDE _KDE_NET_WM_DESKTOP_FILE are taken
+  from it when the native window/shell surface is made), sets WM_CLASS caracal-notepad via
+  Xlib ctypes on X11, and the window's AppUserModelID Spazcat.Caracal.Notepad on Windows
+  (SHGetPropertyStoreForWindow). Notepad .desktop StartupWMClass=caracal-notepad; installer
+  shortcuts carry AppUserModelIDs. Feature features/notepad_own_taskbar (default on). Not
+  checked on a real desktop: GNOME matches by app_id/.desktop, so it should show the Notepad
+  icon there; KDE too.
+
 ## 2026-12-18 — v6.9: the real Tidy up → Merge bug
 
 Sam: "it popped up in the bottom bar for a second 'comparing' then went away". Reproduced

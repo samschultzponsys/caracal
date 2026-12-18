@@ -56,8 +56,8 @@ Type: filesandordirs; Name: "{app}\_internal"
 Source: "..\..\dist\Caracal\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\Caracal"; Filename: "{app}\Caracal.exe"; Comment: "File explorer and network drives"
-Name: "{autoprograms}\Caracal Notepad"; Filename: "{app}\Caracal.exe"; Parameters: "--edit"; Comment: "Text editor"
+Name: "{autoprograms}\Caracal"; Filename: "{app}\Caracal.exe"; Comment: "File explorer and network drives"; AppUserModelID: "Spazcat.Caracal"
+Name: "{autoprograms}\Caracal Notepad"; Filename: "{app}\Caracal.exe"; Parameters: "--edit"; Comment: "Text editor"; AppUserModelID: "Spazcat.Caracal.Notepad"
 Name: "{autodesktop}\Caracal"; Filename: "{app}\Caracal.exe"; Tasks: desktopicon
 
 [Run]

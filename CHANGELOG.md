@@ -2,6 +2,14 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [7.0] - 2026-12-18
+
+### Added
+- **Notepad has its own taskbar button.** Caracal Notepad windows are no longer grouped with Caracal's Explorer windows on the taskbar (Linux on Wayland and X11, and Windows). Pin Caracal Notepad and its windows collect there. Turn it off in Preferences → Features → Notepad → "Notepad gets its own taskbar button".
+
+### Fixed
+- **Tidy up: "Couldn't compare the folders: 'lazy_import' object is not callable".** The compare (and Tools → Check network mounts) no longer uses the part of Python that newer Python versions broke this way.
+
 ## [6.9] - 2026-12-18
 
 ### Fixed
