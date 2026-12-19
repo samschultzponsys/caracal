@@ -209,6 +209,47 @@ style.qss    Extra Qt stylesheet rules, applied after the built-in style.
 """
 
 
+# Slots the "Folder icons" dialog (Settings → Explorer) lets you replace with your own picture.
+FOLDER_SLOTS = ("home", "this-pc", "desktop", "documents", "downloads", "music", "pictures",
+                "videos", "folder", "drive", "drive-removable", "drive-network", "network",
+                "trash", "quick-access")
+ICON_FILE_EXTS = (".svg", ".png", ".ico", ".xpm")
+
+
+def custom_icon_file(slot):
+    """The picture in the theme folder that replaces `slot`, or None."""
+    for ext in ICON_FILE_EXTS:
+        p = os.path.join(theme_dir(), "icons", slot + ext)
+        if os.path.isfile(p):
+            return p
+    return None
+
+
+def set_custom_icon(slot, source):
+    """Copy `source` (.svg/.png/.ico/.xpm) into the theme folder as `slot`'s icon."""
+    import shutil
+    ext = os.path.splitext(source)[1].lower()
+    if ext not in ICON_FILE_EXTS:
+        raise ValueError("Use an .svg, .png, .ico or .xpm picture.")
+    if QIcon(source).isNull():
+        raise ValueError("That file isn't a picture Caracal can read.")
+    clear_custom_icon(slot)
+    d = os.path.join(ensure_theme_dir(), "icons")
+    dest = os.path.join(d, slot + ext)
+    shutil.copyfile(source, dest)
+    return dest
+
+
+def clear_custom_icon(slot):
+    """Remove `slot`'s own picture, so the system icon theme's is used again."""
+    for ext in ICON_FILE_EXTS:
+        p = os.path.join(theme_dir(), "icons", slot + ext)
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+
+
 def ensure_theme_dir():
     d = theme_dir()
     for sub in ("icons", "fonts"):
@@ -342,6 +383,9 @@ class Theme:
                 icon = QIcon.fromTheme(name)
                 if not icon.isNull():
                     break
+        if icon.isNull() and slot in FOLDER_SLOTS and slot != "folder":
+            # an icon theme without a Downloads / Music / … icon: a plain folder, not a file
+            icon = self.icon("folder")
         if icon.isNull():
             style = QApplication.style()
             fallback = {"folder": QStyle.SP_DirIcon, "file": QStyle.SP_FileIcon,

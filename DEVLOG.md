@@ -2,6 +2,28 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-19 — v8.0: folder titles/icons, reopen last folder
+
+Sam (screenshot of the Windows taskbar: "Local Disk (Z:) - Car…" next to Explorer's
+"Downloads"): titles should be just the folder, icons should match it, plus an option to
+open to the last directory (default off).
+- Titles: Qt's QPlatformWindow::formatWindowTitle appends " — <applicationDisplayName>"
+  when a title reaches the window system (setWindowTitle, and creating the native window on
+  show). Changing the display name later does NOT retitle (checked on Xvfb/xcb). So
+  `icons.plain_titles` clears the display name only around ExplorerWindow.set_title and
+  ExplorerWindow.setVisible; the tray/notifications keep "Caracal". Setting
+  `explorer/title_app_name` (False). The controllers' apply_explorer_settings re-set titles.
+- Icons: `widgets.location_icon(loc, root_map)` — pseudo pages, drive roots (nav root_map),
+  home, XDG/known user dirs (Windows: look.known_folder_icon first), else "folder". Used for
+  tabs and update_window_icon (only when App icon is "Caracal"; a chosen app icon still wins).
+  Theme.icon: a missing folder-type slot falls back to the folder icon (was SP_FileIcon).
+- Folder icons dialog (explorer/dialogs.FolderIconsDialog, from Settings → Explorer):
+  theme.FOLDER_SLOTS, set_custom_icon/clear_custom_icon copy into the theme folder's icons/.
+- Reopen: `explorer/reopen_last` (False), `explorer/last_location` saved on every _show by
+  non-embedded windows; checked with fsinfo.call (0.3 s) so a dead share can't hang startup.
+- Wayland caveat: most compositors use the desktop file's icon, not per-window icons.
+- Tests: tests/test_gui_nav.WindowTitleIconTest.
+
 ## 2026-12-18 — v7.9: big folders don't freeze while loading
 
 - DirModel._partial re-sorted and reset the whole model every 0.25 s while a folder loaded

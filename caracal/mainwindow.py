@@ -2138,6 +2138,7 @@ class MainWindow(QMainWindow):
             pass
         for w in list(self.explorers):
             w.update_window_icon()
+            w.set_title(w.windowTitle())     # "Add “Caracal” to window titles" may have changed
             w.apply_appearance()
             w.apply_layout()
             w._apply_hidden()

@@ -59,6 +59,43 @@ def location_label(loc):
     return pth.name(loc) or loc
 
 
+USER_DIR_SLOTS = {"user-desktop": "desktop", "folder-download": "downloads",
+                  "folder-documents": "documents", "folder-pictures": "pictures",
+                  "folder-music": "music", "folder-videos": "videos"}
+
+
+def location_icon(loc, root_map=None):
+    """The icon of the folder `loc` itself, as Windows Explorer shows it in the taskbar and
+    on tabs: This PC, Home, Downloads, Music, … and drives get their own icon; any other
+    folder (also one inside Downloads) a plain folder. root_map is NavPane.root_map
+    ({mount point: (label, icon slot)})."""
+    t = theme.get()
+    if loc in PSEUDO:
+        return t.icon(PSEUDO[loc][1])
+    try:
+        for mp, (_label, slot) in (root_map or {}).items():
+            if mp == loc or pth.same(mp, loc):
+                return t.icon(slot)
+        home = os.path.expanduser("~")
+        if pth.same(loc, home):
+            return t.icon("home")
+        from caracal.explorer import places
+        for _n, p, icon in places.user_dirs():
+            if pth.same(p, loc):
+                slot = USER_DIR_SLOTS.get(icon, "folder")
+                if pth.WINDOWS and not t._file(slot):
+                    from caracal.win import look
+                    own = look.known_folder_icon(loc)
+                    if own is not None and not own.isNull():
+                        return own
+                return t.icon(slot)
+        if pth.is_root(loc):
+            return t.icon("drive")
+    except Exception:
+        pass
+    return t.icon("folder")
+
+
 # --------------------------------------------------------------------------
 # breadcrumb address bar
 # --------------------------------------------------------------------------

@@ -8,7 +8,7 @@ from PySide6.QtCore import QRectF
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QApplication, QStyle
 
-from caracal import APP_ID
+from caracal import APP_ID, APP_NAME
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 # Installed location first, then the source checkout.
@@ -127,6 +127,42 @@ def override_desktop_text(text, icon_path):
             out.append("Icon=" + icon_path)
         out.append(OVERRIDE_MARK)
     return "\n".join(out) + "\n"
+
+
+def title_app_name_on(settings=None):
+    """Settings → Explorer → "Add “Caracal” to Explorer window titles" (off by default)."""
+    v = (settings or _settings()).value("explorer/title_app_name", False)
+    return v if isinstance(v, bool) else str(v).lower() in ("true", "1")
+
+
+class plain_titles:
+    """Qt adds " — Caracal" (the app's display name) to a window's title when the title is
+    handed to the window system: when it's set, and when the window is first shown. Inside
+    this block it doesn't, so an Explorer window is just "Downloads" in the taskbar, like
+    File Explorer. The display name stays for everything else (tray, notifications)."""
+
+    def __init__(self, on=True):
+        self.on = on
+        self.name = None
+
+    def __enter__(self):
+        if self.on and QApplication.instance() is not None:
+            self.name = QApplication.applicationDisplayName()
+            QApplication.setApplicationDisplayName("")
+        return self
+
+    def __exit__(self, *exc):
+        if self.name is not None:
+            QApplication.setApplicationDisplayName(self.name or APP_NAME)
+        return False
+
+
+def set_plain_title(widget, title, settings=None):
+    """widget.setWindowTitle(title), without " — Caracal" unless that setting is on."""
+    with plain_titles(not title_app_name_on(settings)):
+        if widget.windowTitle() == title:
+            widget.setWindowTitle(title + " ")    # the same title again would be ignored
+        widget.setWindowTitle(title)
 
 
 def apply_app_icon(settings=None):

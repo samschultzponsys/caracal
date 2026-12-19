@@ -102,8 +102,9 @@ class ExplorerWindow(QMainWindow):
             self.restoreGeometry(geo)
         self._build()
         self.apply_appearance()
-        start = location or ("caracal:thispc" if explorer_setting(self.settings, "start", "home")
-                             == "thispc" else "caracal:home")
+        start = location or (None if embedded else self._last_location()) or \
+            ("caracal:thispc" if explorer_setting(self.settings, "start", "home")
+             == "thispc" else "caracal:home")
         self.new_tab(start)
         ctl.drive_listeners.append(self._drives_changed)
         self._drives_inflight = self._drives_again = False
@@ -997,12 +998,64 @@ class ExplorerWindow(QMainWindow):
                            for p in self.nav.pinned]
         self._drives_changed()
 
+    def set_title(self, title):
+        """The window's title (taskbar name): just the folder, like File Explorer, unless
+        Settings → Explorer → "Add “Caracal” to Explorer window titles" is on."""
+        from caracal import icons
+        if self.embedded:
+            self.setWindowTitle(title)
+        else:
+            icons.set_plain_title(self, title, self.settings)
+
+    def setVisible(self, visible):
+        # Qt formats the title again when it first makes the native window (on show).
+        if visible and not self.embedded:
+            from caracal import icons
+            with icons.plain_titles(not icons.title_app_name_on(self.settings)):
+                super().setVisible(visible)
+        else:
+            super().setVisible(visible)
+
+    def refresh_location_icons(self):
+        """Redo the navigation pane, tab and window icons (after Folder icons changed)."""
+        from caracal.explorer.widgets import location_icon
+        self._rebuild_nav()
+        for i, t in enumerate(self.tabs_state):
+            if t.get("loc"):
+                self.tabbar.setTabIcon(i, location_icon(t["loc"], self.nav.root_map))
+        self.update_window_icon()
+        if self.other is not None:
+            self.other.refresh_location_icons()
+
+    def _last_location(self):
+        """The folder the last Explorer window showed, when Settings → Explorer → "Reopen the
+        last folder" is on and that folder is still there (a share that doesn't answer
+        quickly is skipped: the window opens at the usual start page instead)."""
+        if not explorer_setting(self.settings, "reopen_last", False):
+            return None
+        loc = self.settings.value("explorer/last_location", "") or ""
+        if not isinstance(loc, str) or not loc:
+            return None
+        if loc in PSEUDO:
+            return loc if loc != "trash:" else None
+        if not pth.is_fs(loc):
+            return None
+        ok = fsinfo.call(lambda p: os.path.isdir(p), loc, default=False, timeout=0.3,
+                         mark_dead=False)
+        return loc if ok is True else None
+
     def update_window_icon(self):
-        """Explorer windows show a folder like Windows does, unless an app icon was chosen
+        """Explorer windows show the open folder's icon like Windows does (Downloads, This
+        PC, a drive, …; the taskbar shows it too), unless an app icon was chosen
         (Preferences → Appearance → App icon); then they use that."""
         from caracal import icons
+        if self.embedded:
+            return
         if icons.app_icon_choice(self.settings) == "caracal":
-            self.setWindowIcon(theme.get().icon("folder"))
+            from caracal.explorer.widgets import location_icon
+            loc = (self.current_location() if hasattr(self, "tabbar") and
+                   hasattr(self, "tabs_state") else None) or "caracal:home"
+            self.setWindowIcon(location_icon(loc, getattr(getattr(self, "nav", None), "root_map", None)))
         else:
             self.setWindowIcon(icons.app_icon(self.settings))
 
@@ -1194,9 +1247,12 @@ class ExplorerWindow(QMainWindow):
         label = self._label(loc)
         self.tabbar.setTabText(i, label)
         self.tabbar.setTabToolTip(i, loc)
-        self.tabbar.setTabIcon(i, theme.get().icon(PSEUDO[loc][1]) if loc in PSEUDO
-                               else theme.get().icon("folder"))
-        self.setWindowTitle(label)
+        from caracal.explorer.widgets import location_icon
+        self.tabbar.setTabIcon(i, location_icon(loc, getattr(self.nav, "root_map", None)))
+        self.set_title(label)
+        self.update_window_icon()
+        if not self.embedded and loc:
+            self.settings.setValue("explorer/last_location", loc)
         self.address.set_location(loc)
         self.back_btn.setEnabled(t["index"] > 0)
         self.fwd_btn.setEnabled(t["index"] < len(t["history"]) - 1)
@@ -1871,6 +1927,7 @@ class ExplorerWindow(QMainWindow):
             self.nav.saved_searches = searches
             self._rebuild_nav()
             loc = self.current_location()
+            self.update_window_icon()   # a drive's own icon, now that the drives are known
             if loc in ("caracal:thispc", "caracal:network") and not self.searching:
                 self._show_page(loc)
 

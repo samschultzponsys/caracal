@@ -975,5 +975,108 @@ class HistoryAndTabsTest(unittest.TestCase):
         w2.close()
 
 
+
+class WindowTitleIconTest(unittest.TestCase):
+    """8.0: reopen the last folder (off by default), titles without " — Caracal", the open
+    folder's own icon on the window and tab, and your own folder icons."""
+
+    def setUp(self):
+        QApplication.setApplicationDisplayName("Caracal")
+        s = QSettings("caracal", "caracal")
+        for k in ("explorer/reopen_last", "explorer/last_location", "explorer/title_app_name"):
+            s.remove(k)
+
+    def test_reopen_last_folder(self):
+        from caracal.explorer.window import ExplorerWindow
+        root = tempfile.mkdtemp(dir=_TMP.name)
+        ctl = _Ctl()
+        w = ExplorerWindow(ctl, None)
+        w.go(root)
+        self.assertEqual(ctl.settings.value("explorer/last_location"), root)
+        w.close()
+        w2 = ExplorerWindow(ctl, None)            # off by default: the usual start page
+        self.assertEqual(w2.current_location(), "caracal:home")
+        w2.close()
+        self.assertEqual(ctl.settings.value("explorer/last_location"), "caracal:home")
+        ctl.settings.setValue("explorer/reopen_last", True)
+        w2 = ExplorerWindow(ctl, None)
+        w2.go(root)
+        w2.close()
+        w3 = ExplorerWindow(ctl, None)
+        self.assertEqual(w3.current_location(), root)
+        w3.close()
+        ctl.settings.setValue("explorer/last_location", os.path.join(root, "gone"))
+        w4 = ExplorerWindow(ctl, None)            # not there any more: start page
+        self.assertEqual(w4.current_location(), "caracal:home")
+        w4.close()
+
+    def test_title_is_just_the_folder(self):
+        from caracal import icons
+        from caracal.explorer.window import ExplorerWindow
+        root = tempfile.mkdtemp(dir=_TMP.name)
+        w = ExplorerWindow(_Ctl(), root)
+        w.show()
+        self.assertEqual(w.windowTitle(), os.path.basename(root))
+        # the app's display name is only cleared while the title is handed over
+        self.assertEqual(QApplication.applicationDisplayName(), "Caracal")
+        seen = []
+        orig = QApplication.setApplicationDisplayName
+        try:
+            QApplication.setApplicationDisplayName = staticmethod(
+                lambda n: (seen.append(n), orig(n)))
+            icons.set_plain_title(w, "Downloads", w.settings)
+            self.assertEqual(seen, ["", "Caracal"])
+            seen.clear()
+            w.settings.setValue("explorer/title_app_name", True)
+            icons.set_plain_title(w, "Music", w.settings)
+            self.assertEqual(seen, [])           # the setting on: Qt adds " — Caracal"
+        finally:
+            QApplication.setApplicationDisplayName = orig
+        self.assertEqual(w.windowTitle(), "Music")
+        w.close()
+
+    def test_folder_icons(self):
+        from PySide6.QtGui import QIcon
+        from caracal.explorer import theme
+        from caracal.explorer.widgets import location_icon
+        home = os.path.expanduser("~")
+        dl = os.path.join(home, "Downloads")
+        os.makedirs(os.path.join(dl, "sub"), exist_ok=True)
+        t = theme.reload()
+        self.assertEqual(location_icon(dl).cacheKey(), t.icon("downloads").cacheKey())
+        self.assertEqual(location_icon(os.path.join(dl, "sub")).cacheKey(),
+                         t.icon("folder").cacheKey())
+        self.assertEqual(location_icon(home).cacheKey(), t.icon("home").cacheKey())
+        self.assertEqual(location_icon("caracal:thispc").cacheKey(), t.icon("this-pc").cacheKey())
+        if all(QIcon.fromTheme(n).isNull() for n in theme.ICON_SLOTS["music"][1]):
+            # no Music icon in the icon theme: a folder, not a blank file
+            self.assertEqual(t.icon("music").cacheKey(), t.icon("folder").cacheKey())
+        img = QImage(16, 16, QImage.Format_ARGB32)
+        img.fill(QColor("red"))
+        png = os.path.join(_TMP.name, "mine.png")
+        img.save(png)
+        theme.set_custom_icon("downloads", png)
+        try:
+            self.assertTrue(theme.custom_icon_file("downloads").endswith("downloads.png"))
+            t = theme.reload()
+            px = location_icon(dl).pixmap(16, 16).toImage()
+            self.assertEqual(px.pixelColor(8, 8).name(), "#ff0000")
+            with open(os.path.join(_TMP.name, "bad.png"), "w") as fh:
+                fh.write("not a picture")
+            with self.assertRaises(ValueError):
+                theme.set_custom_icon("music", os.path.join(_TMP.name, "bad.png"))
+        finally:
+            theme.clear_custom_icon("downloads")
+        self.assertIsNone(theme.custom_icon_file("downloads"))
+        theme.reload()
+
+    def test_folder_icons_dialog(self):
+        from caracal.explorer.dialogs import FolderIconsDialog
+        d = FolderIconsDialog()
+        self.assertIn("downloads", d.rows)
+        self.assertEqual(d.rows["downloads"][1].text(), "System")
+        d.close()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -513,6 +513,22 @@ Preferences → Appearance → **Import theme…** accepts a theme download from
 Window decorations, Plasma themes and Kvantum styles in the same download are for KDE itself
 and are skipped.
 
+### Window titles, folder icons and where new windows open (Linux and Windows)
+
+- The taskbar shows the open folder like File Explorer: **Downloads**, **This PC**,
+  **Home**, **Local Disk (C:)**, not "… — Caracal". The window and tab icons follow the
+  folder too (Downloads, Documents, Music, Pictures, Videos, Desktop, Home, This PC, drives,
+  Trash; any other folder is a plain folder). Settings → Explorer → **Add “Caracal” to
+  Explorer window titles** brings the app name back.
+- On Linux the icons come from your desktop's icon theme (or the icon pack picked in
+  Preferences → Appearance); an icon the theme doesn't have falls back to a plain folder.
+  On Windows they are Windows' own icons. Settings → Explorer → **Folder icons…** lets you
+  pick your own picture (.svg, .png, .ico) for each one, or go back to the system icon.
+  On Wayland, most desktops show the app's icon in the taskbar rather than a window's own.
+- Settings → Explorer → **Open to the last folder I had open** (off by default): a new
+  Explorer window opens where the last one was, if that folder is still there (a share that
+  doesn't answer within a moment is skipped).
+
 ### Custom look (theme folder)
 
 Preferences → Appearance → **Open theme folder**

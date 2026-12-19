@@ -2,6 +2,18 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [8.0] - 2026-12-19
+
+- The taskbar now shows just the open folder's name ("Downloads", "This PC",
+  "Local Disk (Z:)") instead of adding "— Caracal", on Windows and Linux. Settings →
+  Explorer → **Add “Caracal” to Explorer window titles** turns the old titles back on.
+- The window and tab icons now match the open folder, like File Explorer: Downloads,
+  Documents, Music, Pictures, Videos, Desktop, Home, This PC, drives and the Trash get their
+  own icons from Windows or your Linux icon theme.
+- New: Settings → Explorer → **Folder icons…** to use your own pictures for those folders.
+  Icons your Linux icon theme is missing now show a folder instead of a blank file.
+- New: Settings → Explorer → **Open to the last folder I had open** (off by default).
+
 ## [7.9] - 2026-12-18
 
 - Opening a very big folder for the first time no longer makes Caracal stop responding: the

@@ -829,6 +829,19 @@ class PreferencesDialog(QDialog):
         self.x_tabs.setChecked(sv("tabs", sv("layout", "win10") != "win10"))
         self.x_start = _combo((("home", "Quick access / Home"), ("thispc", "This PC")),
                               sv("start", "home"))
+        self.x_reopen = QCheckBox("Open to the last folder I had open")
+        self.x_reopen.setChecked(sv("reopen_last", False))
+        self.x_reopen.setToolTip("A new Explorer window opens where the last one was, instead "
+                                 "of the page chosen above (if that folder is still there).")
+        self.x_title_name = QCheckBox("Add “%s” to Explorer window titles" % APP_NAME)
+        self.x_title_name.setChecked(sv("title_app_name", False))
+        self.x_title_name.setToolTip("Off: the taskbar shows just the folder (“Downloads”), "
+                                     "like File Explorer. On: “Downloads — %s”." % APP_NAME)
+        self.x_folder_icons = QPushButton("Folder icons…")
+        self.x_folder_icons.setToolTip("Choose your own pictures for Home, This PC, Downloads, "
+                                       "Documents, Music, drives and other folders. Without "
+                                       "one, the system's icon theme is used.")
+        self.x_folder_icons.clicked.connect(self._folder_icons)
         self.x_click = _combo((("double", "Double-click to open an item"),
                                ("single", "Single-click to open an item")),
                               "single" if sv("single_click", False) else "double")
@@ -1087,7 +1100,8 @@ class PreferencesDialog(QDialog):
                                    "~/.cache/caracal/archives (removed after a week unused).")
         tabs.add_page("Explorer", "system-file-manager", [
             g("Layout", [("Layout:", self.x_layout), (None, self.x_tabs),
-                         ("Open new windows to:", self.x_start),
+                         ("Open new windows to:", self.x_start), (None, self.x_reopen),
+                         (None, self.x_title_name), ("Icons:", self.x_folder_icons),
                          ("Click items as follows:", self.x_click)]),
             g("Files and folders", [(None, self.x_ext), (None, self.x_hidden),
                                     (None, self.x_confirm), (None, self.x_view_folder),
@@ -1297,6 +1311,22 @@ class PreferencesDialog(QDialog):
         if notes:
             QMessageBox.information(self, "Preferences", "\n\n".join(notes))
 
+    def _folder_icons(self):
+        from caracal.explorer.dialogs import FolderIconsDialog
+        dlg = FolderIconsDialog(self)
+        dlg.exec()
+        if not dlg.changed:
+            return
+        parent = self.parent()
+        ctl = getattr(parent, "ctl", parent)
+        if hasattr(ctl, "apply_explorer_settings"):
+            ctl.apply_explorer_settings()
+        for w in list(getattr(ctl, "explorers", []) or []):
+            try:
+                w.refresh_location_icons()
+            except Exception:
+                pass
+
     def _open_theme_folder(self):
         from PySide6.QtCore import QUrl
         from PySide6.QtGui import QDesktopServices
@@ -1313,6 +1343,8 @@ class PreferencesDialog(QDialog):
         s.setValue("explorer/layout", self.x_layout.currentData())
         s.setValue("explorer/tabs", self.x_tabs.isChecked())
         s.setValue("explorer/start", self.x_start.currentData())
+        s.setValue("explorer/reopen_last", self.x_reopen.isChecked())
+        s.setValue("explorer/title_app_name", self.x_title_name.isChecked())
         s.setValue("explorer/single_click", self.x_click.currentData() == "single")
         s.setValue("explorer/show_ext", self.x_ext.isChecked())
         s.setValue("explorer/show_hidden", self.x_hidden.isChecked())

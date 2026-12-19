@@ -1200,3 +1200,71 @@ class HealthDialog(QDialog):
     def reject(self):
         self._stop = True
         super().reject()
+
+
+class FolderIconsDialog(QDialog):
+    """Settings → Explorer → Folder icons: your own picture for Home, This PC, Downloads, …
+    (copied into the theme folder's icons/ as <slot>.svg/.png/.ico). Without one, the
+    system's icon theme is used (on Windows: Windows' own icons)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Folder icons")
+        self.changed = False
+        v = QVBoxLayout(self)
+        intro = QLabel("These icons show in the navigation pane, on tabs and on the taskbar. "
+                       "“System” means the one from your icon theme; choose a picture "
+                       "(.svg, .png, .ico) to use your own instead.")
+        intro.setWordWrap(True)
+        v.addWidget(intro)
+        grid = QGridLayout()
+        grid.setColumnStretch(1, 1)
+        self.rows = {}
+        for r, slot in enumerate(theme.FOLDER_SLOTS):
+            pic = QLabel()
+            pic.setFixedSize(36, 36)
+            pic.setAlignment(Qt.AlignCenter)
+            name = QLabel(theme.ICON_SLOTS.get(slot, (slot,))[0])
+            src = QLabel()
+            src.setObjectName("FolderIconSource")
+            choose = QPushButton("Choose…")
+            choose.clicked.connect(lambda _=False, s=slot: self._choose(s))
+            reset = QPushButton("Use system icon")
+            reset.clicked.connect(lambda _=False, s=slot: self._reset(s))
+            for c, w in enumerate((pic, name, src, choose, reset)):
+                grid.addWidget(w, r, c)
+            self.rows[slot] = (pic, src, reset)
+        v.addLayout(grid)
+        bb = QDialogButtonBox(QDialogButtonBox.Close)
+        bb.rejected.connect(self.reject)
+        bb.accepted.connect(self.accept)
+        v.addWidget(bb)
+        self._refresh()
+
+    def _refresh(self):
+        t = theme.reload()
+        for slot, (pic, src, reset) in self.rows.items():
+            pic.setPixmap(t.icon(slot).pixmap(32, 32))
+            own = theme.custom_icon_file(slot)
+            src.setText(os.path.basename(own) if own else "System")
+            src.setToolTip(own or "From the icon theme")
+            reset.setEnabled(bool(own))
+
+    def _choose(self, slot):
+        path, _f = QFileDialog.getOpenFileName(
+            self, "Icon for %s" % theme.ICON_SLOTS.get(slot, (slot,))[0],
+            os.path.expanduser("~"), "Icons (*.svg *.png *.ico *.xpm)")
+        if not path:
+            return
+        try:
+            theme.set_custom_icon(slot, path)
+        except (OSError, ValueError) as e:
+            QMessageBox.warning(self, "Folder icons", str(e))
+            return
+        self.changed = True
+        self._refresh()
+
+    def _reset(self, slot):
+        theme.clear_custom_icon(slot)
+        self.changed = True
+        self._refresh()
