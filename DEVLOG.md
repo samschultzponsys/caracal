@@ -2,6 +2,17 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-21 — v8.8: parallel share listings, NFS read-only
+
+- ultratemp is nfs4 (not SMB): EROFS = the server exports it ro to this client (Sam will
+  fix the export). why_read_only() now has an NFS branch.
+- Sam: clicking ultratemp in the Save dialog first showed only 2 files; clicking again
+  showed everything. DirModel._scan stat()ed entries one by one; on NFS each is a
+  GETATTR (and a subfolder that's its own dataset gets submounted on first touch), and
+  folders sort first, so they appeared late. On remote roots _scan now reads names, then
+  stats via threads.Lister (8 workers), in order, with the same partial updates.
+  Test: test_big_folder.ShareListingTest.
+
 ## 2026-12-21 — v8.7: which SMB account
 
 - 8.6 said "mounted read-write, server refused" for ultratemp; Sam's Windows PCs can write

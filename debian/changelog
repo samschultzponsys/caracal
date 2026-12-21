@@ -1,3 +1,10 @@
+caracal (8.8) unstable; urgency=medium
+
+  * Network folders list item details 8 at a time.
+  * Read-only NFS exports explained in Save dialogs.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Mon, 21 Dec 2026 23:30:00 +0000
+
 caracal (8.7) unstable; urgency=medium
 
   * Save dialogs name the SMB account a read-only share was mounted with.

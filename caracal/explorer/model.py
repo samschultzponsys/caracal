@@ -329,9 +329,44 @@ class DirModel(QAbstractItemModel):
         out = []
         err = ""
         last, sent = time.monotonic(), 0
+        def entry(e):
+            try:
+                st = e.stat(follow_symlinks=True)
+            except OSError:
+                try:
+                    st = e.stat(follow_symlinks=False)
+                except OSError:
+                    return None
+            is_dir = stat.S_ISDIR(st.st_mode)
+            try:
+                link = e.is_symlink()
+            except OSError:
+                link = False
+            return Entry(e.name, e.path, is_dir, 0 if is_dir else st.st_size,
+                         st.st_mtime, e.name.startswith("."), atime=st.st_atime,
+                         mode=st.st_mode, uid=st.st_uid, gid=st.st_gid, is_link=link)
+
+        def results(it):
+            """Entries in folder order. On a network share each item's details are a round
+            trip to the server (and a subfolder that's its own export or dataset is
+            mounted on first touch), so 8 are fetched at once there (8.8)."""
+            if not fsinfo.is_remote(root):
+                for e in it:
+                    yield entry(e)
+                return
+            from caracal.threads import Lister
+            items = list(it)                # reading the names alone is quick
+            if not items:
+                return
+            with Lister(entry, items, 8) as lister:
+                for i in range(len(items)):
+                    yield lister.result(i)
+                    if gen != self._gen:
+                        return
+
         try:
             with os.scandir(root) as it:
-                for e in it:
+                for item in results(it):
                     if gen != self._gen:
                         return              # navigated away: stop reading the share
                     now = time.monotonic()
@@ -340,22 +375,8 @@ class DirModel(QAbstractItemModel):
                         # show what we have so far (big or slow folders fill in as they load)
                         self._relay.partial.emit(gen, root, out[sent:], len(out))
                         last, sent = now, len(out)
-                    try:
-                        st = e.stat(follow_symlinks=True)
-                    except OSError:
-                        try:
-                            st = e.stat(follow_symlinks=False)
-                        except OSError:
-                            continue
-                    is_dir = stat.S_ISDIR(st.st_mode)
-                    try:
-                        link = e.is_symlink()
-                    except OSError:
-                        link = False
-                    out.append(Entry(e.name, e.path, is_dir, 0 if is_dir else st.st_size,
-                                     st.st_mtime, e.name.startswith("."), atime=st.st_atime,
-                                     mode=st.st_mode, uid=st.st_uid, gid=st.st_gid,
-                                     is_link=link))
+                    if item is not None:
+                        out.append(item)
         except PermissionError:
             err = "You don't currently have permission to access this folder."
         except FileNotFoundError:

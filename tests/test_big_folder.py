@@ -71,6 +71,45 @@ class BigFolderTest(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_QT, "needs PySide6")
+class ShareListingTest(unittest.TestCase):
+    """8.8: on a network share each item's details are fetched 8 at a time (an NFS folder
+    showed two files for a long while before its subfolders appeared)."""
+
+    def test_share_listing_is_parallel_and_complete(self):
+        import tempfile
+        import time
+        from unittest import mock
+        from PySide6.QtCore import QEventLoop, QTimer
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        QApplication.instance() or QApplication([])
+        from caracal import threads
+        from caracal.explorer import model as M
+        used = []
+        real = threads.Lister
+
+        class Spy(real):
+            def __init__(self, fn, items, workers):
+                used.append((len(items), workers))
+                super().__init__(fn, items, workers)
+        with tempfile.TemporaryDirectory() as d:
+            for i in range(40):
+                os.makedirs(os.path.join(d, "dir%02d" % i))
+                open(os.path.join(d, "f%02d.jpg" % i), "w").close()
+            with mock.patch.object(M.fsinfo, "is_remote", lambda p: True), \
+                    mock.patch.object(threads, "Lister", Spy):
+                m = M.DirModel(QSettings("caracal", "caracal"))
+                m.setRootPath(d)
+                end = time.monotonic() + 10
+                while m.loading and time.monotonic() < end:
+                    loop = QEventLoop()
+                    QTimer.singleShot(30, loop.quit)
+                    loop.exec()
+            self.assertEqual(used, [(80, 8)])
+            self.assertEqual(len(m.all_entries), 80)
+            self.assertEqual(sum(e.is_dir for e in m.all_entries), 40)
+
+
+@unittest.skipUnless(HAVE_QT, "needs PySide6")
 class WindowsOwnIconsTest(unittest.TestCase):
     """8.1: a Downloads full of installers froze Windows for a minute, because each
     program's own icon was read on the window's thread. Now it's looked up in the

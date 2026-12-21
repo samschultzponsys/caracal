@@ -2,6 +2,14 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [8.8] - 2026-12-21
+
+- Network folders open faster the first time: Caracal now reads the details of 8 items at
+  once on SMB/NFS/SFTP shares, so subfolders no longer show up long after the first few
+  files (Explorer and Open/Save dialogs, Linux and Windows).
+- Save dialogs: a read-only NFS share now explains that the server's export is read-only
+  for this computer (NFS goes by the computer's address, not your login).
+
 ## [8.7] - 2026-12-21
 
 - Save dialogs: when an SMB server says a share is read-only, the message now shows which

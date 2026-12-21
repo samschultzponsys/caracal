@@ -70,6 +70,13 @@ def why_read_only(folder):
         return ("\n\n%s (%s) is mounted read-only on this computer. If it's one of your "
                 "network drives, untick “Read-only” in its settings (Edit drive) and "
                 "reconnect it." % (mp, fstype))
+    if fstype.startswith("nfs"):
+        return ("\n\n%s is an NFS share, mounted read-write here, but the server exports "
+                "it read-only to this computer. NFS doesn't use your login: the server "
+                "decides by this computer's address. Make the export read-write for it on "
+                "the server (e.g. “rw” for its IP in the NFS share's settings). Windows PCs "
+                "usually reach the same folders over SMB, which has its own permissions."
+                % mp)
     who = smb_account(sopts) if fstype in ("cifs", "smb3") else ""
     if who:
         return ("\n\n%s is mounted read-write here, but the server says the share is "

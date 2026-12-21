@@ -55,6 +55,9 @@ class CanWriteTest(unittest.TestCase):
             msg = filechooser.why_read_only("/mnt/s/a")
             self.assertIn("“HOME\\bob”", msg)
             self.assertIn("same user name", msg)
+        with mock.patch.object(fsinfo, "mount_options", return_value=(
+                "/mnt/u", "nfs4", "rw,relatime", "rw,vers=4.2,addr=10.0.1.7")):
+            self.assertIn("exports it read-only", filechooser.why_read_only("/mnt/u/x"))
         self.assertEqual(filechooser.smb_account("rw,sec=none,uid=0"), "a guest (no account)")
         self.assertEqual(filechooser.smb_account("rw,vers=3"), "")
         mp, fstype, opts, _s = fsinfo.mount_options("/")
