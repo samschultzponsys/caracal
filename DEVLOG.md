@@ -2,6 +2,14 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-21 — v8.7: which SMB account
+
+- 8.6 said "mounted read-write, server refused" for ultratemp; Sam's Windows PCs can write
+  with "the same login". Samba answers NT_STATUS_MEDIA_WRITE_PROTECTED (→ EROFS) when the
+  session's account may only read (read only + write list, guest). filechooser.smb_account()
+  reads username=/domain=/sec=none from the mount's super options; why_read_only() names it.
+  Next: Sam compares that account with the one Windows uses.
+
 ## 2026-12-21 — v8.6: read-only explanation in the Save dialog
 
 - 8.5 on Sam's share said "Read-only file system" (EROFS). The portal isn't sandboxed

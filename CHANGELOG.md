@@ -2,6 +2,12 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [8.7] - 2026-12-21
+
+- Save dialogs: when an SMB server says a share is read-only, the message now shows which
+  account this computer signed in to it as (or that it's a guest), so you can match the
+  account your Windows PCs use.
+
 ## [8.6] - 2026-12-21
 
 - Save dialogs: when a folder is "Read-only", the message now says whether the drive is

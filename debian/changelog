@@ -1,3 +1,9 @@
+caracal (8.7) unstable; urgency=medium
+
+  * Save dialogs name the SMB account a read-only share was mounted with.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Mon, 21 Dec 2026 22:00:00 +0000
+
 caracal (8.6) unstable; urgency=medium
 
   * Save dialogs explain read-only folders (read-only mount vs server refusal).

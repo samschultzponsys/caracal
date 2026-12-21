@@ -50,6 +50,13 @@ class CanWriteTest(unittest.TestCase):
         with mock.patch.object(fsinfo, "mount_options",
                                return_value=("/mnt/s", "cifs", "rw,relatime", "rw,vers=3.1.1")):
             self.assertIn("server refused", filechooser.why_read_only("/mnt/s/a"))
+        with mock.patch.object(fsinfo, "mount_options", return_value=(
+                "/mnt/s", "cifs", "rw", "rw,vers=3.1.1,cache=strict,username=bob,domain=HOME,uid=1000")):
+            msg = filechooser.why_read_only("/mnt/s/a")
+            self.assertIn("“HOME\\bob”", msg)
+            self.assertIn("same user name", msg)
+        self.assertEqual(filechooser.smb_account("rw,sec=none,uid=0"), "a guest (no account)")
+        self.assertEqual(filechooser.smb_account("rw,vers=3"), "")
         mp, fstype, opts, _s = fsinfo.mount_options("/")
         self.assertEqual(mp, "/")
         self.assertTrue(opts)

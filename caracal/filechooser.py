@@ -70,9 +70,32 @@ def why_read_only(folder):
         return ("\n\n%s (%s) is mounted read-only on this computer. If it's one of your "
                 "network drives, untick “Read-only” in its settings (Edit drive) and "
                 "reconnect it." % (mp, fstype))
+    who = smb_account(sopts) if fstype in ("cifs", "smb3") else ""
+    if who:
+        return ("\n\n%s is mounted read-write here, but the server says the share is "
+                "read-only for the account this computer signs in as: %s. If your Windows "
+                "PCs can write to it, they sign in as an account the server lets write: "
+                "edit this network drive in Caracal and sign in with that same user name "
+                "(and domain/workgroup)." % (mp, who))
     return ("\n\n%s (%s) is mounted read-write here, so the server refused the write: "
             "check the share's permissions for your account on the server (for Samba, "
             "“read only = no” / “writable = yes” and the folder's owner)." % (mp, fstype))
+
+
+def smb_account(sopts):
+    """Who an SMB mount signed in as, from its filesystem options: "guest (no account)",
+    “user” or “DOMAIN\\user”; "" if it doesn't say."""
+    opts = {}
+    for part in sopts.split(","):
+        k, _, v = part.partition("=")
+        opts[k] = v
+    if opts.get("sec") == "none" or "guest" in opts:
+        return "a guest (no account)"
+    user = opts.get("username") or opts.get("user")
+    if not user:
+        return ""
+    dom = opts.get("domain")
+    return "“%s”" % ("%s\\%s" % (dom, user) if dom else user)
 
 
 def can_write(folder, target=None):
