@@ -2,6 +2,12 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [8.5] - 2026-12-21
+
+- Save dialogs: the write check now tries the very file you're saving (removed again
+  straight away), so shares that refuse hidden files no longer make it fail. If it still
+  fails, the message shows the system's reason and offers **Save anyway**.
+
 ## [8.4] - 2026-12-21
 
 - Opening a big folder (like Downloads) no longer stutters or freezes in Details view: the

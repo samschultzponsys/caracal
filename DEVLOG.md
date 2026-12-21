@@ -2,6 +2,15 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-21 — v8.5: Save check, second try
+
+- Sam: Discord save to /mnt/ultratemp/People I Know/Laura still refused in 8.4. The portal
+  restarts after upgrades (request_quit), so the 8.4 check ran and mkstemp(".caracal-write-
+  test-…") really failed: likely Samba vetoing/hiding dot files, or real EACCES. Now
+  filechooser.write_problem() creates the actual target name (O_EXCL, removed again) or
+  opens an existing one O_WRONLY; refusal shows strerror + "Save anyway"
+  (FileChooserDialog._write_ok). If it still fails, the shown reason tells us which.
+
 ## 2026-12-21 — v8.4: big-folder stutter (Linux), Save permission check, stutter log
 
 - Sam: light stutters/freezes opening Downloads on Linux. Profiled a 3,000-file folder

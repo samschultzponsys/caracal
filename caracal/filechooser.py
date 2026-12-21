@@ -30,26 +30,38 @@ SEARCH_LIMIT = 500
 # -- plain data: portal options in, results out (unit-tested) ---------------------------
 
 
-def can_write(folder):
-    """Can a new file be made in `folder`? Actually tries (a hidden temporary file, removed
-    straight away): os.access() only reads the permission bits, which on SMB/NFS shares
-    often say no while the server allows it (or the other way round)."""
+def write_problem(folder, target=None):
+    """Why a file can't be saved in `folder`, or "" when it can. Actually tries, the way
+    the app will: creates `target` itself (removed again straight away) when it doesn't
+    exist yet, opens it for writing when it does. os.access() only reads the permission
+    bits, which on SMB/NFS shares often say no while the server allows it, and a test file
+    with a made-up hidden name can be refused by a share that hides dot files."""
     import errno
-    import tempfile
 
     def attempt(path):
+        name = target or os.path.join(path, "caracal-write-test-%d.tmp" % os.getpid())
         try:
-            fd, tmp = tempfile.mkstemp(prefix=".caracal-write-test-", dir=path)
+            if os.path.lexists(name):
+                fd = os.open(name, os.O_WRONLY)        # no truncation: the file stays
+                os.close(fd)
+                return ""
+            fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
         except OSError as exc:
-            return exc.errno not in (errno.EACCES, errno.EPERM, errno.EROFS)
+            if exc.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
+                return exc.strerror or str(exc)
+            return ""          # anything else (disk full, …): the app reports it itself
         os.close(fd)
         try:
-            os.unlink(tmp)
+            os.unlink(name)
         except OSError:
             pass
-        return True
+        return ""
     # a share that doesn't answer in time: let the app try (it reports its own error)
-    return bool(fsinfo.call(attempt, folder, timeout=4.0, default=True, mark_dead=False))
+    return fsinfo.call(attempt, folder, timeout=4.0, default="", mark_dead=False) or ""
+
+
+def can_write(folder, target=None):
+    return not write_problem(folder, target)
 
 def mime_globs(mime):
     """Glob patterns for a MIME type ("image/*" style wildcards too)."""
@@ -1258,9 +1270,7 @@ class FileChooserDialog(QDialog):
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
             if ans != QMessageBox.Yes:
                 return None
-        if not can_write(folder):
-            QMessageBox.warning(self, self.req.title, "You don't have permission to save in "
-                                "“%s”. Choose another folder." % folder)
+        if not self._write_ok(folder, target):
             return None
         return [target]
 
@@ -1280,11 +1290,24 @@ class FileChooserDialog(QDialog):
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
             if ans != QMessageBox.Yes:
                 return None
-        if not can_write(folder):
-            QMessageBox.warning(self, self.req.title, "You don't have permission to save in "
-                                "“%s”." % folder)
+        if not self._write_ok(folder, os.path.join(folder, names[0]) if names else None):
             return None
         return [os.path.join(folder, n) for n in names] if names else [folder]
+
+    def _write_ok(self, folder, target):
+        """Check the file can be saved there; if not, say why and offer Save anyway (the
+        check can be wrong on some shares: the app's own save then reports the error)."""
+        problem = write_problem(folder, target)
+        if not problem:
+            return True
+        box = QMessageBox(QMessageBox.Warning, self.req.title,
+                          "Caracal couldn't create a file in “%s”.\n\nThe system said: %s.\n\n"
+                          "Choose another folder, or save anyway." % (folder, problem),
+                          parent=self)
+        anyway = box.addButton("Save anyway", QMessageBox.AcceptRole)
+        box.addButton("Choose another folder", QMessageBox.RejectRole)
+        box.exec()
+        return box.clickedButton() is anyway
 
     def _remember(self):
         folder = os.path.dirname(self.req.paths[0]) if self.req.paths and (
