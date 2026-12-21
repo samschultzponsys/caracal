@@ -111,6 +111,88 @@ class GroupDelegate(RenameMixin, QStyledItemDelegate):
         return QSize(sz.width(), max(rh, sz.height()))
 
 
+
+def strong_accent():
+    """The accent for filled buttons: a grey Windows accent would make them colourless,
+    so Caracal's blue is used then."""
+    from PySide6.QtGui import QColor
+    t = theme.get()
+    c = QColor(t.data.get("accent") or "#0067C0")
+    return c if c.isValid() and c.hsvSaturation() >= 60 else QColor("#0067C0")
+
+
+class TabButton(QToolButton):
+    """A ribbon tab (Home / Share / View) or the File menu, painted by Caracal itself so it
+    looks the same with every Qt style (Windows 11's ignores style-sheet backgrounds):
+    every one is a visible rounded button; the page you're on is filled with the accent
+    colour (white text); File is outlined in the accent colour (it opens a menu)."""
+
+    def __init__(self, text, kind="tab"):
+        super().__init__()
+        self.kind = kind
+        self.setText(text)
+        self.setAttribute(Qt.WA_Hover)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setAutoRaise(True)
+
+    def sizeHint(self):
+        fm = self.fontMetrics()
+        f = self.font()
+        f.setBold(True)
+        from PySide6.QtGui import QFontMetrics
+        w = QFontMetrics(f).horizontalAdvance(self.text())
+        return QSize(w + 30, max(fm.height() + 14, 28))
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
+
+    def paintEvent(self, _ev):
+        from PySide6.QtGui import QColor
+        t = theme.get()
+        c = t.colors()
+        hc = t.high_contrast()
+        pal = self.palette()
+        accent = pal.highlight().color() if hc else strong_accent()
+        on_accent = pal.highlightedText().color() if hc else QColor("#FFFFFF")
+        text = QColor(c.get("text", "#000000"))
+        border = QColor(c.get("border", "#C0C0C0"))
+        dark = t.is_dark()
+        menu = self.menu()
+        down = self.isDown() or (menu is not None and menu.isVisible())
+        hover = self.underMouse()
+        current = self.isChecked() and self.kind == "tab"
+        if current or (self.kind == "file" and down):
+            fill, pen, fg = accent, accent, on_accent
+            if hover and not down:
+                fill = accent.lighter(112)
+        elif self.kind == "file":
+            fill = QColor(accent)
+            fill.setAlpha(60 if hover else 28)
+            pen, fg = accent, (accent.lighter(150) if dark else accent)
+        else:
+            fill = QColor(c.get("hover", "#E5F3FF")) if hover else \
+                QColor(255, 255, 255, 18) if dark else QColor(0, 0, 0, 10)
+            pen = accent if hover else border
+            fg = text
+        if down and self.kind == "tab" and not current:
+            fill = fill.darker(110)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        box = self.rect().adjusted(3, 4, -3, -3)
+        p.setPen(QPen(pen, 1.2))
+        p.setBrush(fill)
+        p.drawRoundedRect(box, 6, 6)
+        if current:            # a bar under the page you're on, as well as the fill
+            p.setPen(Qt.NoPen)
+            p.setBrush(on_accent if hc else accent.darker(135))
+            p.drawRoundedRect(QRect(box.left() + 10, box.bottom() - 2, box.width() - 20, 3), 1, 1)
+        f = self.font()
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(fg)
+        p.drawText(box, Qt.AlignCenter, self.text())
+        p.end()
+
 class Ribbon(QWidget):
     """Collapsed by default like Explorer: click a tab to drop the panel down; it hides
     again after a command unless pinned (Ctrl+F1 or the ⌃ button)."""
@@ -135,28 +217,19 @@ class Ribbon(QWidget):
         self.qat_lay.setSpacing(0)
         h.addWidget(self.qat)
         self._build_qat()
-        self.file_btn = QToolButton()
-        self.file_btn.setText("File")
+        self.file_btn = TabButton("File", "file")
         self.file_btn.setObjectName("RibbonFile")
         self.file_btn.setPopupMode(QToolButton.InstantPopup)
         self.file_menu = QMenu(self)
         self.file_menu.aboutToShow.connect(self._fill_file_menu)
         self.file_btn.setMenu(self.file_menu)
-        self.file_btn.setStyleSheet("QToolButton { color: palette(highlighted-text); } "
-                                    "QToolButton::menu-indicator { image: none; }")
-        from caracal import compat
-        if compat.WINDOWS:              # keep its accent background under Windows 11's style
-            from caracal.win import look
-            look.accent_button(self.file_btn)
+        self.file_menu.aboutToHide.connect(self.file_btn.update)
         h.addWidget(self.file_btn)
         self.tab_btns = []
         for i, name in enumerate(("Home", "Share", "View")):
-            b = QToolButton()
+            b = TabButton(name)
             b.setObjectName("RibbonTab")
-            b.setText(name)
             b.setCheckable(True)
-            b.setAutoRaise(True)
-            b.setCursor(Qt.PointingHandCursor)
             b.setToolTip("Show the %s commands" % name)
             b.clicked.connect(lambda _c=False, i=i: self.toggle(i))
             self.tab_btns.append(b)

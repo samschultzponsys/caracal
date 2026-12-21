@@ -122,6 +122,8 @@ def main(argv=None):
     from caracal import crash_ui, crashlog
     crashlog.enable_faulthandler()
     crash_ui.install_excepthook()
+    from caracal import hangwatch
+    hangwatch.start()          # a freeze leaves a report of where it was stuck
     from caracal.icons import app_icon
     app.setWindowIcon(app_icon())
     from caracal.win import shell

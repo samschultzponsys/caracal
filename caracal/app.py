@@ -151,6 +151,8 @@ def main(argv=None):
         safe = choice == "safe"
     crashlog.set_safe(safe)
     crash_ui.install_excepthook()
+    from caracal import hangwatch
+    hangwatch.start()          # a freeze leaves a report of where it was stuck
 
     from caracal.icons import app_icon
     from caracal.mainwindow import MainWindow

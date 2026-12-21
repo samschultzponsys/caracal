@@ -51,6 +51,21 @@ def user_dirs():
     return out
 
 
+_user_dirs_cache = (0.0, None)
+
+
+def user_dirs_cached(ttl=30):
+    """user_dirs(), remembered for `ttl` seconds: for window/tab/address-bar icons, which ask
+    on every folder change (each lookup checks every known folder still exists)."""
+    global _user_dirs_cache
+    import time
+    when, dirs = _user_dirs_cache
+    if dirs is None or time.monotonic() - when > ttl:
+        dirs = user_dirs()
+        _user_dirs_cache = (time.monotonic(), dirs)
+    return dirs
+
+
 def templates_dir():
     if compat.WINDOWS:
         from caracal.win import volumes

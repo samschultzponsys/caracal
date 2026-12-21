@@ -80,7 +80,7 @@ def location_icon(loc, root_map=None):
         if pth.same(loc, home):
             return t.icon("home")
         from caracal.explorer import places
-        for _n, p, icon in places.user_dirs():
+        for _n, p, icon in places.user_dirs_cached():
             if pth.same(p, loc):
                 slot = USER_DIR_SLOTS.get(icon, "folder")
                 if pth.WINDOWS and not t._file(slot):
@@ -200,7 +200,7 @@ class AddressBar(QFrame):
             slots = {"user-desktop": "desktop", "folder-download": "downloads",
                      "folder-documents": "documents", "folder-pictures": "pictures",
                      "folder-music": "music", "folder-videos": "videos"}
-            for _n, p, icon in places.user_dirs():
+            for _n, p, icon in places.user_dirs_cached():
                 if p == first:
                     return theme.get().icon(slots.get(icon, "folder"))
         return theme.get().icon("folder")

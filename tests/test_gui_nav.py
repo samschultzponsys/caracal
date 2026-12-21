@@ -1042,6 +1042,7 @@ class WindowTitleIconTest(unittest.TestCase):
         home = os.path.expanduser("~")
         dl = os.path.join(home, "Downloads")
         os.makedirs(os.path.join(dl, "sub"), exist_ok=True)
+        places._user_dirs_cache = (0.0, None)     # Downloads was only just made
         t = theme.reload()
         self.assertEqual(location_icon(dl).cacheKey(), t.icon("downloads").cacheKey())
         self.assertEqual(location_icon(os.path.join(dl, "sub")).cacheKey(),

@@ -83,6 +83,7 @@ class _Relay(QObject):
     partial = Signal(int, str, list, int)
     dirsize = Signal(int, str, object, bool)
     tags = Signal(int, list)
+    ownicon = Signal(str, object)
 
     def __init__(self, owner):
         super().__init__()
@@ -93,6 +94,7 @@ class _Relay(QObject):
         self.partial.connect(lambda *a: self._call("_partial", a))
         self.dirsize.connect(lambda *a: self._call("_dirsize_ready", a))
         self.tags.connect(lambda *a: self._call("_tags_ready", a))
+        self.ownicon.connect(lambda *a: self._call("_own_icon_ready", a))
 
     def _call(self, name, args):
         owner = self._owner()
@@ -211,6 +213,8 @@ class DirModel(QAbstractItemModel):
         self._video_pool = ThreadPoolExecutor(max_workers=2)   # slow ones: don't hold up pictures
         self._size_pool = ThreadPoolExecutor(max_workers=2)    # folder sizes
         self._tag_pool = ThreadPoolExecutor(max_workers=1)     # file tags (xattrs)
+        self._own_pool = None       # Windows: programs' / shortcuts' own icons (made when needed)
+        self._own_pending = set()
         self._tag_icons = {}
         self.video_modes = ("thumb", "thumb")   # (local, network): off / thumb / play
         self._relay = _Relay(self)
@@ -877,9 +881,14 @@ class DirModel(QAbstractItemModel):
                     self._request_thumb(e, ext in thumbs.VIDEO_EXTS, pdf=pdf, other=other)
             if pth.WINDOWS:
                 from caracal.win import look
-                own = look.known_folder_icon(e.path) if e.is_dir else look.own_icon(e.path)
-                if own is not None and look.windows_icons_on():
-                    return self._badged(own, e)
+                target = look.own_icon_target(e.path, e.is_dir) if look.windows_icons_on() \
+                    else None
+                if target:
+                    done, own = look.own_icon_cached(target)
+                    if done and own is not None:
+                        return self._badged(own, e)
+                    if not done:
+                        self._request_own_icon(target)   # the type icon until it's in
             return self._badged(theme.get().name_icon(e.name, e.is_dir), e)
         if role == Qt.BackgroundRole and getattr(self, "marks", None) and e.name in self.marks:
             c = QColor(MARK_COLORS[self.marks[e.name]])
@@ -976,6 +985,48 @@ class DirModel(QAbstractItemModel):
             on = v if isinstance(v, bool) else str(v).lower() in ("true", "1")
             self._pdf_on = bool(on and thumbs.pdf_tool())
         return self._pdf_on
+
+    def _request_own_icon(self, path):
+        """Windows: look up a program's / shortcut's own icon on a worker thread (opening
+        hundreds of installers on the window's thread froze Downloads for a minute)."""
+        if path in self._own_pending:
+            return
+        self._own_pending.add(path)
+        if self._own_pool is None:
+            self._own_pool = ThreadPoolExecutor(max_workers=2)
+        relay = self._relay
+
+        def work():
+            from caracal.win import look
+            try:
+                index = look.own_icon_index(path)
+            except Exception:
+                index = None
+            try:
+                relay.ownicon.emit(path, index)
+            except RuntimeError:
+                pass
+        self._own_pool.submit(work)
+
+    def _own_icon_ready(self, path, index):
+        from caracal.win import look
+        self._own_pending.discard(path)
+        look.store_own_icon(path, index)
+        if getattr(self, "_own_redraw", False):
+            return
+        self._own_redraw = True      # many icons arrive together: one repaint for all of them
+        QTimer.singleShot(60, self, self._own_icons_redraw)
+
+    def _own_icons_redraw(self):
+        self._own_redraw = False
+        spans = [(QModelIndex(), len(self.entries))] if not self.grouped() else \
+            [(self.index(gi, 0), len(items)) for gi, (_l, items) in enumerate(self.groups)]
+        for parent, n in spans:
+            if n and parent is not None:
+                first = self.index(0, 0, parent)
+                last = self.index(n - 1, 0, parent)
+                if first.isValid() and last.isValid():
+                    self.dataChanged.emit(first, last, [Qt.DecorationRole])
 
     def _request_thumb(self, e, video=False, pdf=False, other=False):
         if pdf or other:

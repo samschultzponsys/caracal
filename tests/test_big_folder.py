@@ -48,5 +48,56 @@ class BigFolderTest(unittest.TestCase):
         self.assertNotEqual(cols.sort_key(NAME, e), k)
 
 
+@unittest.skipUnless(HAVE_QT, "needs PySide6")
+class WindowsOwnIconsTest(unittest.TestCase):
+    """8.1: a Downloads full of installers froze Windows for a minute, because each
+    program's own icon was read on the window's thread. Now it's looked up in the
+    background and the type icon shows meanwhile."""
+
+    def test_own_icons_dont_block(self):
+        import time
+        from unittest import mock
+        from PySide6.QtCore import QEventLoop, Qt, QTimer
+        from PySide6.QtGui import QIcon, QPixmap
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        QApplication.instance() or QApplication([])
+        from caracal import paths as pth
+        from caracal.explorer.model import DirModel, Entry
+        from caracal.win import look
+        pix = QPixmap(16, 16)
+        pix.fill(Qt.red)
+        own = QIcon(pix)
+
+        def slow_index(path):
+            time.sleep(0.3)
+            return 7
+        look._icons.clear()
+        with mock.patch.object(pth, "WINDOWS", True), \
+                mock.patch.object(look, "windows_icons_on", lambda: True), \
+                mock.patch.object(look, "own_icon_target",
+                                  lambda p, d: p if p.endswith(".exe") else None), \
+                mock.patch.object(look, "own_icon_index", slow_index), \
+                mock.patch.object(look, "_index_icon", lambda i: own):
+            m = DirModel(QSettings("caracal", "caracal"))
+            m.entries = [Entry("setup%d.exe" % i, "/x/setup%d.exe" % i, False, 1, 1.0, False)
+                         for i in range(20)]
+            start = time.monotonic()
+            first = [m.data(m.index(i, 0), Qt.DecorationRole) for i in range(20)]
+            self.assertLess(time.monotonic() - start, 0.25)     # 20 × 0.3 s if it waited
+            self.assertTrue(all(i is not own for i in first))
+            changed = []
+            m.dataChanged.connect(lambda a, b, r: changed.append((a.row(), b.row())))
+            end = time.monotonic() + 8
+            while time.monotonic() < end and not (changed and not m._own_pending):
+                loop = QEventLoop()
+                QTimer.singleShot(50, loop.quit)
+                loop.exec()
+            self.assertFalse(m._own_pending)
+            self.assertIn((0, 19), changed)
+            icon = m.data(m.index(3, 0), Qt.DecorationRole)
+            self.assertEqual(icon.pixmap(16, 16).toImage().pixelColor(8, 8).name(), "#ff0000")
+        look._icons.clear()
+
+
 if __name__ == "__main__":
     unittest.main()

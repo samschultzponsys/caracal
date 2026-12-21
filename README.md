@@ -248,6 +248,8 @@ Caracal (or clicking the tray icon) opens Explorer. Network drive management sta
 in the tray menu and under Network in Explorer.
 
 - **Layouts:** Windows 10 (ribbon, the default) or Windows 11 (command bar). Tabs are optional.
+  The ribbon's File, Home, Share and View are drawn as buttons; the page you're on is filled
+  with the accent colour (Caracal's blue if Windows' accent is grey).
   Command icons are **colour-coded** (Copy and Paste blue, Delete red, Rename amber, New green,
   views teal); Preferences → Features → Views and previews → "Colourful command icons" turns
   that off.
@@ -528,6 +530,13 @@ and are skipped.
 - Settings → Explorer → **Open to the last folder I had open** (off by default): a new
   Explorer window opens where the last one was, if that folder is still there (a share that
   doesn't answer within a moment is skipped).
+
+### Freeze reports (Linux and Windows)
+
+If the window stops responding for 5 seconds, Caracal writes where every thread was to a
+report in `~/.local/state/caracal/crashes/` (`…-hang-….log`; on Windows under your user
+folder). When the window answers again it offers **Report on GitHub…** / **Copy details**
+(Preferences → Features → crash reports turns the window off; the report is still saved).
 
 ### Custom look (theme folder)
 

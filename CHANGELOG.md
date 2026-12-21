@@ -2,6 +2,16 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [8.1] - 2026-12-21
+
+- Windows: opening a folder full of programs and shortcuts (like Downloads) no longer
+  freezes Caracal for up to a minute. Their own icons now load in the background; the
+  plain type icon shows until then.
+- The ribbon's File, Home, Share and View now look like buttons, and the page you're on is
+  filled blue (or your accent colour), on Windows and Linux.
+- If Caracal ever stops responding for more than 5 seconds, it now saves a freeze report
+  showing where it was stuck and offers to send it (Report on GitHub… / Copy details).
+
 ## [8.0] - 2026-12-19
 
 - The taskbar now shows just the open folder's name ("Downloads", "This PC",

@@ -1,3 +1,11 @@
+caracal (8.1) unstable; urgency=medium
+
+  * Windows: program and shortcut icons load in the background (Downloads froze).
+  * Ribbon tabs drawn as buttons; the current page is filled blue.
+  * Freeze reports when the window stops responding.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Mon, 21 Dec 2026 12:00:00 +0000
+
 caracal (8.0) unstable; urgency=medium
 
   * Window titles show just the folder; window and tab icons follow the folder.

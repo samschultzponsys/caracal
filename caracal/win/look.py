@@ -351,6 +351,11 @@ def place_icon(name):
     return _icons[key]
 
 
+KNOWN_NAMES = ("desktop", "documents", "downloads", "music", "pictures", "videos", "favorites",
+               "links", "contacts", "saved games", "searches", "3d objects", "onedrive")
+OWN_ICON_EXTS = (".exe", ".lnk", ".ico", ".url", ".appref-ms", ".msc", ".cpl", ".scr")
+
+
 def known_folder_icon(path):
     """The special icon of the user's own folders (Desktop, Documents, Downloads, …) when
     `path` is one of them, else None. Cheap: compares names only."""
@@ -361,9 +366,7 @@ def known_folder_icon(path):
     if os.path.normcase(os.path.dirname(norm)) != os.path.normcase(home) and \
             norm != os.path.normcase(home):
         return None
-    if os.path.basename(norm) in ("desktop", "documents", "downloads", "music", "pictures",
-                                  "videos", "favorites", "links", "contacts", "saved games",
-                                  "searches", "3d objects", "onedrive") or norm == os.path.normcase(home):
+    if os.path.basename(norm) in KNOWN_NAMES or norm == os.path.normcase(home):
         return path_icon(path)
     return None
 
@@ -374,11 +377,73 @@ def own_icon(path):
     if not WINDOWS:
         return None
     ext = os.path.splitext(path)[1].lower()
-    if ext not in (".exe", ".lnk", ".ico", ".url", ".appref-ms", ".msc", ".cpl", ".scr"):
+    if ext not in OWN_ICON_EXTS:
         return None
     if not _local(path):
         return None
     return path_icon(path)
+
+
+# -- per-file icons without blocking the window ------------------------------------------
+# SHGetFileInfo on a program, shortcut or icon file opens the file (and Windows Defender
+# usually scans it; a shortcut to a share that's gone waits for the network). A Downloads
+# folder full of installers took about a minute on the window's thread (8.0). So a folder
+# view asks own_icon_target() what to look up, shows the plain type icon, and looks the
+# real one up on a worker thread (own_icon_index), then stores it (store_own_icon).
+
+_MISSING = object()
+_com_threads = set()
+
+
+def own_icon_target(path, is_dir):
+    """The path whose own icon a folder view should show for this item, or None (cheap:
+    no disk access, except a cached drive type)."""
+    if not WINDOWS:
+        return None
+    if is_dir:
+        home = os.path.expanduser("~")
+        norm = os.path.normcase(os.path.normpath(path))
+        if norm == os.path.normcase(home):
+            return path
+        if os.path.normcase(os.path.dirname(norm)) != os.path.normcase(home):
+            return None
+        return path if os.path.basename(norm) in KNOWN_NAMES else None
+    ext = os.path.splitext(path)[1].lower()
+    if ext not in OWN_ICON_EXTS:
+        return None
+    try:
+        return path if _local(path) else None
+    except Exception:
+        return None
+
+
+def own_icon_cached(path):
+    """(True, icon or None) when the icon of `path` was looked up already, else (False, None)."""
+    icon = _icons.get(("path", os.path.normcase(path)), _MISSING)
+    return (False, None) if icon is _MISSING else (True, icon)
+
+
+def own_icon_index(path):
+    """On a worker thread: the system image list index of `path`'s icon, or None."""
+    import threading
+    tid = threading.get_ident()
+    if tid not in _com_threads:
+        _com_threads.add(tid)
+        try:
+            _ole32.CoInitializeEx(None, 0x2)      # apartment threaded, as the docs ask
+        except Exception:
+            pass
+    sfi = _info(os.path.normpath(path), 0, SHGFI_SYSICONINDEX)
+    return sfi.iIcon if sfi else None
+
+
+def store_own_icon(path, index):
+    """On the window's thread: turn the looked-up index into the cached icon."""
+    key = ("path", os.path.normcase(path))
+    if len(_icons) > 5000:
+        _icons.clear()
+    _icons[key] = _index_icon(index) if index is not None else None
+    return _icons[key]
 
 
 def _local(path):
@@ -588,40 +653,3 @@ def fix_tree(view):
     style = TreeStyle(QStyleFactory.create("windows11"))
     style.setParent(view)
     view.setStyle(style)
-
-
-def accent_button(button):
-    """The ribbon's File tab: Qt's Windows 11 style ignores its accent background (white
-    text on white), so it paints itself: accent fill, white text, like File Explorer's."""
-    if not WINDOWS:
-        return
-    from PySide6.QtCore import QEvent, QObject, Qt
-    from PySide6.QtGui import QColor, QPainter
-
-    class Painter(QObject):
-        def eventFilter(self, obj, ev):
-            if ev.type() != QEvent.Paint:
-                return False
-            from caracal.explorer import theme
-            t = theme.get()
-            c = QColor(t.data.get("accent") or DEFAULT_ACCENT)
-            menu = obj.menu()
-            if obj.isDown() or (menu is not None and menu.isVisible()):
-                c = c.darker(120)
-            elif obj.underMouse():
-                c = c.lighter(112)
-            p = QPainter(obj)
-            p.setRenderHint(QPainter.Antialiasing)
-            box = obj.rect().adjusted(2, 4, -8, -2)     # the button's style-sheet margins
-            p.setPen(Qt.NoPen)
-            p.setBrush(c)
-            p.drawRoundedRect(box, 6, 6)
-            p.setPen(QColor("#000000" if t.high_contrast() else "#FFFFFF"))
-            f = obj.font()
-            f.setBold(True)
-            p.setFont(f)
-            p.drawText(box, Qt.AlignCenter, obj.text())
-            p.end()
-            return True
-    button.setAttribute(Qt.WA_Hover)
-    button.installEventFilter(Painter(button))

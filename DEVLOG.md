@@ -2,6 +2,29 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-21 — v8.1: Windows freeze in Downloads, ribbon tab buttons, freeze reports
+
+- Sam: clicking Downloads on Windows froze ~1 min ("Not Responding", title already
+  "Downloads"). Cause (most likely): DirModel.data(DecorationRole) called
+  look.own_icon → SHGetFileInfo for every .exe/.lnk/.ico/.url on the GUI thread; that opens
+  each file (Defender scans installers; a .lnk to a dead share waits on the network). Now
+  look.own_icon_target / own_icon_cached / own_icon_index (worker thread, CoInitializeEx)
+  / store_own_icon; DirModel._request_own_icon + _own_icon_ready, one coalesced
+  dataChanged per 60 ms. Test: tests/test_big_folder.WindowsOwnIconsTest.
+  location_icon uses places.user_dirs_cached (30 s) so navigation doesn't stat every
+  known folder.
+- Sam: "lock up again after entering and exiting settings" — cause NOT found yet (can't
+  reproduce on Linux). Added caracal/hangwatch.py: faulthandler.dump_traceback_later(5)
+  re-armed every second from a QTimer; after a stall the dump becomes crashes/…-hang-….log
+  and a CrashDialog offers Report on GitHub. main_thread_idle() skips dumps where the main
+  thread is just in app.exec() (sleep/resume). Ask Sam for the hang report next time.
+- Sam (screenshot of grey File, plain Home/Share/View): tabs must be clearly buttons and the
+  current page blue. ribbon.TabButton paints itself (Qt's windows11 style ignores QSS
+  backgrounds): outlined rounded buttons; checked tab = accent fill + white bold text + bar;
+  File = accent outline/text. strong_accent(): grey accents fall back to #0067C0.
+  look.accent_button removed (unused).
+- Sam asked whether Windows needs its own repo/releases: no — same code, same releases.
+
 ## 2026-12-19 — v8.0: folder titles/icons, reopen last folder
 
 Sam (screenshot of the Windows taskbar: "Local Disk (Z:) - Car…" next to Explorer's
