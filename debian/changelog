@@ -1,3 +1,9 @@
+caracal (9.2) unstable; urgency=medium
+
+  * NFS access rule generator: exact LAN and VPN addresses, ready to paste.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Tue, 22 Dec 2026 04:00:00 +0000
+
 caracal (9.1) unstable; urgency=medium
 
   * Safe eject powers off the whole USB disk; unmounted drives greyed out with

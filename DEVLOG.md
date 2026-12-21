@@ -2,6 +2,18 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-22 — v9.2: NFS rule generator
+
+- Sam doesn't want the NFS share open to the whole LAN. caracal/nfsrule.py (pure):
+  local_addresses (ip -j -4 addr; skips lo/docker/bridges; VPN by ifname prefix or
+  100.64/10), parse_hosts, options (rw/ro, sec=sys, insecure, squash all/root/none),
+  rule / exports_line / warnings, route_address. caracal/nfsrule_dialog.py NfsRuleDialog
+  (route address pre-ticked, VPN offered but not ticked). Entry points:
+  MainWindow.nfs_rule(d, parent) from the drive list menu, Explorer nav (NFS drive menu +
+  general nav menu), DriveDialog fast_hint link 'rule' (also when dialogs.wide_clients()
+  says the export lets in a network/*). Windows controller: nfs_rule = _linux_only.
+  Test: tests/test_nfsrule.py.
+
 ## 2026-12-22 — v9.1: USB drives
 
 - Sam: a safely unmounted USB stayed listed; 9.0's restart showed errors for old USB

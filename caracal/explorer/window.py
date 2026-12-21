@@ -2024,6 +2024,8 @@ class ExplorerWindow(QMainWindow):
         m.addAction(t.icon("search"), "Browse the network…", self.ctl.browse_and_add)
         m.addAction(t.icon("network"), "Manage network drives…", self.ctl.show_window)
         m.addAction(t.icon("refresh"), "Check network mounts…", self.ctl.show_mount_check)
+        if not pth.WINDOWS:
+            m.addAction("NFS access rule generator…", lambda: self.ctl.nfs_rule(None, self))
         m.addAction("Import rclone mounts…", self.import_rclone_mounts)
         m.addSeparator()
         show = m.addMenu("Show in navigation pane")
@@ -2096,6 +2098,9 @@ class ExplorerWindow(QMainWindow):
                             "Switch to NFS (faster)…" if other == "nfs"
                             else "Switch to SMB (user name and password)…",
                             lambda: self.ctl.switch_protocol(d, other))
+            if d.kind == "nfs" and not pth.WINDOWS:
+                m.addAction("NFS access rule (lock to my computers)…",
+                            lambda: self.ctl.nfs_rule(d, self))
             if d.spec.get("wol_mac") and features.on("features/wake_on_lan"):
                 m.addAction("Wake the server", lambda: self.ctl.wake_server(d))
             m.addSeparator()

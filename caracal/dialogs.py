@@ -55,6 +55,16 @@ from caracal.index_manager import INDEX_DEFAULTS  # noqa: E402
 DEFAULTS.update(INDEX_DEFAULTS)
 
 
+def wide_clients(clients):
+    """An export's client list (from showmount) lets in more than single addresses: "*",
+    "(everyone)" or a whole network."""
+    for c in (clients or "").replace(",", " ").split():
+        c = c.split("(", 1)[0] if not c.startswith("(") else c
+        if c in ("*", "(everyone)", "everyone") or "/" in c or "*" in c:
+            return True
+    return False
+
+
 def setting(settings, key):
     default = DEFAULTS[key]
     value = settings.value(key, default)
@@ -321,25 +331,34 @@ class DriveDialog(QDialog):
                     "⚡ %s also shares this folder over NFS (<b>%s</b>), which is much faster "
                     "on Linux, but only to %s, not to this computer (%s). Add %s to that "
                     "export's rule on the server (e.g. <code>%s(rw,sec=sys,insecure)</code>) "
-                    "to use it." % (addr.server, res["export"], res.get("clients") or "others",
-                                    res.get("my_ip") or "?", res.get("my_ip") or "this computer",
-                                    res.get("my_ip") or "IP"))
+                    "to use it. <a href='rule'><b>Make a rule for just your computers…</b></a>"
+                    % (addr.server, res["export"], res.get("clients") or "others",
+                       res.get("my_ip") or "?", res.get("my_ip") or "this computer",
+                       res.get("my_ip") or "IP"))
             elif res.get("export"):
                 self._nfs_target = "%s:%s" % (addr.server, res["export"])
                 self.fast_hint.setText(
                     "⚡ %s also shares this folder over NFS (<b>%s</b>), which is usually much "
                     "faster on Linux. <a href='nfs'><b>Use NFS instead (recommended)</b></a>"
                     "<br>NFS has no sign-in: the server decides by this computer's address."
-                    % (addr.server, res["export"]))
+                    % (addr.server, res["export"])
+                    + (("<br>It currently lets in <b>%s</b>, which is more than your own "
+                        "computers. <a href='rule'>Lock it down…</a>" % res["clients"])
+                       if wide_clients(res.get("clients", "")) else ""))
             else:
                 self.fast_hint.setText("⚡ %s also offers NFS, which is usually faster on Linux, "
                                        "but no export matching “%s” was found."
                                        % (addr.server, addr.share))
+            self._nfs_export = res.get("export") or ""
             self.fast_hint.show()
             self.adjustSize()
         run_async(self, lambda: fastpath.nfs_alternative(addr.server, addr.share), done)
 
-    def _use_nfs(self, _link):
+    def _use_nfs(self, link):
+        if link == "rule":
+            from caracal.nfsrule_dialog import NfsRuleDialog
+            NfsRuleDialog(self, self._parsed().server, getattr(self, "_nfs_export", "")).exec()
+            return
         target = getattr(self, "_nfs_target", "")
         if target:
             self.kind.setCurrentIndex(self.kind.findData("nfs"))

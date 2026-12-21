@@ -410,6 +410,15 @@ in the tray menu and under Network in Explorer.
   `ultratemp` ↔ `/mnt/user/ultratemp`) and remembers what it used before, including the
   SMB user name, so switching back is one click and a password. NFS has no sign-in: the
   server allows computers by address; SMB uses your user name and password.
+- **NFS access rule generator** (Linux): right-click an NFS drive → **NFS access rule (lock
+  to my computers)…**, or right-click the navigation pane → **NFS access rule generator…**,
+  or the link in Map network drive when a server's NFS export doesn't let you in or lets
+  in a whole network. Tick this computer's addresses (LAN plus any Tailscale, WireGuard,
+  ZeroTier… VPN addresses it finds; the one the server sees is pre-ticked), add other
+  computers' exact addresses, choose read/write or read-only and how users map, and copy
+  the result: an Unraid **Rule** (`10.0.1.50(rw,sec=sys,insecure,anonuid=99,anongid=100,all_squash) …`),
+  an `/etc/exports` line, or a one-per-line list for Synology/TrueNAS/QNAP. It warns about
+  whole networks, `*`, public addresses and `no_root_squash`.
 - **Failed or dead network drives are handled for you:** the empty folder is locked so
   nothing writes into it by mistake, drives are retried every 5 minutes once the server
   answers (a root timer, `caracal-watchdog.timer`, so it works without Caracal open), and

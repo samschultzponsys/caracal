@@ -260,6 +260,7 @@ class WinController(QObject):
         QMessageBox.information(self.dialog_parent(), APP_NAME, LINUX_ONLY)
 
     show_mount_check = _linux_only
+    nfs_rule = _linux_only
     show_health = _linux_only
     show_backups = _linux_only
     merge_duplicate = _linux_only

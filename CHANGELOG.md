@@ -2,6 +2,18 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [9.2] - 2026-12-22
+
+- New: **NFS access rule generator** (Linux), so an NFS share only lets in your own
+  computers instead of everyone on the network. Right-click an NFS drive → **NFS access
+  rule (lock to my computers)…** (or right-click the navigation pane → **NFS access rule
+  generator…**). Tick this computer's LAN and VPN (Tailscale, WireGuard, ZeroTier…)
+  addresses, add other computers, pick read/write or read-only, and copy a ready-to-paste
+  Unraid rule, `/etc/exports` line, or address list for Synology/TrueNAS/QNAP. It warns
+  when a rule would let in a whole network, everyone, or the internet.
+- Map network drive: when a server's NFS export doesn't include this computer, or lets in
+  a whole network, the tip links to the generator.
+
 ## [9.1] - 2026-12-22
 
 - **Eject (safely remove)** on a USB drive's right-click menu (navigation pane and This PC)

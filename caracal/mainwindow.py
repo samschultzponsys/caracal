@@ -2241,6 +2241,14 @@ class MainWindow(QMainWindow):
             mem["nfs_export"] = d.spec.get("share", "")
         self.settings.setValue(key, json.dumps(mem))
 
+    def nfs_rule(self, d=None, parent=None):
+        """The NFS access rule generator, filled in from an NFS drive when given."""
+        from caracal.nfsrule_dialog import NfsRuleDialog
+        server = export = ""
+        if d is not None and getattr(d, "kind", "") == "nfs":
+            server, export = d.spec.get("server", ""), d.spec.get("share", "")
+        NfsRuleDialog(parent or self, server, export).exec()
+
     def switch_protocol(self, d, kind, target=None):
         """Replace network drive `d` with the same folder over the other protocol: NFS
         (faster from Linux; the server allows this computer by its address) or SMB (user
@@ -2466,6 +2474,9 @@ class MainWindow(QMainWindow):
             a = menu.addAction(SWITCH_LABELS[other],
                                lambda: self.switch_protocol(d, other))
             a.setEnabled(not self.helper.busy)
+            if d.kind == "nfs":
+                menu.addAction("NFS access rule (lock to my computers)…",
+                               lambda: self.nfs_rule(d))
         menu.addAction(self.act_password)
         menu.addAction(self.act_log)
         menu.addSeparator()
