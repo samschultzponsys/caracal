@@ -54,8 +54,74 @@ class RenameMixin:
         QTimer.singleShot(0, select)      # after the view's own select-all
 
 
+def two_lines(fm, text, width):
+    """`text` wrapped onto at most two lines of `width` px (at spaces, else anywhere), the
+    second one cut short with "…" — how Explorer labels big icons."""
+    if fm.horizontalAdvance(text) <= width:
+        return [text]
+    cut = 0
+    for i in range(1, len(text) + 1):          # the longest start that fits on line one
+        if fm.horizontalAdvance(text[:i]) > width:
+            break
+        cut = i
+    space = text.rfind(" ", 0, cut + 1)
+    if space > 0:
+        cut = space
+    cut = max(cut, 1)
+    first, rest = text[:cut].rstrip(), text[cut:].lstrip()
+    return [first, fm.elidedText(rest, Qt.ElideRight, width)] if rest else [first]
+
+
 class RenameDelegate(RenameMixin, QStyledItemDelegate):
-    pass
+    """The folder view's delegate. Big icons (icon mode) are painted by Caracal: Qt's
+    Windows 11 style left their names out (8.1), so the name is drawn under the icon here
+    on every platform: up to two lines, the rest cut with "…"."""
+
+    def paint(self, painter, option, index):
+        from PySide6.QtWidgets import QListView, QStyleOptionViewItem
+        view = self.parent()
+        if not isinstance(view, QListView) or view.viewMode() != QListView.IconMode:
+            return super().paint(painter, option, index)
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        if opt.features & QStyleOptionViewItem.HasCheckIndicator:
+            return super().paint(painter, option, index)
+        c = theme.get().colors()
+        from PySide6.QtGui import QColor, QIcon
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        r = opt.rect.adjusted(1, 1, -1, -1)
+        selected = bool(opt.state & QStyle.State_Selected)
+        hover = bool(opt.state & QStyle.State_MouseOver)
+        if selected or hover:
+            painter.setPen(QPen(QColor(c["selected_border"]), 1) if selected else Qt.NoPen)
+            painter.setBrush(QColor(c["selected" if selected else "hover"]))
+            painter.drawRoundedRect(r, 4, 4)
+        fm = opt.fontMetrics
+        text_h = fm.height() * 2 + 4
+        size = opt.decorationSize
+        s = max(16, min(size.width(), size.height(), r.width() - 8, r.height() - text_h - 10))
+        icon_rect = QRect(r.left() + (r.width() - s) // 2, r.top() + 4, s, s)
+        if not opt.icon.isNull():
+            opt.icon.paint(painter, icon_rect, Qt.AlignCenter,
+                           QIcon.Disabled if not opt.state & QStyle.State_Enabled
+                           else QIcon.Normal)
+        text_rect = QRect(r.left() + 4, icon_rect.bottom() + 5, r.width() - 8,
+                          max(fm.height(), r.bottom() - icon_rect.bottom() - 6))
+        fg = index.data(Qt.ForegroundRole)
+        painter.setPen(fg.color() if hasattr(fg, "color") else fg if isinstance(fg, QColor)
+                       else QColor(c["text"]))
+        painter.setFont(opt.font)
+        y = text_rect.top()
+        for line in two_lines(fm, opt.text or "", text_rect.width()):
+            if y + fm.height() > text_rect.bottom() + 2 and y != text_rect.top():
+                break
+            painter.drawText(QRect(text_rect.left(), y, text_rect.width(), fm.height()),
+                             Qt.AlignHCenter | Qt.AlignTop, line)
+            y += fm.height()
+        if opt.state & QStyle.State_HasFocus and selected:
+            pass        # the selection box already marks it
+        painter.restore()
 
 
 class GroupDelegate(RenameMixin, QStyledItemDelegate):

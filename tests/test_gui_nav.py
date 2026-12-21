@@ -1079,5 +1079,47 @@ class WindowTitleIconTest(unittest.TestCase):
         d.close()
 
 
+
+class BigIconNamesTest(unittest.TestCase):
+    """8.2: big icons are labelled by Caracal's own painting (Windows 11's style left the
+    names out)."""
+
+    def test_two_lines(self):
+        from PySide6.QtGui import QFontMetrics
+        from caracal.explorer.ribbon import two_lines
+        fm = QFontMetrics(QApplication.font())
+        self.assertEqual(two_lines(fm, "Audio", 200), ["Audio"])
+        w = fm.horizontalAdvance("Some long folder")
+        lines = two_lines(fm, "Some long folder name here and then a lot more words", w + 2)
+        self.assertEqual(lines[0], "Some long folder")
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(lines[1].endswith("…"))
+        self.assertLessEqual(fm.horizontalAdvance(lines[1]), w + 2)
+        one = two_lines(fm, "x" * 200, 60)          # no spaces: cut anywhere
+        self.assertEqual(len(one), 2)
+
+    def test_names_painted_in_icon_mode(self):
+        from PySide6.QtCore import QRect
+        from caracal.explorer.window import ExplorerWindow
+        root = tempfile.mkdtemp(dir=_TMP.name)
+        os.makedirs(os.path.join(root, "Audio"))
+        w = ExplorerWindow(_Ctl(), root)
+        w.resize(900, 500)
+        w.show()
+        w.set_view("xl")
+        self.assertTrue(wait(lambda: w.model.index_for_path(os.path.join(root, "Audio")).isValid()))
+        spin(100)
+        drawn = []
+        from caracal.explorer import ribbon
+        orig = ribbon.two_lines
+        ribbon.two_lines = lambda fm, t, wd: (drawn.append(t), orig(fm, t, wd))[1]
+        try:
+            w.icons.viewport().grab(QRect(0, 0, 400, 400))
+        finally:
+            ribbon.two_lines = orig
+        self.assertIn("Audio", drawn)
+        w.close()
+
+
 if __name__ == "__main__":
     unittest.main()

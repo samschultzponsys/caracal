@@ -2,6 +2,15 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-21 — v8.2: names under big icons on Windows
+
+- Sam (screenshot: Extra large icons on \\10.0.1.7, folders without names, Windows dark).
+  Linux drew the names, so it's the windows11 style's CE_ItemViewItem in IconMode.
+  ribbon.RenameDelegate.paint now draws icon-mode items itself (selection/hover box from
+  the theme colours, icon at the top, name via two_lines(): two lines, "…"). List and
+  details views still use the style. Tests: tests/test_gui_nav.BigIconNamesTest.
+  Not verified on Windows yet.
+
 ## 2026-12-21 — v8.1: Windows freeze in Downloads, ribbon tab buttons, freeze reports
 
 - Sam: clicking Downloads on Windows froze ~1 min ("Not Responding", title already

@@ -2,6 +2,11 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [8.2] - 2026-12-21
+
+- Windows: folder and file names show again under Large and Extra large icons (Windows 11's
+  style left them out). Long names wrap onto two lines and end in "…", on Windows and Linux.
+
 ## [8.1] - 2026-12-21
 
 - Windows: opening a folder full of programs and shortcuts (like Downloads) no longer
