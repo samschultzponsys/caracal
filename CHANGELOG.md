@@ -2,6 +2,12 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [8.9] - 2026-12-22
+
+- New: right-click a network drive → **Switch to NFS (faster)…** or **Switch to SMB (user
+  name and password)…** (Linux). Same name, local folder and options; the other address is
+  filled in and remembered, so you can switch back and forth.
+
 ## [8.8] - 2026-12-21
 
 - Network folders open faster the first time: Caracal now reads the details of 8 items at

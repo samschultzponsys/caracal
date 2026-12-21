@@ -2,6 +2,18 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-22 — v8.9: switch NFS <-> SMB
+
+- Sam wants buttons both ways (NFS is much faster for him; SMB has user/password).
+  MainWindow.switch_protocol(d, kind, target=None) generalizes switch_to_faster (now a
+  wrapper): DriveDialog with a template (same name/mount point/options), remove old then
+  apply new (fallback message names the removed one). other_address(): remembered per
+  mount point in settings `drive_switch/<mount point>` (server, smb_share, smb_username,
+  smb_domain, nfs_export; saved by _remember_address before switching), else guesses
+  (SMB share = export's last part; NFS export = faster/fastpath.match_export).
+  Menu: drive list context menu + Explorer nav right-click (Linux only; Windows controller
+  has switch_protocol = _linux_only). Test: tests/test_switch_protocol.py.
+
 ## 2026-12-21 — v8.8: parallel share listings, NFS read-only
 
 - ultratemp is nfs4 (not SMB): EROFS = the server exports it ro to this client (Sam will

@@ -401,6 +401,12 @@ in the tray menu and under Network in Explorer.
   shown as not responding; a loading bar and item count show progress; network drives in the
   left pane get green/amber/red connection dots; SMB drives whose server also exports the
   folder over NFS get a "faster connection available" tip.
+- **Switch a drive between NFS and SMB** (Linux): right-click it (navigation pane or the
+  drive list) → **Switch to NFS (faster)…** / **Switch to SMB (user name and password)…**.
+  It keeps the name, local folder and options, pre-fills the other address (Unraid style:
+  `ultratemp` ↔ `/mnt/user/ultratemp`) and remembers what it used before, including the
+  SMB user name, so switching back is one click and a password. NFS has no sign-in: the
+  server allows computers by address; SMB uses your user name and password.
 - **Failed or dead network drives are handled for you:** the empty folder is locked so
   nothing writes into it by mistake, drives are retried every 5 minutes once the server
   answers (a root timer, `caracal-watchdog.timer`, so it works without Caracal open), and

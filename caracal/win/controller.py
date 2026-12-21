@@ -265,6 +265,7 @@ class WinController(QObject):
     merge_duplicate = _linux_only
     move_location = _linux_only
     switch_to_faster = _linux_only
+    switch_protocol = _linux_only
 
     def sync_offline(self, only=None, force=False, done_cb=None):
         if force:

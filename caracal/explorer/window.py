@@ -2072,6 +2072,13 @@ class ExplorerWindow(QMainWindow):
                 m.addAction(theme.get().icon("drive-network"),
                             "Faster connection available: switch to NFS (%s)…" % fast,
                             lambda: self.ctl.switch_to_faster(d, fast))
+            elif d.kind in ("smb", "nfs") and callable(getattr(self.ctl, "switch_protocol", None)) \
+                    and not pth.WINDOWS:
+                other = "nfs" if d.kind == "smb" else "smb"
+                m.addAction(theme.get().icon("drive-network"),
+                            "Switch to NFS (faster)…" if other == "nfs"
+                            else "Switch to SMB (user name and password)…",
+                            lambda: self.ctl.switch_protocol(d, other))
             if d.spec.get("wol_mac") and features.on("features/wake_on_lan"):
                 m.addAction("Wake the server", lambda: self.ctl.wake_server(d))
             m.addSeparator()

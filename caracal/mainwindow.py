@@ -42,6 +42,10 @@ def is_auth_error(text):
                                 "status_logon_failure", "error(126)"))
 
 
+
+SWITCH_LABELS = {"nfs": "Switch to NFS (faster)…",
+                 "smb": "Switch to SMB (user name and password)…"}
+
 class LogDialog(QDialog):
     def __init__(self, parent, drive, text, hint):
         super().__init__(parent)
@@ -2013,10 +2017,12 @@ class MainWindow(QMainWindow):
             if old:
                 self._switch_fallback = None
                 from caracal.model import format_remote
-                first += ("\n\nThe SMB version (%s) was already removed. Edit the NFS drive to "
-                          "fix it, or remove it and map %s again."
-                          % (format_remote("smb", old.get("server", ""), old.get("share", "")),
-                             format_remote("smb", old.get("server", ""), old.get("share", ""))))
+                k = old.get("type", "smb")
+                other = "SMB" if k == "nfs" else "NFS"
+                was = format_remote(k, old.get("server", ""), old.get("share", ""))
+                first += ("\n\nThe %s version (%s) was already removed. Edit the %s drive to "
+                          "fix it, or switch it back (right-click → Switch to %s)."
+                          % (k.upper(), was, other, k.upper()))
             box.setInformativeText(first)
             if rest:
                 box.setDetailedText(rest)
@@ -2186,42 +2192,103 @@ class MainWindow(QMainWindow):
                       "Connecting %s" % spec["name"], spec["id"])
 
     def switch_to_faster(self, d, target):
-        """Replace SMB drive `d` with the same folder over NFS (`target` = "server:/export"):
-        same name, same local folder and options, and the old SMB drive is removed."""
+        """Replace SMB drive `d` with the same folder over NFS (`target` = "server:/export")."""
+        self.switch_protocol(d, "nfs", target)
+
+    def other_address(self, d, kind):
+        """(server, share or export, user name) to offer when switching `d` to `kind`: what
+        it used last time it was that kind (remembered per local folder), else a guess from
+        its current address (Unraid-style: SMB "ultratemp" <-> NFS "/mnt/user/ultratemp")."""
+        import json
+        from caracal import fastpath
+        server = d.spec.get("server", "")
+        try:
+            mem = json.loads(self.settings.value("drive_switch/" + d.mount_point, "{}") or "{}")
+        except (TypeError, ValueError):
+            mem = {}
+        share = d.spec.get("share", "")
+        if kind == "nfs":
+            export = mem.get("nfs_export") if mem.get("server") == server else None
+            if not export:
+                exports = fastpath.cached(server) or []
+                export = (getattr(self, "faster", {}).get(d.id, "").partition(":")[2]
+                          or fastpath.match_export(share, exports) or "")
+            return server, export, ""
+        smb_share = mem.get("smb_share") if mem.get("server") == server else None
+        leaf = [p for p in share.split("/") if p]
+        return server, smb_share or (leaf[-1] if leaf else ""), mem.get("smb_username", "")
+
+    def _remember_address(self, d):
+        """Before switching: keep this drive's current address for switching back."""
+        import json
+        key = "drive_switch/" + d.mount_point
+        try:
+            mem = json.loads(self.settings.value(key, "{}") or "{}")
+        except (TypeError, ValueError):
+            mem = {}
+        mem["server"] = d.spec.get("server", "")
+        if d.kind == "smb":
+            mem["smb_share"] = d.spec.get("share", "")
+            mem["smb_username"] = (d.spec.get("smb") or {}).get("username", "")
+            mem["smb_domain"] = (d.spec.get("smb") or {}).get("domain", "")
+        else:
+            mem["nfs_export"] = d.spec.get("share", "")
+        self.settings.setValue(key, json.dumps(mem))
+
+    def switch_protocol(self, d, kind, target=None):
+        """Replace network drive `d` with the same folder over the other protocol: NFS
+        (faster from Linux; the server allows this computer by its address) or SMB (user
+        name and password). Same name, local folder and options; the old drive is removed
+        once the new one is confirmed. `target` = "server:/export" for NFS, if known."""
+        import json
         from caracal.model import parse_address
-        addr = parse_address(target, "nfs")
-        if not addr.valid or self.helper.busy:
+        if self.helper.busy or kind == d.kind or kind not in ("smb", "nfs"):
             return
-        template = {"type": "nfs", "server": addr.server, "share": addr.share,
+        server, share, user = self.other_address(d, kind)
+        if kind == "nfs" and target:
+            addr = parse_address(target, "nfs")
+            if addr.valid:
+                server, share = addr.server, addr.share
+        template = {"type": kind, "server": server, "share": share,
                     "name": d.name, "mount_point": d.mount_point}
+        if kind == "smb":
+            try:
+                mem = json.loads(self.settings.value("drive_switch/" + d.mount_point, "{}")
+                                 or "{}")
+            except (TypeError, ValueError):
+                mem = {}
+            template["smb"] = {"username": user, "domain": mem.get("smb_domain", "")}
         for k in ("automount", "idle_timeout", "start_at_boot", "read_only", "bookmark"):
             if k in d.spec:
                 template[k] = d.spec[k]
         parent = self.dialog_parent()
+        title = ("Switch “%s” to NFS (faster)" % d.name if kind == "nfs"
+                 else "Switch “%s” to SMB (user name and password)" % d.name)
         dlg = DriveDialog(self.settings, taken=[p for p in self._taken() if p != d.mount_point],
-                          parent=parent, template=template,
-                          title="Switch “%s” to NFS (faster)" % d.name)
+                          parent=parent, template=template, title=title)
         if not dlg.exec():
             return
         spec, password = dlg.request()
         old_spec = dict(d.spec)
+        self._remember_address(d)
+        label = "NFS" if kind == "nfs" else "SMB"
 
         def apply_new(_reply):
-            self._after_helper = lambda _r: self._switched(d.name, None)
+            self._after_helper = lambda _r: self._switched(d.name, None, label)
             self._switch_fallback = old_spec
             QTimer.singleShot(0, lambda: self._run(
                 "apply", {"spec": spec, "password": password, "connect": True},
-                "Connecting %s over NFS" % spec["name"], spec["id"]))
+                "Connecting %s over %s" % (spec["name"], label), spec["id"]))
         self._after_helper = apply_new
         self._run("remove", {"id": d.id, "remove_folder": False},
-                  "Replacing %s (SMB) with NFS" % d.name)
+                  "Replacing %s (%s) with %s" % (d.name, d.kind.upper(), label))
 
-    def _switched(self, name, _err):
+    def _switched(self, name, _err, label="NFS"):
         self._switch_fallback = None
         self.faster = {k: v for k, v in getattr(self, "faster", {}).items()
                        if any(x.id == k for x in self.drives)}
         for w in list(self.explorers):
-            w.status.setText("%s now connects over NFS." % name)
+            w.status.setText("%s now connects over %s." % (name, label))
 
     def edit_drive(self):
         d = self.selected()
@@ -2387,6 +2454,12 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
         menu.addAction(self.act_edit)
         menu.addAction(self.act_duplicate)
+        d = self.selected()
+        if d is not None and d.kind in ("smb", "nfs"):
+            other = "nfs" if d.kind == "smb" else "smb"
+            a = menu.addAction(SWITCH_LABELS[other],
+                               lambda: self.switch_protocol(d, other))
+            a.setEnabled(not self.helper.busy)
         menu.addAction(self.act_password)
         menu.addAction(self.act_log)
         menu.addSeparator()
