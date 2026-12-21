@@ -2,6 +2,16 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-22 — v9.0: NFS tips only when this computer is allowed
+
+- Sam: "we want to always push for the faster option where possible" (now in CLAUDE.md
+  Project Notes). fastpath.nfs_exports keeps showmount's client column (_clients);
+  nfs_alternative adds allowed (allowed_here: *, (everyone), CIDR, IP, own host name;
+  None for netgroups / host patterns / empty), clients and my_ip (my_address: UDP
+  connect's local end). _probe_faster skips allowed is False; DriveDialog's fast hint
+  shows the rule to add, or "Use NFS instead (recommended)". showmount can't tell ro
+  from rw. Test: tests/test_nfs_allowed.py.
+
 ## 2026-12-22 — v8.9: switch NFS <-> SMB
 
 - Sam wants buttons both ways (NFS is much faster for him; SMB has user/password).

@@ -1950,7 +1950,8 @@ class MainWindow(QMainWindow):
             self._probing.add(d.id)
 
             def done(res, _err, d=d, server=server):
-                if res and res.get("export"):
+                # only where the server lets this computer in (else the tip leads nowhere)
+                if res and res.get("export") and res.get("allowed") is not False:
                     self.faster[d.id] = "%s:%s" % (server, res["export"])
                     self._notify_drive_listeners()
             run_async(self, lambda s=server, sh=d.spec.get("share", ""):

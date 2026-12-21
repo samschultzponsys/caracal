@@ -315,11 +315,21 @@ class DriveDialog(QDialog):
             now = self._parsed()
             if (now.server, now.share) != key or now.kind != "smb" or not res:
                 return
-            if res.get("export"):
+            if res.get("export") and res.get("allowed") is False:
+                self._nfs_target = ""
+                self.fast_hint.setText(
+                    "⚡ %s also shares this folder over NFS (<b>%s</b>), which is much faster "
+                    "on Linux, but only to %s, not to this computer (%s). Add %s to that "
+                    "export's rule on the server (e.g. <code>%s(rw,sec=sys,insecure)</code>) "
+                    "to use it." % (addr.server, res["export"], res.get("clients") or "others",
+                                    res.get("my_ip") or "?", res.get("my_ip") or "this computer",
+                                    res.get("my_ip") or "IP"))
+            elif res.get("export"):
                 self._nfs_target = "%s:%s" % (addr.server, res["export"])
                 self.fast_hint.setText(
-                    "⚡ %s also shares this folder over NFS (<b>%s</b>), which is usually "
-                    "faster on Linux. <a href='nfs'>Use NFS instead</a>"
+                    "⚡ %s also shares this folder over NFS (<b>%s</b>), which is usually much "
+                    "faster on Linux. <a href='nfs'><b>Use NFS instead (recommended)</b></a>"
+                    "<br>NFS has no sign-in: the server decides by this computer's address."
                     % (addr.server, res["export"]))
             else:
                 self.fast_hint.setText("⚡ %s also offers NFS, which is usually faster on Linux, "

@@ -2,6 +2,13 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [9.0] - 2026-12-22
+
+- "Faster connection available" (NFS) tips now check that the server lets this computer
+  in. If it doesn't, the Map network drive dialog says so and shows the rule to add on the
+  server (with this computer's address), instead of offering a switch that would fail.
+  When it does, NFS is marked as the recommended choice.
+
 ## [8.9] - 2026-12-22
 
 - New: right-click a network drive → **Switch to NFS (faster)…** or **Switch to SMB (user
