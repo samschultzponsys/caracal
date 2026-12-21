@@ -2,6 +2,18 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [8.4] - 2026-12-21
+
+- Opening a big folder (like Downloads) no longer stutters or freezes in Details view: the
+  list was re-measuring every row each time file tags or details finished loading. In a
+  3,000-file test folder the longest pause went from many seconds to under half a second.
+- Save dialogs (used by Discord, browsers, …) no longer say "You don't have permission to
+  save" in network-share folders you can actually write to: Caracal now tries, instead
+  of trusting the folder's permission bits.
+- New: Preferences → Features → **Record short stutters (troubleshooting)**, off by
+  default. It logs every pause over 0.4 s with what Caracal was doing; Help → Copy support
+  info includes the latest ones.
+
 ## [8.3] - 2026-12-21
 
 - Extra large and Large icons are full size again (8.2 made them smaller to fit the name).

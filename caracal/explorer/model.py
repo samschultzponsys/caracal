@@ -542,10 +542,14 @@ class DirModel(QAbstractItemModel):
     def _tags_ready(self, gen, results):
         if gen != self._gen:
             return
+        changed = False
         for path, t in results:
             e = self._by_path.get(path)
-            if e is not None:
+            if e is not None and (e.tags or []) != (t or []):
                 e.tags = t
+                changed = True
+        if not changed:
+            return          # nothing tagged in this batch (the usual case): no repaint
         tcol = cols.index_of("tags")
         if tcol in (self.sort_col, self.group_col()) or tcol in self.filters:
             self._meta_timer.start(400)
@@ -712,6 +716,16 @@ class DirModel(QAbstractItemModel):
         return len(self._meta_pending)
 
     def _emit_all_changed(self):
+        """Everything may look different (tags, details arrived): one repaint, at most every
+        quarter second, however many batches arrive (each one made the view re-measure
+        every row: a 3,000-file folder froze for seconds)."""
+        if getattr(self, "_all_changed_soon", False):
+            return
+        self._all_changed_soon = True
+        QTimer.singleShot(250, self, self._emit_all_changed_now)
+
+    def _emit_all_changed_now(self):
+        self._all_changed_soon = False
         last = len(COLUMNS) - 1
         if self.grouped():
             for gi, (_l, items) in enumerate(self.groups):

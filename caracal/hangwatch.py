@@ -14,7 +14,21 @@ import time
 from caracal import crashlog
 
 LIMIT = 5          # seconds without a turn of the event loop before the stacks are written
+STUTTER = 0.4      # with "Record short stutters" on: pauses longer than this are logged
+STUTTER_LOG_MAX = 256 * 1024
 _state = {}
+
+
+def stutter_log_path():
+    return os.path.join(crashlog.crash_dir(), "stutters.log")
+
+
+def _stutters_wanted():
+    try:
+        from caracal import features
+        return features.on("features/stutter_log")
+    except Exception:
+        return False
 
 
 def start(limit=LIMIT):
@@ -32,9 +46,22 @@ def start(limit=LIMIT):
     timer.setInterval(1000)
     timer.timeout.connect(_tick)
     _state.update(file=fh, path=path, timer=timer, last=time.monotonic(), limit=limit,
-                  shown=False)
+                  shown=False, stutter=False, checked=0.0)
+    _check_mode(force=True)
     _arm()
     timer.start()
+
+
+def _check_mode(force=False):
+    """Follow the "Record short stutters" setting (looked at every few seconds)."""
+    now = time.monotonic()
+    if not force and now - _state.get("checked", 0) < 3:
+        return
+    _state["checked"] = now
+    on = _stutters_wanted()
+    if on != _state.get("stutter") or force:
+        _state["stutter"] = on
+        _state["timer"].setInterval(100 if on else 1000)
 
 
 def stop():
@@ -50,8 +77,8 @@ def stop():
 
 
 def _arm():
-    faulthandler.dump_traceback_later(_state["limit"], repeat=False, file=_state["file"],
-                                      exit=False)
+    wait = STUTTER if _state.get("stutter") else _state["limit"]
+    faulthandler.dump_traceback_later(wait, repeat=False, file=_state["file"], exit=False)
 
 
 def main_thread_idle(dump):
@@ -86,9 +113,57 @@ def _tick():
             fh.truncate()
     except OSError:
         dump = ""
+    _check_mode()
     _arm()
-    if dump and not main_thread_idle(dump):
+    if not dump:
+        return
+    idle = main_thread_idle(dump)
+    if _state.get("stutter") and gap > STUTTER:
+        log_stutter(dump, gap, idle)
+    if gap >= _state["limit"] and not idle:
         report(dump, gap)
+
+
+def log_stutter(dump, gap, idle):
+    """Add one pause to stutters.log (newest last; the file is kept small)."""
+    path = stutter_log_path()
+    try:
+        if os.path.exists(path) and os.path.getsize(path) > STUTTER_LOG_MAX:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                keep = fh.read()[-STUTTER_LOG_MAX // 2:]
+            keep = keep[keep.find("\n=== ") + 1:] if "\n=== " in keep else ""
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(keep)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write("=== %s  paused %.2f s%s\n%s\n" % (
+                time.strftime("%Y-%m-%d %H:%M:%S"), gap,
+                "  (inside Qt: layout, painting or a system call)" if idle else "",
+                main_thread_stack(dump)))
+    except OSError:
+        pass
+
+
+def main_thread_stack(dump):
+    """Only the window's thread from a faulthandler dump (the part that matters)."""
+    ident = "0x%016x" % threading.main_thread().ident
+    out, keep = [], False
+    for line in dump.splitlines():
+        if line.startswith("Thread ") or line.startswith("Current thread "):
+            keep = ident in line.lower()
+        if keep:
+            out.append(line)
+    return "\n".join(out) or dump
+
+
+def recent_stutters(limit=5):
+    """The newest `limit` entries of stutters.log, oldest first ("" if none)."""
+    try:
+        with open(stutter_log_path(), encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except OSError:
+        return ""
+    parts = [p for p in text.split("=== ") if p.strip()]
+    return "".join("=== " + p for p in parts[-limit:])
 
 
 def report(dump, gap):

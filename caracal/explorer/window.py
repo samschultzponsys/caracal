@@ -331,7 +331,12 @@ class ExplorerWindow(QMainWindow):
         self.details.setExpandsOnDoubleClick(False)
         self.details.setSortingEnabled(True)
         self.details.header().setSortIndicator(NAME, Qt.AscendingOrder)
-        self.details.setUniformRowHeights(False)
+        self.details.setUniformRowHeights(True)
+        # every row is the same height unless grouped (group headers are taller): then the
+        # view doesn't have to measure each row of a big folder after every change
+        self.model.modelReset.connect(
+            lambda: shiboken6.isValid(self.details) and
+            self.details.setUniformRowHeights(not self.model.grouped()))
         self.details.setAllColumnsShowFocus(True)
         self.details.setItemDelegate(GroupDelegate(self.details))
         hdr = self.details.header()

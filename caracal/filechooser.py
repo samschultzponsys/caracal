@@ -29,6 +29,28 @@ SEARCH_LIMIT = 500
 
 # -- plain data: portal options in, results out (unit-tested) ---------------------------
 
+
+def can_write(folder):
+    """Can a new file be made in `folder`? Actually tries (a hidden temporary file, removed
+    straight away): os.access() only reads the permission bits, which on SMB/NFS shares
+    often say no while the server allows it (or the other way round)."""
+    import errno
+    import tempfile
+
+    def attempt(path):
+        try:
+            fd, tmp = tempfile.mkstemp(prefix=".caracal-write-test-", dir=path)
+        except OSError as exc:
+            return exc.errno not in (errno.EACCES, errno.EPERM, errno.EROFS)
+        os.close(fd)
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        return True
+    # a share that doesn't answer in time: let the app try (it reports its own error)
+    return bool(fsinfo.call(attempt, folder, timeout=4.0, default=True, mark_dead=False))
+
 def mime_globs(mime):
     """Glob patterns for a MIME type ("image/*" style wildcards too)."""
     from PySide6.QtCore import QMimeDatabase
@@ -1236,7 +1258,7 @@ class FileChooserDialog(QDialog):
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
             if ans != QMessageBox.Yes:
                 return None
-        if not os.access(folder, os.W_OK):
+        if not can_write(folder):
             QMessageBox.warning(self, self.req.title, "You don't have permission to save in "
                                 "“%s”. Choose another folder." % folder)
             return None
@@ -1258,7 +1280,7 @@ class FileChooserDialog(QDialog):
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
             if ans != QMessageBox.Yes:
                 return None
-        if not os.access(folder, os.W_OK):
+        if not can_write(folder):
             QMessageBox.warning(self, self.req.title, "You don't have permission to save in "
                                 "“%s”." % folder)
             return None

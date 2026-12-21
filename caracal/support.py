@@ -54,6 +54,11 @@ def collect(drives=(), locations=(), settings=None, crash_lines=60):
             lines += ["  " + l for l in body.strip().splitlines()[-crash_lines:]]
         if len(recent) > 1:
             lines.append("  (%d more in %s)" % (len(recent) - 1, crashlog.crash_dir()))
+    from caracal import hangwatch
+    stutters = hangwatch.recent_stutters(5)
+    if stutters:
+        lines += ["", "Recent stutters (Record short stutters is on):"]
+        lines += ["  " + l for l in stutters.strip().splitlines()[-200:]]
     return redact("\n".join(lines))
 
 

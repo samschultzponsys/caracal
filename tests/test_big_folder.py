@@ -47,6 +47,28 @@ class BigFolderTest(unittest.TestCase):
         e.name = "f 10"
         self.assertNotEqual(cols.sort_key(NAME, e), k)
 
+    def test_untagged_batches_dont_repaint_and_repaints_merge(self):
+        """8.4: every tags/details batch told the view that all rows changed, and the
+        details view re-measured every row each time (Downloads stuttered on Linux)."""
+        from PySide6.QtCore import QEventLoop, QTimer
+        self.m.entries = self.m.all_entries = self.entries(0, 50)
+        self.m._by_path = {e.path: e for e in self.m.entries}
+        seen = []
+        self.m.dataChanged.connect(lambda a, b, r: seen.append((a.row(), b.row())))
+        self.m._tags_ready(1, [(e.path, []) for e in self.m.entries])
+        for _ in range(5):
+            self.m._emit_all_changed()
+        loop = QEventLoop()
+        QTimer.singleShot(400, loop.quit)
+        loop.exec()
+        self.assertEqual(seen, [(0, 49)])      # one repaint for five requests, none for tags
+        self.m._tags_ready(1, [(self.m.entries[3].path, ["red"])])
+        loop = QEventLoop()
+        QTimer.singleShot(400, loop.quit)
+        loop.exec()
+        self.assertEqual(len(seen), 2)
+        self.assertEqual(self.m.entries[3].tags, ["red"])
+
 
 @unittest.skipUnless(HAVE_QT, "needs PySide6")
 class WindowsOwnIconsTest(unittest.TestCase):

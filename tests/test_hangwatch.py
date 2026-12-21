@@ -20,6 +20,10 @@ def stuck_somewhere():
     time.sleep(3.2)
 
 
+def short_stutter():
+    time.sleep(0.8)
+
+
 @unittest.skipUnless(HAVE_QT, "needs PySide6")
 class HangWatchTest(unittest.TestCase):
     def setUp(self):
@@ -56,6 +60,22 @@ class HangWatchTest(unittest.TestCase):
         self.assertGreater(gap, 2.5)
         self.assertFalse(hangwatch.main_thread_idle(dump))
         self.assertTrue(os.path.isdir(crashlog.crash_dir()))
+
+    def test_stutters_are_logged_when_asked(self):
+        from caracal import hangwatch
+        with mock.patch.object(hangwatch, "_stutters_wanted", return_value=True), \
+                mock.patch.object(hangwatch, "report") as rep:
+            hangwatch.start()
+            self.spin(300)
+            QTimer.singleShot(0, short_stutter)
+            self.spin(1300)
+            rep.assert_not_called()                 # well under 5 s: no freeze window
+        text = hangwatch.recent_stutters()
+        self.assertIn("paused", text)
+        self.assertIn("short_stutter", text)
+        from caracal import support
+        with mock.patch.object(support, "_version", return_value="x"):
+            self.assertIn("short_stutter", support.collect())
 
     def test_idle_event_loop_is_not_a_freeze(self):
         import threading

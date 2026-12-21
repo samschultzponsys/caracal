@@ -317,6 +317,10 @@ FEATURES = (
     Feature("features/support_info", "Safety and updates", "Help → Copy support info",
             "Copies versions, desktop, drives (no passwords or addresses) and recent errors, "
             "ready to paste into a bug report."),
+    Feature("features/stutter_log", "Safety and updates", "Record short stutters (troubleshooting)",
+            "Notes every pause of the window longer than 0.4 s, with what Caracal was doing, in "
+            "~/.local/state/caracal/crashes/stutters.log. Help → Copy support info includes the "
+            "latest ones. Leave it off normally.", default=False),
     Feature("features/crash_reports", "Safety and updates", "Show a report window when something goes wrong",
             "Errors are always saved to ~/.local/state/caracal/crashes; this also shows them, at most "
             "once per run, with Copy and Report buttons."),

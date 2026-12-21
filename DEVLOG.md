@@ -2,6 +2,24 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-21 — v8.4: big-folder stutter (Linux), Save permission check, stutter log
+
+- Sam: light stutters/freezes opening Downloads on Linux. Profiled a 3,000-file folder
+  (Details view): longest event-loop turn 62 s under cProfile. DirModel._tags_ready called
+  _emit_all_changed() for EVERY 200-path batch (even with no tags), and QTreeView with
+  setUniformRowHeights(False) then asked GroupDelegate.sizeHint for every row × column
+  (1.4M data() calls). Now: _tags_ready only emits when a tag actually changed;
+  _emit_all_changed is coalesced (250 ms, _emit_all_changed_now); details uses uniform
+  row heights unless grouped (switched on modelReset). Longest turn now ~0.5 s under
+  cProfile. Test: test_big_folder.test_untagged_batches_dont_repaint_and_repaints_merge.
+- Sam: Discord save → "You don't have permission to save in /mnt/ultratemp/…". The portal
+  Save dialog used os.access(W_OK) (mode bits; wrong on SMB/NFS). filechooser.can_write()
+  now creates and removes a hidden temp file (EACCES/EPERM/EROFS = no; timeout = allow).
+  Test: tests/test_can_write.py.
+- Feature features/stutter_log (default off): hangwatch arms faulthandler at 0.4 s with a
+  100 ms tick and appends the main thread's stack to crashes/stutters.log (kept < 256 KB);
+  support.collect includes hangwatch.recent_stutters(5).
+
 ## 2026-12-21 — v8.3: full-size big icons, slow shares recover
 
 - Sam: XL icons smaller after 8.2. QListView gave the delegate the item's own sizeHint

@@ -538,6 +538,10 @@ report in `~/.local/state/caracal/crashes/` (`…-hang-….log`; on Windows unde
 folder). When the window answers again it offers **Report on GitHub…** / **Copy details**
 (Preferences → Features → crash reports turns the window off; the report is still saved).
 
+Short stutters: Preferences → Features → **Record short stutters (troubleshooting)** (off
+by default) logs every pause over 0.4 s to `crashes/stutters.log`, with the window
+thread's stack; Help → Copy support info adds the newest five.
+
 ### Custom look (theme folder)
 
 Preferences → Appearance → **Open theme folder**
