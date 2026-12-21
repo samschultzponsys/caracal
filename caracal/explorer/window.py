@@ -111,6 +111,12 @@ class ExplorerWindow(QMainWindow):
         # first fill from the tray's last refresh (no waiting), then check for real
         self._apply_drives(list(getattr(ctl, "locations", [])))
         self._drives_changed()
+        if not embedded:      # USB drives plugged in / removed / (un)mounted elsewhere
+            self._devices_changed()
+            self._dev_timer = QTimer(self)
+            self._dev_timer.setInterval(2000)
+            self._dev_timer.timeout.connect(self._devices_changed)
+            self._dev_timer.start()
         if not embedded and explorer_setting(self.settings, "split_view", False):
             QTimer.singleShot(0, lambda: self.set_split(True, remember=False))
 
@@ -808,6 +814,7 @@ class ExplorerWindow(QMainWindow):
     def _rebuild_nav(self):
         """Rebuild the navigation tree and re-highlight the folder we're in."""
         self.nav.hidden = self._load_nav_hidden()
+        self.nav.show_unmounted = explorer_setting(self.settings, "show_unmounted", True)
         self.nav.tags = self._tags_for_nav()
         self.nav.rebuild()
         self.address.refresh_names()
@@ -1795,9 +1802,11 @@ class ExplorerWindow(QMainWindow):
             for v in places.mounted_volumes():
                 drives.append(Tile(v.path, theme.get().icon("drive-removable" if v.removable else "drive"),
                                    v.label, format_usage(v.used, v.size), v.used, v.size))
-            for v in places.unmounted_devices():
+            for v in (places.unmounted_devices()
+                      if explorer_setting(self.settings, "show_unmounted", True) else []):
                 drives.append(Tile("device:" + v.device, theme.get().icon("drive-removable"),
-                                   v.label, "%s · double-click to open" % format_size(v.size)))
+                                   v.label, "%s · not mounted · double-click to open" %
+                                   format_size(v.size)))
             sections = [("Folders", folders), ("Devices and drives", drives),
                         ("Network locations", self._net_tiles())]
         elif loc == "caracal:network":
@@ -1846,11 +1855,15 @@ class ExplorerWindow(QMainWindow):
                 m.addAction("Unpin from Quick access", lambda: self.unpin(key))
             for v in places.mounted_volumes():
                 if v.path == key and v.removable:
-                    m.addAction(theme.get().icon("eject"), "Eject", lambda p=key: self.eject(p))
+                    m.addAction(theme.get().icon("eject"), "Eject (safely remove)",
+                                lambda p=key: self.eject(p))
             m.addAction(theme.get().icon("properties"), "Properties",
                         lambda: PropertiesDialog([key], self).exec())
         elif key.startswith("net:"):
             self._net_actions(m, key)
+        elif key.startswith("device:"):
+            m.clear()
+            self._device_menu(m, key)
         cur = self.current_location()
         if pth.is_fs(key) and cur.startswith("caracal:tag:"):
             name = cur[len("caracal:tag:"):]
@@ -1973,10 +1986,14 @@ class ExplorerWindow(QMainWindow):
                     self._offline_menu(m, loc)
             for v in places.mounted_volumes():
                 if v.path == loc and v.removable:
-                    m.addAction(t.icon("eject"), "Eject", lambda p=loc: self.eject(p))
+                    m.addSeparator()
+                    m.addAction(t.icon("eject"), "Eject (safely remove)",
+                                lambda p=loc: self.eject(p))
             if fsinfo.realpath(loc) == fsinfo.realpath(TRASH):
                 m.addAction(t.icon("trash"), "Empty Trash", self.empty_trash)
             m.addAction(t.icon("properties"), "Properties", lambda: PropertiesDialog([loc], self).exec())
+        elif loc.startswith("device:"):
+            self._device_menu(m, loc)
         elif loc.startswith("search:"):
             self._saved_search_menu(m, loc)
         elif loc.startswith("net:sys:") or loc.startswith("net:user:"):
@@ -2567,8 +2584,63 @@ class ExplorerWindow(QMainWindow):
         run_async(self, lambda: user_mounts.save(spec, pw), saved)
 
     def eject(self, path):
-        run_async(self, lambda: places.eject(path), lambda _r, _e: (self._rebuild_nav(),
-                                                                   self.go("caracal:thispc")))
+        """Safely remove a USB drive (right-click → Eject). Windows showing the drive move
+        to This PC first, so Caracal itself doesn't keep it busy."""
+        root = "" if path.startswith(("device:", "/dev/")) else path
+        if root:
+            for w in list(getattr(self.ctl, "explorers", [])) or [self]:
+                for side in (w, getattr(w, "other", None)):
+                    cur = side.current_location() if side is not None else ""
+                    if cur and pth.is_fs(cur) and pth.under(cur, root):
+                        side.go("caracal:thispc")
+        name = location_label(root) if root else path.replace("device:", "")
+        self.status.setText("Ejecting %s…" % name)
+        run_async(self, lambda: places.eject(path),
+                  lambda msg, err: self._ejected(name, msg, err))
+
+    def _device_menu(self, m, loc):
+        """A USB drive that's plugged in but not mounted (e.g. unmounted from the desktop's
+        tray): open it, or power it off so it can be pulled out."""
+        t = theme.get()
+        m.addAction(t.icon("open"), "Open (mount)", lambda: self.go(loc))
+        m.addAction(t.icon("eject"), "Eject (safely remove)", lambda: self.eject(loc))
+        m.addSeparator()
+        m.addAction("Hide drives that aren't mounted", lambda: (
+            self.settings.setValue("explorer/show_unmounted", False),
+            self._devices_changed(force=True)))
+
+    def _ejected(self, name, msg, err):
+        self._devices_changed(force=True)
+        if err:
+            self.status.setText("Couldn't eject %s" % name)
+            QMessageBox.warning(self, "Eject", "Couldn't eject %s.\n\n%s" % (
+                name, getattr(err, "strerror", None) or err))
+            return
+        self.status.setText("%s: %s" % (name, msg or "Safe to remove the drive."))
+        notify = getattr(self.ctl, "notify", None)
+        if callable(notify):
+            try:
+                notify("%s: %s" % (name, msg or "Safe to remove the drive."))
+            except Exception:
+                pass
+
+    def _devices_changed(self, force=False):
+        """A drive was plugged in, removed, mounted or unmounted: refresh the navigation
+        pane and This PC (checked every 2 s, cheaply)."""
+        sig = places.device_signature() if not force else object()
+        if sig == getattr(self, "_dev_sig", None):
+            return
+        first = getattr(self, "_dev_sig", None) is None and not force
+        self._dev_sig = places.device_signature() if force else sig
+        if first:
+            return
+        self._rebuild_nav()
+        for side in (self, getattr(self, "other", None)):
+            cur = side.current_location() if side is not None else ""
+            if cur and pth.is_fs(cur) and places.gone(cur):   # its drive was pulled out
+                side.go("caracal:thispc")
+        if self.current_location() == "caracal:thispc" and not self.searching:
+            self._show_page("caracal:thispc")
 
     # ======================================================================
     # selection, status, preview

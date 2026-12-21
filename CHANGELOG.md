@@ -2,6 +2,21 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [9.1] - 2026-12-22
+
+- **Eject (safely remove)** on a USB drive's right-click menu (navigation pane and This PC)
+  now powers off the whole stick, so it disappears from the list. Before, it only tried
+  to power off the partition and the drive stayed listed. If files on the drive are still
+  open, Caracal tells you instead of failing silently. Explorer windows showing the drive
+  move to This PC first.
+- A USB drive that's plugged in but not mounted (e.g. unmounted from the desktop's tray)
+  shows greyed out: click to open it, right-click to **Eject** it, or hide such drives
+  (right-click or Preferences → Explorer → "Show USB drives that aren't mounted").
+- The navigation pane and This PC update by themselves within ~2 seconds when a drive is
+  plugged in, removed, mounted or unmounted; a tab on a pulled-out drive moves to This PC.
+- Restoring windows (after an update or at login) no longer shows "Can't find …" errors
+  for tabs on USB drives that are no longer plugged in: those tabs are skipped.
+
 ## [9.0] - 2026-12-22
 
 - "Faster connection available" (NFS) tips now check that the server lets this computer

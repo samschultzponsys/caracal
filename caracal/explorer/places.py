@@ -185,18 +185,137 @@ def mount_device(device):
     return m.group(1) if m else ""
 
 
+BUSY_HINT = ("Some files on the drive are still open. Close them (and any terminal or app "
+             "using the drive), then try again.")
+
+
+def _friendly(err):
+    err = (err or "").strip()
+    if "busy" in err.lower():
+        return BUSY_HINT
+    if not err:
+        return "unknown error"
+    last = err.splitlines()[-1]
+    return last.rsplit(": ", 1)[-1].strip() or last
+
+
+def whole_disk(dev):
+    """The disk a partition (or an unlocked LUKS volume on it) belongs to: /dev/sdb1 →
+    /dev/sdb. Powering off needs the disk; the partition alone fails."""
+    try:
+        proc = subprocess.run(["lsblk", "-nrs", "-o", "PATH,TYPE", dev], capture_output=True,
+                              text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return dev
+    for line in proc.stdout.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[1] == "disk":
+            return parts[0]
+    return dev
+
+
+def _tree(dev):
+    try:
+        proc = subprocess.run(["lsblk", "-J", "-o", "PATH,FSTYPE,MOUNTPOINTS,TYPE", dev],
+                              capture_output=True, text=True, timeout=10)
+        return json.loads(proc.stdout or "{}").get("blockdevices") or []
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+
+
+def device_of(path_or_device):
+    if path_or_device.startswith("device:"):
+        return path_or_device[7:]
+    if path_or_device.startswith("/dev/"):
+        return path_or_device
+    for v in mounted_volumes():
+        if v.path == path_or_device:
+            return v.device
+    return path_or_device
+
+
 def eject(path_or_device):
+    """Safely remove a USB drive: unmount everything on its disk, lock LUKS volumes, then
+    power the disk off so it leaves the list (like "Safely remove" in Windows). Returns a
+    message for the status bar; raises OSError with a readable reason when it can't
+    (files still open on the drive, …)."""
     if compat.WINDOWS:
         from caracal.win import shell
         shell.eject(path_or_device)
-        return
-    dev = path_or_device
-    if pth.is_fs(path_or_device) and not path_or_device.startswith("/dev/"):
-        for v in mounted_volumes():
-            if v.path == path_or_device:
-                dev = v.device
-    subprocess.run(["udisksctl", "unmount", "-b", dev], capture_output=True, timeout=60)
-    subprocess.run(["udisksctl", "power-off", "-b", dev], capture_output=True, timeout=60)
+        return "Safe to remove the drive."
+    dev = device_of(path_or_device)
+    disk = whole_disk(dev)
+
+    def run(*args):
+        return subprocess.run(["udisksctl"] + list(args) + ["--no-user-interaction"],
+                              capture_output=True, text=True, timeout=60)
+
+    def walk(nodes):          # deepest first: a LUKS volume unmounts before its partition
+        for d in nodes or []:
+            yield from walk(d.get("children"))
+            yield d
+
+    for d in walk(_tree(disk)):
+        if any(m for m in (d.get("mountpoints") or []) if m):
+            proc = run("unmount", "-b", d["path"])
+            if proc.returncode != 0:
+                raise OSError(_friendly(proc.stderr))
+    for d in walk(_tree(disk)):
+        if d.get("fstype") == "crypto_LUKS":
+            run("lock", "-b", d["path"])
+    proc = run("power-off", "-b", disk)
+    if proc.returncode != 0:
+        # card readers and some hubs can't be powered off: unmounted is still safe
+        return "Unmounted. It's safe to remove the drive."
+    return "Safe to remove the drive."
+
+
+def gone(loc):
+    """True when a saved location is a folder that isn't there any more (an unplugged USB
+    drive, a deleted folder). Pages like This PC and shares that are slow to answer count
+    as still there."""
+    if not isinstance(loc, str) or not loc or not pth.is_fs(loc):
+        return False
+    from caracal import fsinfo
+    return fsinfo.call(os.path.exists, loc, default=True, timeout=0.3, mark_dead=False) is False
+
+
+_sig_cache = [0.0, None]
+
+
+def device_signature():
+    """Something that changes when a drive is plugged in, removed, mounted or unmounted:
+    cheap enough to check every couple of seconds (shared by every window for 1 s)."""
+    import time
+    now = time.monotonic()
+    if _sig_cache[1] is not None and now - _sig_cache[0] < 1.0:
+        return _sig_cache[1]
+    if compat.WINDOWS:
+        try:
+            import ctypes
+            sig = ctypes.windll.kernel32.GetLogicalDrives()
+        except Exception:
+            sig = 0
+    else:
+        try:
+            blocks = tuple(sorted(os.listdir("/sys/class/block")))
+        except OSError:
+            blocks = ()
+        mounts = []
+        try:
+            with open("/proc/self/mountinfo", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    left, _, right = line.partition(" - ")
+                    r = right.split()
+                    if r and r[0] in REAL_FS:
+                        f = left.split()
+                        if len(f) > 4:
+                            mounts.append(f[4])
+        except OSError:
+            pass
+        sig = (blocks, tuple(mounts))
+    _sig_cache[0], _sig_cache[1] = now, sig
+    return sig
 
 
 def human(n):

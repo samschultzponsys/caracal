@@ -7,6 +7,7 @@ import os
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 if importlib.util.find_spec("PySide6") is None:  # CI runner without Qt
     raise unittest.SkipTest("PySide6 not installed")
@@ -14,7 +15,7 @@ if importlib.util.find_spec("PySide6") is None:  # CI runner without Qt
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import (QEvent, QEventLoop, QItemSelectionModel, QMimeData, QPoint, QPointF,
-                            QSettings, Qt, QTimer, QUrl)
+                            QModelIndex, QSettings, Qt, QTimer, QUrl)
 from PySide6.QtGui import QColor, QDropEvent, QImage, QKeyEvent
 from PySide6.QtWidgets import QApplication
 
@@ -1129,3 +1130,87 @@ class BigIconNamesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UsbDrivesTest(unittest.TestCase):
+    """9.1: plugged-in drives that aren't mounted show greyed out with Open/Eject on
+    right-click (or hidden), the pane refreshes when drives change, and a tab whose drive
+    was pulled out moves to This PC."""
+
+    def setUp(self):
+        QSettings("caracal", "caracal").remove("explorer/show_unmounted")
+        p = mock.patch.object(places, "mounted_volumes", lambda: [])
+        p.start()
+        self.addCleanup(p.stop)
+        p = mock.patch.object(places, "unmounted_devices", lambda: [])
+        p.start()
+        self.addCleanup(p.stop)
+
+    def _vol(self):
+        from caracal.explorer import places
+        return places.Volume("STICK", "", "/dev/sdb1", "vfat", True, 8 * 10 ** 9, 0)
+
+    def _nav_texts(self, w):
+        out = []
+
+        def walk(parent):
+            for r in range(w.nav.model().rowCount(parent)):
+                i = w.nav.model().index(r, 0, parent)
+                out.append((i.data(), i.data(Qt.UserRole)))
+                walk(i)
+        walk(QModelIndex())
+        return out
+
+    def test_unmounted_drive_menu_hide_and_refresh(self):
+        from caracal.explorer import places
+        from caracal.explorer.window import ExplorerWindow
+        from PySide6.QtWidgets import QMenu
+        ctl = _Ctl()
+        with mock.patch.object(places, "unmounted_devices", lambda: [self._vol()]):
+            w = ExplorerWindow(ctl, None)
+            w._rebuild_nav()
+            locs = [l for _t, l in self._nav_texts(w)]
+            self.assertIn("device:/dev/sdb1", locs)
+            m = QMenu()
+            w._device_menu(m, "device:/dev/sdb1")
+            texts = [a.text() for a in m.actions() if a.text()]
+            self.assertEqual(texts[:2], ["Open (mount)", "Eject (safely remove)"])
+            m.actions()[-1].trigger()           # hide drives that aren't mounted
+            locs = [l for _t, l in self._nav_texts(w)]
+            self.assertNotIn("device:/dev/sdb1", locs)
+        w.close()
+
+    def test_tab_on_pulled_drive_moves_to_this_pc(self):
+        from caracal.explorer import places
+        from caracal.explorer.window import ExplorerWindow
+        root = tempfile.mkdtemp(dir=_TMP.name)
+        w = ExplorerWindow(_Ctl(), root)
+        os.rmdir(root)
+        w._devices_changed(force=True)
+        self.assertEqual(w.current_location(), "caracal:thispc")
+        sig = places.device_signature()
+        w._dev_sig = sig
+        with mock.patch.object(w, "_rebuild_nav") as rb:
+            w._devices_changed()                # nothing changed: no rebuild
+            rb.assert_not_called()
+        w.close()
+
+    def test_eject_moves_windows_off_the_drive_and_reports(self):
+        from caracal.explorer import places
+        from caracal.explorer.window import ExplorerWindow
+        root = tempfile.mkdtemp(dir=_TMP.name)
+        ctl = _Ctl()
+        w = ExplorerWindow(ctl, root)
+        ctl.explorers = [w]
+        with mock.patch.object(places, "eject", side_effect=OSError(places.BUSY_HINT)), \
+                mock.patch("caracal.explorer.window.QMessageBox.warning") as warn:
+            w.eject(root)
+            self.assertEqual(w.current_location(), "caracal:thispc")
+            for _ in range(50):
+                QApplication.processEvents()
+                if warn.called:
+                    break
+                time.sleep(0.02)
+            self.assertTrue(warn.called)
+            self.assertIn("still open", warn.call_args[0][2])
+        w.close()

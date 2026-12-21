@@ -6,7 +6,7 @@ import os
 
 from PySide6.QtCore import (QMimeData, QModelIndex, QPersistentModelIndex, QPoint, QSize, Qt,
                             Signal)
-from PySide6.QtGui import QDrag, QPainter, QPen, QStandardItem, QStandardItemModel
+from PySide6.QtGui import QDrag, QPainter, QPalette, QPen, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QStyledItemDelegate, QTreeView
 
 from caracal import paths as pth
@@ -218,8 +218,12 @@ class NavPane(QTreeView):
         for v in places.mounted_volumes():
             out.append(self._item(v.label, "drive-removable" if v.removable else "drive",
                                   v.path, lazy=v.path))
-        for v in places.unmounted_devices():
-            out.append(self._item(v.label, "drive-removable", "device:" + v.device))
+        for v in places.unmounted_devices() if getattr(self, "show_unmounted", True) else []:
+            it = self._item(v.label, "drive-removable", "device:" + v.device)
+            it.setForeground(self.palette().brush(QPalette.Disabled, QPalette.Text))
+            it.setToolTip("%s (%s) isn't mounted. Click to open it; right-click to eject it."
+                          % (v.label, v.device))
+            out.append(it)
         return out
 
     def _network_items(self, mapped_style):

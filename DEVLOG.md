@@ -2,6 +2,20 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-22 — v9.1: USB drives
+
+- Sam: a safely unmounted USB stayed listed; 9.0's restart showed errors for old USB
+  tabs; wants right-click safe eject. places.eject: whole_disk() (lsblk -nrs PATH,TYPE)
+  → unmount every mounted node deepest first (raises OSError with BUSY_HINT / last
+  udisks error), lock LUKS, power-off the disk (failure = card reader: "Unmounted. It's
+  safe…"). Window.eject moves windows off the drive, _ejected warns or notifies.
+  device: entries: _device_menu (Open (mount) / Eject / hide); setting
+  explorer/show_unmounted (default True, Prefs checkbox, Linux only), greyed in the nav.
+  _devices_changed polls places.device_signature() every 2 s (/sys/class/block +
+  real-fs mount points; Windows GetLogicalDrives; cached 1 s across windows).
+  places.gone(loc) used by restore_session (mainwindow + win/controller) and to move a
+  tab off a pulled drive. Tests: tests/test_usb_eject.py, test_gui_nav.UsbDrivesTest.
+
 ## 2026-12-22 — v9.0: NFS tips only when this computer is allowed
 
 - Sam: "we want to always push for the faster option where possible" (now in CLAUDE.md

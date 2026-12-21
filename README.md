@@ -255,7 +255,10 @@ in the tray menu and under Network in Explorer.
   that off.
 - **Navigation pane:** Quick access (right-click any folder → Pin to Quick access, or drop a
   folder on Quick access; drag pinned folders to reorder them; pinned folders expand like any
-  other), This PC (your folders, disks, USB drives, and network drives as "name (\\server)"),
+  other), This PC (your folders, disks, USB drives, and network drives as "name (\\server)";
+  right-click a USB drive → **Eject (safely remove)** powers it off; a plugged-in drive that
+  isn't mounted shows greyed out, click to open it; the list updates itself as drives come
+  and go),
   Network, Trash. Rename any of these in Preferences → Explorer. It expands to the folder
   you're in (even deep inside a slow share) and folds the branches you've left; right-click
   empty space for "Expand to open folder" and "Collapse folders you've left". The pane

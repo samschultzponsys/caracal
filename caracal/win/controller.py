@@ -364,7 +364,12 @@ class WinController(QObject):
         from PySide6.QtCore import QByteArray
         opened = False
         for w in windows:
-            tabs = [t for t in w.get("tabs") or [] if t]
+            # a tab on a USB drive that's been unplugged (or a deleted folder) is
+            # dropped instead of greeting you with "Can't find …"
+            from caracal.explorer.places import gone
+            tabs = [t for t in w.get("tabs") or [] if t and not gone(t)]
+            if not tabs and w.get("tabs"):
+                tabs = ["caracal:thispc"]
             try:
                 x = self.open_explorer(tabs[0] if tabs else None)
                 for loc in tabs[1:]:
@@ -373,7 +378,7 @@ class WinController(QObject):
                     x.tabbar.setCurrentIndex(tabs.index(w["current"]))
                 if w.get("geometry"):
                     x.restoreGeometry(QByteArray.fromBase64(w["geometry"].encode()))
-                if w.get("split"):
+                if w.get("split") and not gone(w["split"]):
                     x.set_split(True, remember=False)
                     if x.other is not None:
                         x.other.go(w["split"])

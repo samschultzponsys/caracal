@@ -843,6 +843,11 @@ class PreferencesDialog(QDialog):
         self.x_reopen.setChecked(sv("reopen_last", False))
         self.x_reopen.setToolTip("A new Explorer window opens where the last one was, instead "
                                  "of the page chosen above (if that folder is still there).")
+        self.x_unmounted = QCheckBox("Show USB drives that aren't mounted")
+        self.x_unmounted.setChecked(sv("show_unmounted", True))
+        self.x_unmounted.setToolTip("Plugged-in drives that aren't mounted (e.g. unmounted from "
+                                    "the desktop's tray) appear greyed out in This PC: click to "
+                                    "open, right-click to eject. Not on Windows.")
         self.x_title_name = QCheckBox("Add “%s” to Explorer window titles" % APP_NAME)
         self.x_title_name.setChecked(sv("title_app_name", False))
         self.x_title_name.setToolTip("Off: the taskbar shows just the folder (“Downloads”), "
@@ -1112,7 +1117,8 @@ class PreferencesDialog(QDialog):
             g("Layout", [("Layout:", self.x_layout), (None, self.x_tabs),
                          ("Open new windows to:", self.x_start), (None, self.x_reopen),
                          (None, self.x_title_name), ("Icons:", self.x_folder_icons),
-                         ("Click items as follows:", self.x_click)]),
+                         ("Click items as follows:", self.x_click)]
+              + ([] if compat.WINDOWS else [(None, self.x_unmounted)])),
             g("Files and folders", [(None, self.x_ext), (None, self.x_hidden),
                                     (None, self.x_confirm), (None, self.x_view_folder),
                                     (None, self.x_counts)]),
@@ -1355,6 +1361,7 @@ class PreferencesDialog(QDialog):
         s.setValue("explorer/start", self.x_start.currentData())
         s.setValue("explorer/reopen_last", self.x_reopen.isChecked())
         s.setValue("explorer/title_app_name", self.x_title_name.isChecked())
+        s.setValue("explorer/show_unmounted", self.x_unmounted.isChecked())
         s.setValue("explorer/single_click", self.x_click.currentData() == "single")
         s.setValue("explorer/show_ext", self.x_ext.isChecked())
         s.setValue("explorer/show_hidden", self.x_hidden.isChecked())
