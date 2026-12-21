@@ -82,6 +82,25 @@ def mount_for(path):
     return ("/", "")
 
 
+def mount_options(path):
+    """(mount point, fstype, mount options, filesystem options) of the mount `path` is on,
+    from /proc/self/mountinfo (Linux); ("", "", "", "") if unknown. "ro" in the mount
+    options means the mount itself is read-only."""
+    mp = mount_for(path)[0]
+    try:
+        with open("/proc/self/mountinfo", encoding="utf-8", errors="replace") as fh:
+            lines = fh.readlines()
+    except OSError:
+        return ("", "", "", "")
+    found = ("", "", "", "")
+    for line in lines:                    # the last entry for a mount point wins (stacked)
+        left, _, right = line.partition(" - ")
+        f, r = left.split(), right.split()
+        if len(f) >= 6 and r and _unoctal(f[4]) == mp:
+            found = (mp, r[0], f[5], r[2] if len(r) > 2 else "")
+    return found
+
+
 def is_remote(path):
     return mount_for(path)[1] in REMOTE_FS
 

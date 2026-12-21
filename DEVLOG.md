@@ -2,6 +2,14 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-21 — v8.6: read-only explanation in the Save dialog
+
+- 8.5 on Sam's share said "Read-only file system" (EROFS). The portal isn't sandboxed
+  (plain D-Bus activation of /usr/bin/caracal --portal), so it's the mount (ro) or the
+  server (CIFS maps some refusals to EROFS). fsinfo.mount_options() reads
+  /proc/self/mountinfo; filechooser.why_read_only() adds which one to the message.
+  Waiting for Sam's next screenshot to know which.
+
 ## 2026-12-21 — v8.5: Save check, second try
 
 - Sam: Discord save to /mnt/ultratemp/People I Know/Laura still refused in 8.4. The portal

@@ -42,6 +42,18 @@ class CanWriteTest(unittest.TestCase):
             with mock.patch.object(filechooser.os, "open", side_effect=full):
                 self.assertTrue(filechooser.can_write(d))      # the app reports that itself
 
+    def test_read_only_explanation(self):
+        from caracal import filechooser, fsinfo
+        with mock.patch.object(fsinfo, "mount_options",
+                               return_value=("/mnt/s", "cifs", "ro,relatime", "rw")):
+            self.assertIn("mounted read-only", filechooser.why_read_only("/mnt/s/a"))
+        with mock.patch.object(fsinfo, "mount_options",
+                               return_value=("/mnt/s", "cifs", "rw,relatime", "rw,vers=3.1.1")):
+            self.assertIn("server refused", filechooser.why_read_only("/mnt/s/a"))
+        mp, fstype, opts, _s = fsinfo.mount_options("/")
+        self.assertEqual(mp, "/")
+        self.assertTrue(opts)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -60,6 +60,21 @@ def write_problem(folder, target=None):
     return fsinfo.call(attempt, folder, timeout=4.0, default="", mark_dead=False) or ""
 
 
+def why_read_only(folder):
+    """For "Read-only file system": is the mount itself read-only, or did the server say
+    so? (An SMB server refusing writes can come back as read-only too.)"""
+    mp, fstype, opts, sopts = fsinfo.mount_options(folder)
+    if not mp:
+        return ""
+    if "ro" in opts.split(",") or "ro" in sopts.split(","):
+        return ("\n\n%s (%s) is mounted read-only on this computer. If it's one of your "
+                "network drives, untick “Read-only” in its settings (Edit drive) and "
+                "reconnect it." % (mp, fstype))
+    return ("\n\n%s (%s) is mounted read-write here, so the server refused the write: "
+            "check the share's permissions for your account on the server (for Samba, "
+            "“read only = no” / “writable = yes” and the folder's owner)." % (mp, fstype))
+
+
 def can_write(folder, target=None):
     return not write_problem(folder, target)
 
@@ -1301,8 +1316,10 @@ class FileChooserDialog(QDialog):
         if not problem:
             return True
         box = QMessageBox(QMessageBox.Warning, self.req.title,
-                          "Caracal couldn't create a file in “%s”.\n\nThe system said: %s.\n\n"
-                          "Choose another folder, or save anyway." % (folder, problem),
+                          "Caracal couldn't create a file in “%s”.\n\nThe system said: %s.%s\n\n"
+                          "Choose another folder, or save anyway." % (
+                              folder, problem, why_read_only(folder) if "ead-only" in problem
+                              else ""),
                           parent=self)
         anyway = box.addButton("Save anyway", QMessageBox.AcceptRole)
         box.addButton("Choose another folder", QMessageBox.RejectRole)

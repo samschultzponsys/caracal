@@ -2,6 +2,12 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [8.6] - 2026-12-21
+
+- Save dialogs: when a folder is "Read-only", the message now says whether the drive is
+  mounted read-only on this computer (and how to change that) or the server refused the
+  write (check the share's permissions).
+
 ## [8.5] - 2026-12-21
 
 - Save dialogs: the write check now tries the very file you're saving (removed again
