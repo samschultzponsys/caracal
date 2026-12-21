@@ -7,9 +7,9 @@ import json
 import os
 import subprocess
 import unittest
+import unittest.mock
 
 from caracal import nfsrule
-from caracal.dialogs import wide_clients
 
 IP_JSON = json.dumps([
     {"ifname": "lo", "addr_info": [{"family": "inet", "local": "127.0.0.1", "prefixlen": 8}]},
@@ -51,7 +51,9 @@ class RuleTest(unittest.TestCase):
         self.assertTrue(nfsrule.warnings([]))
         self.assertTrue(any("root" in w for w in nfsrule.warnings(["10.0.1.5"], "none")))
 
+    @unittest.skipIf(importlib.util.find_spec("PySide6") is None, "PySide6 not installed")
     def test_wide_clients(self):
+        from caracal.dialogs import wide_clients
         self.assertTrue(wide_clients("10.0.1.0/24"))
         self.assertTrue(wide_clients("*"))
         self.assertTrue(wide_clients("(everyone)"))
@@ -85,8 +87,6 @@ class DialogTest(unittest.TestCase):
         self.assertIn("every device", d.warn.text())
         d.close()
 
-
-import unittest.mock  # noqa: E402
 
 if __name__ == "__main__":
     unittest.main()
