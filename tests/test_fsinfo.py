@@ -30,6 +30,17 @@ class FsInfoTests(unittest.TestCase):
         self.assertTrue(fsinfo.is_mounted(self.share + "/"))
         self.assertFalse(fsinfo.is_mounted(self.tmp.name))
 
+    def test_slow_answer_clears_the_mark(self):
+        """8.3: a read that was only slow (a NAS waking up) un-marks the share when it
+        finishes, instead of "Not responding" for 30 s."""
+        slow = lambda p: time.sleep(0.4) or True  # noqa: E731
+        self.assertEqual(fsinfo.call(slow, self.share, timeout=0.1, default="x"), "x")
+        self.assertTrue(fsinfo.is_unresponsive(self.share))
+        end = time.monotonic() + 3
+        while time.monotonic() < end and fsinfo.is_unresponsive(self.share):
+            time.sleep(0.05)
+        self.assertFalse(fsinfo.is_unresponsive(self.share))
+
     def test_hung_mount_times_out_and_is_skipped(self):
         slow = lambda p: time.sleep(2) or True  # noqa: E731
         t = time.monotonic()

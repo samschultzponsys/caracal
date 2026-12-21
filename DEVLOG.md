@@ -2,6 +2,19 @@
 
 Working notes for the next session. Newest first.
 
+## 2026-12-21 — v8.3: full-size big icons, slow shares recover
+
+- Sam: XL icons smaller after 8.2. QListView gave the delegate the item's own sizeHint
+  rect (not the grid cell), and the paint shrank the icon to fit two text lines.
+  RenameDelegate.sizeHint returns grid − 2×spacing in icon mode; grid height +14
+  (size + text_h + 24). Test in BigIconNamesTest.
+- Sam: Space preview said "The server isn't responding right now" and the nav pane showed
+  ultratemp (\\10.0.1.7) "Not responding". Any fsinfo.call over 1.5 s marked the share dead
+  for DEAD_FOR (30 s). Now the timed-out call's thread clears its own mark when it finishes
+  (only slow, not dead). widgets._preview_info: a marked share gets _still_there() (stat,
+  8 s) before giving up. Test: test_fsinfo.test_slow_answer_clears_the_mark.
+- Still open: the freeze after Settings on Windows; waiting for a freeze report.
+
 ## 2026-12-21 — v8.2: names under big icons on Windows
 
 - Sam (screenshot: Extra large icons on \\10.0.1.7, folders without names, Windows dark).

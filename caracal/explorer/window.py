@@ -1348,7 +1348,7 @@ class ExplorerWindow(QMainWindow):
             self.icons.setIconSize(QSize(size, size))
             text_h = self.fontMetrics().height() * 2 + 8
             if size > 24:
-                self.icons.setGridSize(QSize(max(size + 40, 100), size + text_h + 10))
+                self.icons.setGridSize(QSize(max(size + 40, 100), size + text_h + 24))
             else:
                 self.icons.setGridSize(QSize(220, 28))
             self.model.thumb_size = size if size >= 48 else 0

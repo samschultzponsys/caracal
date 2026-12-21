@@ -577,10 +577,31 @@ def _more_thumbs():
     return F.on("features/thumbs_more", QSettings("caracal", "caracal"))
 
 
+def _still_there(path, wait=8.0):
+    """Worker thread: a share marked as not answering (one read took over 1.5 s, which a
+    NAS spinning up its disks or Windows' SMB can easily do) gets another, longer try
+    before the preview gives up; if it answers, it's no longer marked."""
+    box = {}
+    done = threading.Event()
+
+    def run():
+        try:
+            os.stat(path)
+            box["ok"] = True
+        except OSError:
+            box["ok"] = True          # it answered (with an error): the share is there
+        done.set()
+    threading.Thread(target=run, daemon=True, name="preview-retry").start()
+    if done.wait(wait) and box.get("ok"):
+        fsinfo.mark_responsive(path)
+        return True
+    return False
+
+
 def _preview_info(paths, edge, video_modes, upscale=True):
     """Worker thread: read what the preview pane shows. QImage only (no QPixmap here)."""
     first = paths[0]
-    if fsinfo.is_unresponsive(first):
+    if fsinfo.is_unresponsive(first) and not _still_there(first):
         return {"error": "The server isn't responding right now."}
     if len(paths) > 1:
         total = 0

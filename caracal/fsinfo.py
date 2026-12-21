@@ -136,7 +136,13 @@ def call(fn, path, *args, timeout=DEFAULT_TIMEOUT, default=None, mark_dead=True)
             box["v"] = fn(path, *args)
         except (OSError, ValueError):
             box["v"] = default
-        done.set()
+        with _lock:
+            done.set()
+            marked = box.get("marked")
+            # it answered after all, only slowly (a NAS waking its disks, Windows SMB):
+            # don't keep calling the share "Not responding" for the rest of DEAD_FOR
+            if marked and _dead.get(marked) == box.get("until"):
+                _dead.pop(marked, None)
 
     threading.Thread(target=run, daemon=True, name="fsinfo").start()
     if not done.wait(timeout):
@@ -144,7 +150,11 @@ def call(fn, path, *args, timeout=DEFAULT_TIMEOUT, default=None, mark_dead=True)
             return default
         mp = mount_for(path)[0]          # (takes the lock itself: look it up first)
         with _lock:
-            _dead[mp] = time.monotonic() + DEAD_FOR
+            if done.is_set():            # it finished just now: not dead
+                return box.get("v", default)
+            until = time.monotonic() + DEAD_FOR
+            _dead[mp] = until
+            box["until"], box["marked"] = until, mp
         return default
     return box.get("v", default)
 

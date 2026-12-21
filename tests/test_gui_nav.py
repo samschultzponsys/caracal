@@ -1118,6 +1118,12 @@ class BigIconNamesTest(unittest.TestCase):
         finally:
             ribbon.two_lines = orig
         self.assertIn("Audio", drawn)
+        # the item gets the whole grid cell, so Extra large icons stay 256 px (8.3)
+        from PySide6.QtWidgets import QStyleOptionViewItem
+        idx = w.model.index_for_path(os.path.join(root, "Audio"))
+        sz = w.icons.itemDelegate().sizeHint(QStyleOptionViewItem(), idx)
+        fm = w.icons.fontMetrics()
+        self.assertGreaterEqual(sz.height() - fm.height() * 2 - 12, 256)
         w.close()
 
 

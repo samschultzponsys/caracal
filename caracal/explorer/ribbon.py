@@ -98,9 +98,9 @@ class RenameDelegate(RenameMixin, QStyledItemDelegate):
             painter.setBrush(QColor(c["selected" if selected else "hover"]))
             painter.drawRoundedRect(r, 4, 4)
         fm = opt.fontMetrics
-        text_h = fm.height() * 2 + 4
         size = opt.decorationSize
-        s = max(16, min(size.width(), size.height(), r.width() - 8, r.height() - text_h - 10))
+        s = max(16, min(size.width(), size.height(), r.width() - 8,
+                        r.height() - fm.height() * 2 - 12))
         icon_rect = QRect(r.left() + (r.width() - s) // 2, r.top() + 4, s, s)
         if not opt.icon.isNull():
             opt.icon.paint(painter, icon_rect, Qt.AlignCenter,
@@ -119,9 +119,16 @@ class RenameDelegate(RenameMixin, QStyledItemDelegate):
             painter.drawText(QRect(text_rect.left(), y, text_rect.width(), fm.height()),
                              Qt.AlignHCenter | Qt.AlignTop, line)
             y += fm.height()
-        if opt.state & QStyle.State_HasFocus and selected:
-            pass        # the selection box already marks it
         painter.restore()
+
+    def sizeHint(self, option, index):
+        from PySide6.QtWidgets import QListView
+        view = self.parent()
+        if isinstance(view, QListView) and view.viewMode() == QListView.IconMode:
+            grid = view.gridSize()
+            if grid.isValid():      # the whole grid cell: the icon keeps its full size
+                return QSize(grid.width() - 2 * view.spacing(), grid.height() - 2 * view.spacing())
+        return super().sizeHint(option, index)
 
 
 class GroupDelegate(RenameMixin, QStyledItemDelegate):

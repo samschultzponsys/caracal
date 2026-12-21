@@ -2,6 +2,13 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [8.3] - 2026-12-21
+
+- Extra large and Large icons are full size again (8.2 made them smaller to fit the name).
+- A network share that is only slow to answer (a NAS waking its disks, Windows' SMB) no
+  longer shows "Not responding" for 30 seconds: as soon as it answers, it's back. The
+  Space-bar preview also tries a slow share again (up to 8 s) instead of giving up at once.
+
 ## [8.2] - 2026-12-21
 
 - Windows: folder and file names show again under Large and Extra large icons (Windows 11's
