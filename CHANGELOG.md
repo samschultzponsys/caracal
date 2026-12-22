@@ -2,6 +2,20 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [9.3] - 2026-12-22
+
+- **Large and Extra large icons are full size for pictures too.** Picture thumbnails that
+  aren't square (most photos) were drawn in a box as tall as the picture, so a landscape
+  photo filled only two thirds of its tile; file types without a big icon (on Windows)
+  were drawn at 48 px. Thumbnails now fill the tile, small icons and small pictures are
+  enlarged (up to 2.5×), and thumbnails are made sharper on scaled displays (125 %, 150 %).
+- **Space-bar preview: browsing pictures no longer plays the videos and music in between**
+  after it passes a document or a folder. With "From a picture, the arrow keys skip videos
+  and music" on, the preview remembers you're browsing pictures (or videos) until you
+  arrive on the other kind yourself.
+- **Space-bar preview: the arrow keys step over folders** instead of showing a big folder
+  icon. Space on a folder still shows it.
+
 ## [9.2] - 2026-12-22
 
 - New: **NFS access rule generator** (Linux), so an NFS share only lets in your own

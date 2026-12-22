@@ -2,6 +2,26 @@
 
 Working notes for the next session. Newest first.
 
+
+## 2026-12-22 — v9.3: big-icon thumbnails full size, Space preview browsing
+
+Sam (Windows): "issue with size on extra large icons/thumbnails still"; Space preview plays
+video/audio while arrowing even with the skip settings; it steps into folders (folder icon).
+- Size: RenameDelegate.paint (icon mode) used opt.decorationSize, which
+  QStyledItemDelegate.initStyleOption shrinks to icon.actualSize() — the icon's biggest
+  picture. Wide thumbnails (256×170) got a 170 px box; Windows shell icons without a
+  jumbo image a 48 px one. Now view.iconSize(); ribbon.paint_icon_filled() enlarges
+  picture icons up to MAX_UPSCALE (2.5) because QIcon.paint never upscales past the
+  biggest pixmap (it does handle the dpr scale itself — checked). DirModel._thumb_edge():
+  thumb_size × screen dpr for sharper thumbs. Seen on the runner via diagnose.py's new
+  explorer-xl / explorer-large screenshots (real 1200×800 and 40×40 PNGs).
+  Tests: test_gui_nav.BigIconNamesTest.test_wide_thumbnail_gets_the_full_tile,
+  tests/test_icon_fill.py.
+- Space preview: skips() only looked at the file being left, so after a PDF/folder the next
+  video played. QuickLook._browse keeps "picture"/"video" for the session (reset when it
+  opens). Folders: QuickLook.is_dir (ExplorerWindow._shown_is_dir, from the listing) and
+  go() steps over them. Test: test_gui_nav test_browsing_kind_survives_documents_and_folders.
+
 ## 2026-12-22 — v9.2: NFS rule generator
 
 - Sam doesn't want the NFS share open to the whole LAN. caracal/nfsrule.py (pure):

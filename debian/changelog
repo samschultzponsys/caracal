@@ -1,3 +1,12 @@
+caracal (9.3) unstable; urgency=medium
+
+  * Large/Extra large icons: thumbnails and small icons fill the tile;
+    sharper thumbnails on scaled displays.
+  * Space-bar preview: skipping videos/music while browsing pictures holds
+    past documents and folders; the arrow keys step over folders.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Tue, 22 Dec 2026 05:00:00 +0000
+
 caracal (9.2) unstable; urgency=medium
 
   * NFS access rule generator: exact LAN and VPN addresses, ready to paste.
