@@ -177,6 +177,29 @@ def main():
     spin(1500)
     shot("explorer")
 
+    # Extra large and Large icons: real pictures (big and tiny) next to plain file types
+    try:
+        from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter
+        for name, wh in (("landscape.png", (1200, 800)), ("tiny.png", (40, 40))):
+            img = QImage(wh[0], wh[1], QImage.Format_RGB32)
+            p = QPainter(img)
+            g = QLinearGradient(0, 0, wh[0], wh[1])
+            g.setColorAt(0, QColor("#1d6fd8"))
+            g.setColorAt(1, QColor("#f0a030"))
+            p.fillRect(img.rect(), g)
+            p.end()
+            img.save(os.path.join(docs, name))
+        w.refresh()
+        for mode in ("xl", "large"):
+            w.set_view(mode)
+            spin(3500)
+            shot("explorer-" + mode)
+        w.set_view("details")
+        spin(800)
+    except Exception:
+        import traceback
+        say("big icons failed:", traceback.format_exc())
+
     # context menu on a file
     try:
         drag_file = os.path.join(docs, "drag me.txt")

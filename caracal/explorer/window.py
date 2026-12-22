@@ -3401,8 +3401,14 @@ class ExplorerWindow(QMainWindow):
         if ql is None:
             ql = self._quick = QuickLook(self, self._quick_step, self.model.video_modes)
         ql.video_modes = self.model.video_modes
+        ql.is_dir = self._shown_is_dir
         ql.show_path(paths[0])
         return True
+
+    def _shown_is_dir(self, path):
+        """Is this item of the current listing a folder? (From the listing: no disk access.)"""
+        e = self.model.entry(self.model.index_for_path(path))
+        return bool(e and e.is_dir)
 
     def _quick_step(self, n, wrap=False):
         """Move the selection n items on (in the order shown) and return the new file;

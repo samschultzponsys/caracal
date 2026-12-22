@@ -1063,6 +1063,16 @@ class DirModel(QAbstractItemModel):
                 if first.isValid() and last.isValid():
                     self.dataChanged.emit(first, last, [Qt.DecorationRole])
 
+    def _thumb_edge(self):
+        """Thumbnail size in real pixels: on a scaled display (125 %, 150 %…) the icon
+        size times the scale, so Large and Extra large thumbnails are sharp and full size."""
+        try:
+            from PySide6.QtGui import QGuiApplication
+            dpr = max(1.0, QGuiApplication.primaryScreen().devicePixelRatio())
+        except Exception:
+            dpr = 1.0
+        return int(round(self.thumb_size * min(dpr, 3.0)))
+
     def _request_thumb(self, e, video=False, pdf=False, other=False):
         if pdf or other:
             pass
@@ -1083,20 +1093,20 @@ class DirModel(QAbstractItemModel):
                     if e.path in self._pending:
                         return
                     self._pending.add(e.path)
-                self._pool.submit(self._load_server_thumb, server, e.path, self.thumb_size, video)
+                self._pool.submit(self._load_server_thumb, server, e.path, self._thumb_edge(), video)
                 return
         with self._lock:
             if e.path in self._pending:
                 return
             self._pending.add(e.path)
         if other:
-            self._video_pool.submit(self._load_other_thumb, e.path, self.thumb_size, e.mtime)
+            self._video_pool.submit(self._load_other_thumb, e.path, self._thumb_edge(), e.mtime)
         elif pdf:
-            self._video_pool.submit(self._load_pdf_thumb, e.path, self.thumb_size, e.mtime)
+            self._video_pool.submit(self._load_pdf_thumb, e.path, self._thumb_edge(), e.mtime)
         elif video:
-            self._video_pool.submit(self._load_video_thumb, e.path, self.thumb_size, e.mtime)
+            self._video_pool.submit(self._load_video_thumb, e.path, self._thumb_edge(), e.mtime)
         else:
-            self._pool.submit(self._load_thumb, e.path, self.thumb_size)
+            self._pool.submit(self._load_thumb, e.path, self._thumb_edge())
 
     def _load_server_thumb(self, fetch, path, edge, video):
         """The cloud server's preview of a file that's only on the server."""

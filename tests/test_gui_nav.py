@@ -539,6 +539,38 @@ class QuickLookMediaTest(unittest.TestCase):
             s.remove("quicklook/skip_from_picture")
             q.close()
 
+    def test_browsing_kind_survives_documents_and_folders(self):
+        """Windows report: with "skip videos and music" on, the arrows still played a
+        video after a document, and stopped on folders (just a folder icon)."""
+        from caracal.explorer import quicklook
+        files = ["a.jpg", "notes.pdf", "b.mp4", "Sub", "c.png", "d.mp4"]
+        pos = {"i": 0}
+
+        def step(n, wrap=False):
+            j = pos["i"] + n
+            if wrap or not 0 <= j < len(files):
+                return None
+            pos["i"] = j
+            return files[j]
+        q = quicklook.QuickLook(None, step)
+        q.show_path = lambda p: setattr(q, "path", p)
+        q.is_dir = lambda p: p == "Sub"
+        s = quicklook._settings()
+        for k in ("wrap", "skip_from_picture", "skip_from_video"):
+            s.remove("quicklook/" + k)
+        s.setValue("quicklook/wrap", False)
+        try:
+            q.path = "a.jpg"
+            q.go(1)
+            self.assertEqual(q.path, "notes.pdf")       # other files are still shown
+            q.go(1)
+            self.assertEqual(q.path, "c.png")           # past the video and the folder
+            q.go(-1)
+            self.assertEqual(q.path, "notes.pdf")
+        finally:
+            s.remove("quicklook/wrap")
+            q.close()
+
     def test_picture_hover(self):
         from caracal.explorer.window import ExplorerWindow
         root, paths = self._pics(1)

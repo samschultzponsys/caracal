@@ -72,6 +72,37 @@ def two_lines(fm, text, width):
     return [first, fm.elidedText(rest, Qt.ElideRight, width)] if rest else [first]
 
 
+MAX_UPSCALE = 2.5
+
+
+def paint_icon_filled(painter, icon, rect, mode):
+    """Draw an icon at the size of `rect`. QIcon.paint never enlarges a picture icon past
+    its biggest stored size, so thumbnails and Windows' shell icons came out smaller than
+    the Large / Extra large tile, worst on scaled displays (150 %: a 256 px thumbnail
+    filled only two thirds of the tile). Picture icons are enlarged smoothly, up to
+    MAX_UPSCALE times (a tiny icon stays small rather than turning to mush); drawn icons
+    (SVG, glyphs) paint as before."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QIcon
+    sizes = icon.availableSizes(mode) or icon.availableSizes()
+    dpr = painter.device().devicePixelRatioF() if painter.device() is not None else 1.0
+    need = max(rect.width(), rect.height()) * dpr
+    if sizes:
+        big = max(sizes, key=lambda z: max(z.width(), z.height()))
+        have = max(big.width(), big.height())
+        if 0 < have < need * 0.95:
+            pm = icon.pixmap(big, 1.0, mode)
+            if not pm.isNull():
+                edge = int(min(need, have * MAX_UPSCALE))
+                pm = pm.scaled(edge, edge, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                pm.setDevicePixelRatio(dpr)
+                w, h = pm.width() / dpr, pm.height() / dpr
+                painter.drawPixmap(QPoint(int(rect.left() + (rect.width() - w) / 2),
+                                          int(rect.top() + (rect.height() - h) / 2)), pm)
+                return
+    icon.paint(painter, rect, Qt.AlignCenter, mode)
+
+
 class RenameDelegate(RenameMixin, QStyledItemDelegate):
     """The folder view's delegate. Big icons (icon mode) are painted by Caracal: Qt's
     Windows 11 style left their names out (8.1), so the name is drawn under the icon here
@@ -103,9 +134,9 @@ class RenameDelegate(RenameMixin, QStyledItemDelegate):
                         r.height() - fm.height() * 2 - 12))
         icon_rect = QRect(r.left() + (r.width() - s) // 2, r.top() + 4, s, s)
         if not opt.icon.isNull():
-            opt.icon.paint(painter, icon_rect, Qt.AlignCenter,
-                           QIcon.Disabled if not opt.state & QStyle.State_Enabled
-                           else QIcon.Normal)
+            paint_icon_filled(painter, opt.icon, icon_rect,
+                              QIcon.Disabled if not opt.state & QStyle.State_Enabled
+                              else QIcon.Normal)
         text_rect = QRect(r.left() + 4, icon_rect.bottom() + 5, r.width() - 8,
                           max(fm.height(), r.bottom() - icon_rect.bottom() - 6))
         fg = index.data(Qt.ForegroundRole)

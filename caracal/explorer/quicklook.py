@@ -295,6 +295,8 @@ class QuickLook(QDialog):
         self._img = None
         self._player = None
         self._audio = None
+        self.is_dir = None           # path -> True for a folder (the arrows step over them)
+        self._browse = ""            # what the arrows are browsing: "picture", "video" or ""
         self._volume = None          # this session's volume (starts at the Preferences one)
         self._rate = 1.0
         v = QVBoxLayout(self)
@@ -381,6 +383,7 @@ class QuickLook(QDialog):
         if not self.isVisible():
             self._volume = max(0, min(100, setting("volume", 100)))
             self._rate = 1.0
+            self._browse = ""
             self.show()
         self.raise_()
         self.activateWindow()
@@ -594,7 +597,13 @@ class QuickLook(QDialog):
         """Arrow keys: the next/previous file, round to the other end at the last one.
         From a picture, videos and music are stepped over (and from a video, pictures and
         music) when those settings are on; with nothing else of the kind, nothing changes."""
-        skip = skips(media_kind(self.path))
+        # Browsing pictures stays browsing pictures past documents and folders: the skip
+        # used to look only at the file being left, so after a PDF or a folder the next
+        # video played even with "skip videos and music" on.
+        here = media_kind(self.path)
+        if here in ("picture", "video"):
+            self._browse = here
+        skip = skips(here if here in ("picture", "video") else self._browse)
         wrapped = False
         moved = 0
         nxt = None
@@ -612,6 +621,8 @@ class QuickLook(QDialog):
             if nxt == self.path:               # all the way round: nothing else to show
                 nxt = None
                 break
+            if self._folder(nxt):                # nothing to preview: step over folders
+                continue
             if media_kind(nxt) not in skip:
                 break
         else:
@@ -624,6 +635,14 @@ class QuickLook(QDialog):
         if wrapped and setting("ding", True):
             ding((self._volume if self._volume is not None else 100) / 100.0)
         self.show_path(nxt)
+
+    def _folder(self, path):
+        if self.is_dir is None:
+            return False
+        try:
+            return bool(self.is_dir(path))
+        except Exception:
+            return False
 
     def keyPressEvent(self, e):
         k = e.key()
