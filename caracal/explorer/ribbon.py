@@ -129,7 +129,10 @@ class RenameDelegate(RenameMixin, QStyledItemDelegate):
             painter.setBrush(QColor(c["selected" if selected else "hover"]))
             painter.drawRoundedRect(r, 4, 4)
         fm = opt.fontMetrics
-        size = opt.decorationSize
+        # the view's icon size, not opt.decorationSize: Qt shrinks that to the icon's own
+        # biggest picture, so a wide 256×170 thumbnail got a 170 px box (drawn 170×113)
+        # and a Windows icon without a 256 px image was drawn at 48 px in Extra large
+        size = view.iconSize() if view.iconSize().isValid() else opt.decorationSize
         s = max(16, min(size.width(), size.height(), r.width() - 8,
                         r.height() - fm.height() * 2 - 12))
         icon_rect = QRect(r.left() + (r.width() - s) // 2, r.top() + 4, s, s)

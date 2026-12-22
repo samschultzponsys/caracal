@@ -1159,6 +1159,36 @@ class BigIconNamesTest(unittest.TestCase):
         self.assertGreaterEqual(sz.height() - fm.height() * 2 - 12, 256)
         w.close()
 
+    def test_wide_thumbnail_gets_the_full_tile(self):
+        """Windows report: Extra large thumbnails too small. Qt's decorationSize shrinks
+        to the icon's own picture (256×170 → a 170 px box); the tile must stay 256 px."""
+        from PySide6.QtCore import QRect
+        from PySide6.QtGui import QIcon, QPixmap
+        from caracal.explorer import ribbon, theme as xtheme
+        from caracal.explorer.window import ExplorerWindow
+        root = tempfile.mkdtemp(dir=_TMP.name)
+        open(os.path.join(root, "wide.bin"), "w").close()
+        pm = QPixmap(256, 170)
+        pm.fill(QColor("#336699"))
+        wide = QIcon(pm)
+        w = ExplorerWindow(_Ctl(), root)
+        w.resize(900, 500)
+        w.show()
+        w.set_view("xl")
+        self.assertTrue(wait(lambda: w.model.index_for_path(os.path.join(root, "wide.bin")).isValid()))
+        rects = []
+        orig = ribbon.paint_icon_filled
+        with mock.patch.object(xtheme.Theme, "name_icon", lambda self, n, d: wide):
+            ribbon.paint_icon_filled = lambda p, icon, rect, mode: (rects.append(rect),
+                                                                     orig(p, icon, rect, mode))
+            try:
+                w.icons.viewport().grab(QRect(0, 0, 400, 400))
+            finally:
+                ribbon.paint_icon_filled = orig
+        self.assertTrue(rects)
+        self.assertEqual(rects[0].width(), 256)
+        w.close()
+
 
 if __name__ == "__main__":
     unittest.main()
