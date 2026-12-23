@@ -5,7 +5,6 @@
 import json
 import os
 import time
-import shutil
 import subprocess
 import sys
 
@@ -163,6 +162,9 @@ class MainWindow(QMainWindow):
         self._updating = False         # the helper is installing an update right now
         self._restart_pending = False
         self.tray = None
+        from caracal.notices_ui import NoticeHub
+        self.notice_hub = NoticeHub(self, self.settings, lambda: self.tray, APP_NAME)
+        self.notices = self.notice_hub.center
         # state the first refresh() and the timers use: set before anything can call them
         self.stuck_mounts = []
         self._stuck_notified = set()
@@ -310,6 +312,7 @@ class MainWindow(QMainWindow):
             self._build_tray_menu()
             self.tray.setContextMenu(self.tray_menu)
             self.tray.activated.connect(self._tray_activated)
+            self.tray.messageClicked.connect(self.notice_hub.tray_message_clicked)
             self.tray.show()
             self._update_tray_status()
         elif not want and self.tray is not None:
@@ -334,6 +337,9 @@ class MainWindow(QMainWindow):
     def _build_tray_menu(self):
         m = self.tray_menu
         m.clear()
+        unread = len(self.notices.unread())
+        m.addAction("Notifications (%d new)…" % unread if unread else "Notifications…",
+                    self.show_notices)
         shown = self.isVisible() and not self.isMinimized()
         m.addAction("Hide %s" % APP_NAME if shown else "Show %s" % APP_NAME,
                     self.hide if shown else self.show_window)
@@ -440,9 +446,9 @@ class MainWindow(QMainWindow):
                 first = not self.uploads_paused
                 self._set_uploads_paused(True)       # again each minute: reconnects reset it
                 if first:
-                    self.notify("This connection is metered, so cloud uploads are paused. "
-                                "To send them anyway: Explorer → right-click a cloud drive → "
-                                "Uploads… → Resume uploads now.", timeout=12000)
+                    self.notify("This connection is metered, so cloud uploads are paused "
+                                "until you're on another connection.", timeout=12000,
+                                action=("Resume uploads now", self.resume_uploads))
         run_async(self, cloudfiles.metered, done, busy=False)
 
     def _set_uploads_paused(self, paused):
@@ -514,7 +520,9 @@ class MainWindow(QMainWindow):
                         "%s kept being sent again every 5 minutes (each one did reach the "
                         "server). Caracal switched the drive to a mode that doesn't ask and is "
                         "reconnecting it; the waiting files upload once more and then stop."
-                        % (l_.name, files), warning=True, timeout=15000)
+                        % (l_.name, files), warning=True, timeout=15000,
+                        action=("Show uploads", self.in_explorer(
+                            lambda w, l_=l_: w.show_uploads([l_]))))
                     continue
                 stuck = {p: v for p, v in fails.items() if v["tries"] >= 3 and
                          (l_.id, p, v["why"]) not in self._upload_warned}
@@ -523,11 +531,12 @@ class MainWindow(QMainWindow):
                 self._upload_warned |= {(l_.id, p, v["why"]) for p, v in stuck.items()}
                 path, info = sorted(stuck.items())[0]
                 more = len(stuck) - 1
-                self.notify("%s: %s keeps failing to upload (try #%d: %s)%s. Right-click the "
-                            "drive → Uploads… for details." % (
+                self.notify("%s: %s keeps failing to upload (try #%d: %s)%s." % (
                                 l_.name, os.path.basename(path), info["tries"], info["why"],
                                 (" and %d more" % more) if more else ""),
-                            warning=True, timeout=15000)
+                            warning=True, timeout=15000,
+                            action=("Show uploads", self.in_explorer(
+                                lambda w, l_=l_: w.show_uploads([l_]))))
         run_async(self, work, done, busy=False)
 
     # -- network-aware locations ---------------------------------------------------------
@@ -672,7 +681,8 @@ class MainWindow(QMainWindow):
             if err:
                 self._update_job(job_id, last_result="Failed: %s" % err,
                                  **({"last_run": time.time()} if not scheduled else {}))
-                self.notify("Backup “%s” failed: %s" % (job["name"], err), warning=True)
+                self.notify("Backup “%s” failed: %s" % (job["name"], err), warning=True,
+                            action=("Open backups", lambda: self.show_backups()))
             else:
                 self._update_job(job_id, last_run=time.time(), last_result=backup.summary(stats))
                 if not scheduled or stats["errors"]:
@@ -728,9 +738,10 @@ class MainWindow(QMainWindow):
             new = {d["mount_point"] for d in self.duplicates} - self._dup_notified
             if new and notify:
                 d = next(x for x in self.duplicates if x["mount_point"] in new)
-                self.notify("%s is mounted twice (%s and %s). Click ⧉ in Explorer's status bar "
-                            "to keep just one." % (d["loc"].name, d["loc"].mount_point,
-                                                   d["mount_point"]), timeout=12000)
+                self.notify("%s is mounted twice (%s and %s)." % (
+                    d["loc"].name, d["loc"].mount_point, d["mount_point"]), timeout=12000,
+                    action=("Keep just one…", self.in_explorer(
+                        lambda w, d=d: self.merge_duplicate(d, w))))
             self._dup_notified |= new
             self.check_tidy(notify)
         run_async(self, lambda: duplicates.find(locs), done, busy=False)
@@ -770,8 +781,9 @@ class MainWindow(QMainWindow):
             told = set(self._json_list("tidy/notified"))
             new = [i for i in self.tidy_items if i["path"] not in told]
             if new and notify:
-                self.notify(self._tidy_text(new[0]) + " Click ⚑ in Explorer's status bar to "
-                            "tidy it up.", timeout=12000)
+                self.notify(self._tidy_text(new[0]), timeout=12000,
+                            action=("Tidy up…", self.in_explorer(
+                                lambda w, it=new[0]: self.tidy_up(it, w))))
                 self.settings.setValue("tidy/notified", json.dumps(
                     sorted(told | {i["path"] for i in new})))
         run_async(self, work, done, busy=False)
@@ -1467,10 +1479,11 @@ class MainWindow(QMainWindow):
                 seen = set()
             new = [m for m in found or [] if m["unit"] not in seen]
             if new:
-                self.notify("Found an rclone mount Caracal can manage (%s). Right-click the left "
-                            "pane in Explorer → Import rclone mounts… to add files on demand, "
-                            "status and upload tracking."
-                            % ", ".join(m["mount_point"] for m in new), timeout=12000)
+                self.notify("Found an rclone mount Caracal can manage (%s). Import it to add "
+                            "files on demand, status and upload tracking."
+                            % ", ".join(m["mount_point"] for m in new), timeout=12000,
+                            action=("Import rclone mounts…", self.in_explorer(
+                                lambda w: w.import_rclone_mounts())))
                 self.settings.setValue("rclone_seen", _json.dumps(sorted(seen | {m["unit"] for m in new})))
         run_async(self, _um.find_rclone_mounts, done, busy=False)
 
@@ -1491,8 +1504,8 @@ class MainWindow(QMainWindow):
         from caracal import features
         if new and features.on("features/mount_warnings"):
             self.notify("A network mount stopped answering (%s). It can stop apps — including "
-                        "Flatpak apps — from opening. Open Explorer → File → Check network "
-                        "mounts to fix it." % ", ".join(sorted(new)), warning=True, timeout=12000)
+                        "Flatpak apps — from opening." % ", ".join(sorted(new)), warning=True,
+                        timeout=12000, action=("Check network mounts…", self.show_mount_check))
         self._stuck_notified = {m["path"] for m in stuck}
         for w in list(self.explorers):
             w.set_stuck_warning(self.stuck_mounts)
@@ -1529,18 +1542,22 @@ class MainWindow(QMainWindow):
                 except RuntimeError:
                     pass
 
-    def notify(self, message, warning=False, timeout=6000):
-        """Desktop notification through the tray, or notify-send when there is no tray."""
-        if self.tray is not None:
-            self.tray.showMessage(APP_NAME, message, QSystemTrayIcon.Warning if warning
-                                  else QSystemTrayIcon.Information, timeout)
-        elif shutil.which("notify-send"):
-            try:
-                subprocess.Popen(["notify-send", "-a", APP_NAME, "-i", "com.spazcat.Caracal",
-                                  "-u", "normal", APP_NAME, message],
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            except OSError:
-                pass
+    def notify(self, message, warning=False, timeout=6000, action=None):
+        """Desktop notification (with a button for `action`, a (label, callable) pair),
+        also kept in the notification center (🔔) so it can be read and acted on later."""
+        return self.notice_hub.post(message, warning, timeout, action)
+
+    def show_notices(self, parent=None):
+        return self.notice_hub.show(parent)
+
+    def in_explorer(self, fn):
+        """A notification's step that happens in Explorer: an open window (or a new one)."""
+        def run():
+            w = self.explorers[-1] if self.explorers else self.open_explorer()
+            w.raise_()
+            w.activateWindow()
+            fn(w)
+        return run
 
     def _notify_changes(self):
         states = {d.id: (d.name, d.state) for d in self.drives}
@@ -1550,7 +1567,8 @@ class MainWindow(QMainWindow):
         for drive_id, (name, state) in states.items():
             old = prev.get(drive_id, (name, None))[1]
             if state == "failed" and old not in (None, "failed"):
-                self.notify("%s failed to connect." % name, warning=True, timeout=8000)
+                self.notify("%s failed to connect." % name, warning=True, timeout=8000,
+                            action=("Show drives", self.show_window))
             elif old == "connected" and state == "disconnected" and not self._pending:
                 self.notify("%s was disconnected." % name)
             elif old == "failed" and state == "connected" and not self._pending:
@@ -1615,6 +1633,7 @@ class MainWindow(QMainWindow):
         if self.search_window is not None:
             self.search_window.close()
         self._save_window_state()
+        self.notice_hub.stop()
         self._quitting = True
         if self.tray is not None:
             self.tray.hide()
@@ -1823,6 +1842,9 @@ class MainWindow(QMainWindow):
         self.version_label = QLabel()
         self.version_label.setTextFormat(Qt.RichText)
         self.version_label.linkActivated.connect(lambda _l: self.version_clicked())
+        from caracal.notices_ui import BellButton
+        self.bell = BellButton(self.notices, lambda _b: self.show_notices(), self)
+        self.statusBar().addPermanentWidget(self.bell)
         self.statusBar().addPermanentWidget(self.version_label)
 
     def _apply_settings(self):
@@ -2729,7 +2751,8 @@ class MainWindow(QMainWindow):
             if upd and \
                     self.settings.value("notified_version", "") != upd["version"]:
                 self.settings.setValue("notified_version", upd["version"])
-                self.notify("Caracal %s is available." % upd["version"], timeout=8000)
+                self.notify("Caracal %s is available." % upd["version"], timeout=8000,
+                            action=("What's new / update", self.show_changelog))
             return
         parent = self.dialog_parent()
         if upd:
@@ -2772,8 +2795,8 @@ class MainWindow(QMainWindow):
         """Started with --safe-mode: every optional feature is off for this run."""
         self.setWindowTitle("%s — safe mode" % self.windowTitle())
         self.act_restart_normal.setVisible(True)
-        self.notify("Caracal started in safe mode: optional features are off for this run. "
-                    "Help → Restart normally turns them back on.", warning=True, timeout=12000)
+        self.notify("Caracal started in safe mode: optional features are off for this run.",
+                    warning=True, timeout=12000, action=("Restart normally", self.restart))
 
     def copy_support_info(self):
         from PySide6.QtGui import QGuiApplication

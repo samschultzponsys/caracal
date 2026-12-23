@@ -40,6 +40,9 @@ class ThreadsTest(unittest.TestCase):
 
 
 class GiveWayTest(unittest.TestCase):
+    def setUp(self):
+        threads._busy_until = 0.0         # a GUI test may have just opened a folder
+
     def tearDown(self):
         threads._busy_until = 0.0
         threads.yield_to_user = True

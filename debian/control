@@ -28,7 +28,7 @@ Depends: ${misc:Depends},
 Conflicts: catamount (<< 0.8)
 Replaces: catamount (<< 0.8)
 Provides: catamount
-Recommends: libnss-mdns, avahi-utils, smbclient, python3-gi, xdg-desktop-portal,
+Recommends: libnotify-bin, libnss-mdns, avahi-utils, smbclient, python3-gi, xdg-desktop-portal,
             sshfs, rclone, fuse3, udisks2, xdg-utils, 7zip | p7zip-full,
             python3-cryptography, libsecret-tools, python3-yaml,
             imagemagick, libjxl-tools, libheif-examples, libheif-plugin-x265,

@@ -464,6 +464,13 @@ class ExplorerWindow(QMainWindow):
         self.version_label.linkActivated.connect(
             lambda _l: getattr(self.ctl, "version_clicked", self.ctl.show_changelog)())
         sb.addWidget(self.version_label)
+        # 🔔 every notification Caracal showed, with its suggested step (works without a tray)
+        center = getattr(self.ctl, "notices", None)
+        self.bell = None
+        if center is not None and not self.embedded and hasattr(center, "changed"):
+            from caracal.notices_ui import BellButton
+            self.bell = BellButton(center, lambda _b: self.ctl.show_notices(self), self)
+            sb.addWidget(self.bell)
         # Busy bar, like the green one Explorer runs in its address bar while a folder loads.
         self.busy = QProgressBar()
         self.busy.setObjectName("BusyBar")

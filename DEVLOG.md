@@ -3,6 +3,25 @@
 Working notes for the next session. Newest first.
 
 
+## 2026-12-23 — v9.4: notification center
+
+- Sam: notifications say "right-click … → …" but vanish in a second, and the tray is off.
+  caracal/notices.py: NoticeCenter (last 50, newest first, unread/warnings, run/dismiss/
+  clear; Notice.action = callable) and DesktopNotifier: notify-send with -A buttons and -w
+  (the waiting process is the one that showed it — KDE Plasma sends ActionInvoked only to
+  the sender, so gdbus call / a separate listener would miss clicks); old notify-send
+  without --action → plain pop-ups from then on (retry via QTimer, never inside the
+  finished slot: that crashed a later test with a bus error); warnings -u critical and no
+  -t when notify/keep_warnings (default True). caracal/notices_ui.py: BellButton,
+  NoticesDialog, NoticeHub (post → desktop pop-up, else tray balloon; tray
+  messageClicked/pop-up Open/All notifications → center; "act" → the step).
+  MainWindow/win controller: notify(..., action=(label, fn)), show_notices,
+  in_explorer(fn) for steps in an Explorer window; messages no longer say "right-click…".
+  Bell: Explorer status bar (non-embedded), drive manager status bar, tray menu item.
+  Prefs: keep_warnings checkbox; notify_failures no longer tied to the tray toggle.
+  Recommends libnotify / libnotify-bin. Tests: tests/test_notices.py (stand-in
+  notify-send on PATH). test_threads.GiveWayTest now resets threads._busy_until.
+
 ## 2026-12-22 — v9.3: big-icon thumbnails full size, Space preview browsing
 
 Sam (Windows): "issue with size on extra large icons/thumbnails still"; Space preview plays

@@ -1,5 +1,5 @@
 Name:           caracal
-Version:        9.3
+Version:        9.4
 Release:        1
 Summary:        Map SMB and NFS network drives as persistent systemd mounts
 License:        Apache-2.0
@@ -23,6 +23,8 @@ Requires(posttrans): procps-ng
 # Kernel mount helpers for SMB and NFS
 Requires:       cifs-utils
 Requires:       nfs-utils
+# Notifications with buttons (notify-send --action --wait)
+Recommends:     libnotify
 # Desktop search service (KRunner / GNOME Shell)
 Recommends:     python3-gobject
 # PDF thumbnails/previews (pdftoppm), PDF details and text for content search

@@ -41,6 +41,14 @@ read-only.
 - **Only on these networks (4.0, off until set):** list Wi-Fi names or connections; the
   drive connects only there and disconnects when you leave.
 - Desktop notifications when a drive fails, drops, or comes back, even without a tray.
+- **Notification center (🔔):** every notification is kept under the bell in Explorer's
+  status bar and the drive manager (and in the tray menu), newest first, with a button for
+  its suggested step ("Show uploads", "Check network mounts…", "Import rclone mounts…",
+  "What's new / update"…), so a pop-up that vanished can still be read and acted on — no
+  tray icon needed. The bell shows how many are new (red when one is a warning). On Linux
+  the pop-ups themselves carry the same button plus **Open** / **All notifications**
+  (needs `notify-send` from libnotify 0.7.10+), and warnings stay on screen until you close
+  them (Preferences → General → "Keep warning pop-ups on screen until I close them").
 - Command line: `caracal --list`, `--connect`, `--disconnect`, `--connect-all`,
   `--disconnect-all`.
 - Connect, disconnect, edit, remove and open drives; status refreshes live.
@@ -176,6 +184,7 @@ pointing at the new version, and starts Caracal again.
 | Icons and type names | your desktop's icon theme | File Explorer's icons and type names (Windows 11 style, your accent colour) |
 | Drag files to other apps | ✓ | ✓ (the same drag data as File Explorer) |
 | System tray, notifications, start at login, single instance | ✓ | ✓ |
+| Notification center (🔔) with a button for each suggested step | ✓ (pop-ups have the buttons too) | ✓ (tray balloons; click opens the center) |
 | In-app updates | `dnf` / `apt` through the helper | the installer, run quietly |
 | Going back to the previous version | ✓ | — (run an older setup from Releases) |
 | PDF thumbnails and text search, video/photo details | ✓ (poppler, ffprobe, exiftool) | when those tools are installed and on `PATH` |

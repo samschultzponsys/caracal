@@ -2,6 +2,20 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [9.4] - 2026-12-23
+
+- New: **notification center**. A small 🔔 bell in Explorer's status bar (and the drive
+  manager, and the tray menu) keeps every notification, so one that vanished after a
+  second can still be read in full. Each one comes with a button for what it suggests:
+  **Show uploads**, **Check network mounts…**, **Import rclone mounts…**, **Keep just
+  one…**, **Tidy up…**, **Open backups**, **What's new / update**… No tray icon needed.
+  The bell shows how many are new, red when one is a warning.
+- Linux pop-ups now have buttons too (the suggested step, **Open**, **All
+  notifications**), and warnings stay on screen until you close them (Preferences →
+  General → "Keep warning pop-ups on screen until I close them", on by default).
+- "Notify me when a drive fails or disconnects" is no longer greyed out when the tray
+  icon is off: notifications work without it.
+
 ## [9.3] - 2026-12-22
 
 - **Large and Extra large icons are full size for pictures too.** Picture thumbnails that

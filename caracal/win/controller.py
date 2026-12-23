@@ -48,6 +48,9 @@ class WinController(QObject):
         self.explorers = []
         self.search_window = None
         self.tray = None
+        from caracal.notices_ui import NoticeHub
+        self.notice_hub = NoticeHub(self, self.settings, lambda: self.tray, APP_NAME)
+        self.notices = self.notice_hub.center
         self._usage = {}
         self._quitting = False
         self._logging_out = False
@@ -453,6 +456,7 @@ class WinController(QObject):
             self._build_tray_menu()
             self.tray.setContextMenu(self.tray_menu)
             self.tray.activated.connect(self._tray_activated)
+            self.tray.messageClicked.connect(self.notice_hub.tray_message_clicked)
             self.tray.show()
             self._update_tray_status()
         elif not want and self.tray is not None:
@@ -470,6 +474,9 @@ class WinController(QObject):
     def _build_tray_menu(self):
         m = self.tray_menu
         m.clear()
+        unread = len(self.notices.unread())
+        m.addAction("Notifications (%d new)…" % unread if unread else "Notifications…",
+                    self.show_notices)
         m.addAction("File Explorer", lambda: self.open_explorer())
         m.addAction("Search…", lambda: self.open_search())
         m.addSeparator()
@@ -507,10 +514,11 @@ class WinController(QObject):
         lit = connected > 0 or not setting(self.settings, "tray_show_status")
         self.tray.setIcon(tray_icon(setting(self.settings, "tray_icon_style"), None, lit))
 
-    def notify(self, message, warning=False, timeout=6000):
-        if self.tray is not None:
-            self.tray.showMessage(APP_NAME, message, QSystemTrayIcon.Warning if warning
-                                  else QSystemTrayIcon.Information, timeout)
+    def notify(self, message, warning=False, timeout=6000, action=None):
+        return self.notice_hub.post(message, warning, timeout, action)
+
+    def show_notices(self, parent=None):
+        return self.notice_hub.show(parent)
 
     def request_exit(self):
         self.quit()
@@ -572,7 +580,8 @@ class WinController(QObject):
         if not manual:
             if upd and self.settings.value("notified_version", "") != upd["version"]:
                 self.settings.setValue("notified_version", upd["version"])
-                self.notify("Caracal %s is available." % upd["version"], timeout=8000)
+                self.notify("Caracal %s is available." % upd["version"], timeout=8000,
+                            action=("What's new / update", self.show_changelog))
             return
         if upd:
             self.show_changelog()

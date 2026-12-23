@@ -587,12 +587,20 @@ class PreferencesDialog(QDialog):
         self.close_to_tray.setChecked(setting(settings, "close_to_tray"))
         self.notify = QCheckBox("Notify me when a drive fails or disconnects")
         self.notify.setChecked(setting(settings, "notify_failures"))
+        self.keep_warnings = QCheckBox("Keep warning pop-ups on screen until I close them")
+        kv = settings.value("notify/keep_warnings", True)
+        self.keep_warnings.setChecked(kv if isinstance(kv, bool) else str(kv).lower() in ("true", "1"))
+        self.keep_warnings.setToolTip("Warnings (failed uploads, drives that won't connect…) "
+                                      "stay until you close them. Every notification is also "
+                                      "kept under the 🔔 bell in Explorer's status bar, with a "
+                                      "button for the suggested step.")
         self.login = QCheckBox("Start Caracal in the tray when I log in")
         self.login.setChecked(autostart.is_enabled())
         self.tray_style = _combo(TRAY_STYLES, setting(settings, "tray_icon_style"))
         self.tray_status = QCheckBox("Tray icon lights up when a drive is connected")
         self.tray_status.setChecked(setting(settings, "tray_show_status"))
-        for w in (self.tray_enabled, self.close_to_tray, self.notify, self.login):
+        for w in (self.tray_enabled, self.close_to_tray, self.notify, self.keep_warnings,
+                  self.login):
             tform.addRow(w)
         tform.addRow("Tray icon:", self.tray_style)
         tform.addRow(self.tray_status)
@@ -1442,8 +1450,8 @@ class PreferencesDialog(QDialog):
             _json.dump(data, fh, indent=2)
 
     def _tray_toggled(self, on):
-        for w in (self.close_to_tray, self.notify, self.tray_style, self.tray_status):
-            w.setEnabled(on)
+        for w in (self.close_to_tray, self.tray_style, self.tray_status):
+            w.setEnabled(on)       # notifications work without the tray (🔔 + pop-ups)
 
     def save_without_closing(self):
         """Store what's on screen (used before exporting). False if something is invalid."""
@@ -1474,6 +1482,7 @@ class PreferencesDialog(QDialog):
         s.setValue("tray_enabled", self.tray_enabled.isChecked())
         s.setValue("close_to_tray", self.close_to_tray.isChecked())
         s.setValue("notify_failures", self.notify.isChecked())
+        s.setValue("notify/keep_warnings", self.keep_warnings.isChecked())
         s.setValue("tray_icon_style", self.tray_style.currentData())
         s.setValue("tray_show_status", self.tray_status.isChecked())
         s.setValue("auto_check_updates", self.auto_updates.isChecked())
