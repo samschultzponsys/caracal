@@ -80,7 +80,32 @@ class SeekBar(QSlider):
         self._pending.setSingleShot(True)
         self._pending.timeout.connect(lambda: self.on_seek(self.value()))
         self.sliderMoved.connect(self._moved)
+        self.setMinimumHeight(22)
+        self._style()
         self.sliderReleased.connect(lambda: (self._pending.stop(), self.on_seek(self.value())))
+
+    def _style(self):
+        """A dot that stands out on dark and light themes: the accent colour with a ring in
+        the text colour (white on dark, near-black on light), on a visible track."""
+        pal = self.palette()
+        text = pal.color(pal.ColorRole.WindowText)
+        dark = text.lightness() > 128
+        acc = pal.color(pal.ColorRole.Highlight)
+        track = "rgba(255,255,255,70)" if dark else "rgba(0,0,0,55)"
+        ring = "#ffffff" if dark else "#1a1a1a"
+        css = ("QSlider::groove:horizontal{height:6px;border-radius:3px;background:%s;}"
+               "QSlider::sub-page:horizontal{height:6px;border-radius:3px;background:%s;}"
+               "QSlider::handle:horizontal{width:12px;height:12px;margin:-5px 0;"
+               "border-radius:8px;background:%s;border:2px solid %s;}"
+               % (track, acc.name(), acc.name(), ring))
+        if css != self.styleSheet():
+            self.setStyleSheet(css)
+
+    def changeEvent(self, e):
+        from PySide6.QtCore import QEvent
+        if e.type() == QEvent.PaletteChange:
+            self._style()
+        super().changeEvent(e)
 
     def _value_at(self, x):
         from PySide6.QtWidgets import QStyle, QStyleOptionSlider
@@ -572,6 +597,8 @@ class QuickLook(QDialog):
             self.stack.setCurrentWidget(self.image)
 
     def _position(self, pos):
+        if self._holding:
+            return
         if not self.seek.isSliderDown():
             self.seek.setValue(pos)
         if self._player is not None:
@@ -594,8 +621,11 @@ class QuickLook(QDialog):
 
     def _arrow(self, direction, auto_repeat):
         """← / → with a video or song: one tap = next/previous file (after a short wait),
-        two quick taps = skip back/forward, and each further quick tap skips again."""
+        two quick taps = skip back/forward, and each further quick tap skips again.
+        Held down: scrubs, faster the longer it's held; the dot on the time bar follows
+        and the video jumps there a few times a second, exactly where you let go."""
         if auto_repeat:
+            self._hold(direction)
             return
         if self._tap_timer.isActive() and self._tap_dir == direction:
             self._tap_timer.stop()
@@ -606,6 +636,41 @@ class QuickLook(QDialog):
         self._tap_dir = direction
         self._tap_streak = False
         self._tap_timer.start(self._tap_wait())
+
+    def _hold(self, direction):
+        if self._player is None:
+            return
+        self._tap_timer.stop()
+        self._tap_dir = 0
+        now = time.monotonic()
+        if not self._holding:
+            self._holding = True
+            self._hold_start = now
+            self._hold_pos = self._player.position()
+            self._hold_last = now
+        held = now - self._hold_start
+        # seconds of video per second held: 10 s/s, then 30, then 60 after 3 s
+        rate = 10 if held < 1.5 else 30 if held < 3 else 60
+        dt = min(0.2, now - self._hold_last) or 0.03
+        self._hold_last = now
+        dur = self._player.duration()
+        pos = self._hold_pos + direction * rate * dt * 1000
+        self._hold_pos = max(0, min(pos, dur - 500 if dur > 1000 else pos))
+        self.seek.setValue(int(self._hold_pos))
+        self.seek._moved(int(self._hold_pos))
+        self.time_lbl.setText("%s / %s" % (clock(self._hold_pos), clock(dur)))
+        self._note("%s %s" % ("»" if direction > 0 else "«", clock(self._hold_pos)))
+
+    def keyReleaseEvent(self, e):
+        if e.key() in (Qt.Key_Left, Qt.Key_Right) and not e.isAutoRepeat() and self._holding:
+            self._holding = False
+            self.seek._pending.stop()
+            self._seek_to(self._hold_pos)
+            return
+        super().keyReleaseEvent(e)
+
+    _holding = False
+    _hold_pos = 0
 
     @staticmethod
     def _tap_wait():
@@ -683,6 +748,7 @@ class QuickLook(QDialog):
         self.time_lbl.hide()
         self._tap_timer.stop()
         self._tap_dir = 0
+        self._holding = False
         if self._player is not None:
             self._player.stop()
             self._player.deleteLater()
@@ -702,6 +768,9 @@ class QuickLook(QDialog):
         if t == QEvent.Wheel and obj is self.info and not e.modifiers() & Qt.ControlModifier:
             if self._wheel(e.angleDelta().y() / 120.0):
                 return True
+        if t == QEvent.KeyRelease and e.key() in (Qt.Key_Left, Qt.Key_Right) and self._holding:
+            self.keyReleaseEvent(e)
+            return True
         if t in (QEvent.KeyPress, QEvent.ShortcutOverride) and self._ours(obj, e):
             if t == QEvent.ShortcutOverride:
                 e.accept()
@@ -814,7 +883,8 @@ class QuickLook(QDialog):
         elif k in (Qt.Key_Right, Qt.Key_Left) and self._player is not None and skip_seconds():
             self._arrow(1 if k == Qt.Key_Right else -1, e.isAutoRepeat())
         elif k in (Qt.Key_Right, Qt.Key_Down, Qt.Key_Left, Qt.Key_Up):
-            self.go(1 if k in (Qt.Key_Right, Qt.Key_Down) else -1)
+            if not e.isAutoRepeat():         # holding an arrow doesn't race through files
+                self.go(1 if k in (Qt.Key_Right, Qt.Key_Down) else -1)
         elif k in (Qt.Key_Return, Qt.Key_Enter):
             self._open()
             self.close()

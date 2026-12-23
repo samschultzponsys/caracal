@@ -1363,3 +1363,58 @@ class QuickLookWindowTest(unittest.TestCase):
         self.assertEqual(calls, [1, 1])            # Esc leaves full screen, doesn't close
         q.isFullScreen = lambda: False
         q.close()
+
+
+class QuickLookHoldTest(unittest.TestCase):
+    def test_holding_arrow_scrubs_then_seeks_on_release(self):
+        from caracal.explorer import quicklook
+        q = quicklook.QuickLook(None, lambda n, wrap=False: None)
+        moves, seeks = [], []
+        q.go = lambda n, limit=20000: moves.append(n)
+
+        class P:
+            def position(self):
+                return 60000
+
+            def duration(self):
+                return 600000
+
+            def setPosition(self, v):
+                seeks.append(v)
+        q._player = P()
+        q.seek.setRange(0, 600000)
+        q.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Right, Qt.NoModifier))
+        for _ in range(20):
+            spin(30)
+            q.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Right, Qt.NoModifier, "", True))
+        self.assertGreater(q.seek.value(), 63000)      # the dot moved forward
+        q.keyReleaseEvent(QKeyEvent(QEvent.KeyRelease, Qt.Key_Right, Qt.NoModifier))
+        self.assertEqual(seeks[-1], q.seek.value())     # lands where the dot is
+        spin(q._tap_wait() + 150)
+        self.assertEqual(moves, [])                     # no file change
+        q._player = None
+        q.close()
+
+    def test_dot_contrasts(self):
+        from caracal.explorer.quicklook import SeekBar
+        from PySide6.QtGui import QPalette
+        b = SeekBar(lambda v: None)
+        pal = QPalette()
+        pal.setColor(QPalette.WindowText, QColor("#f0f0f0"))
+        b.setPalette(pal)
+        self.assertIn("#ffffff", b.styleSheet())
+        pal.setColor(QPalette.WindowText, QColor("#101010"))
+        b.setPalette(pal)
+        self.assertIn("#1a1a1a", b.styleSheet())
+
+    def test_holding_arrow_on_a_file_moves_once(self):
+        from caracal.explorer import quicklook
+        q = quicklook.QuickLook(None, lambda n, wrap=False: None)
+        moves = []
+        q.go = lambda n, limit=20000: moves.append(n)
+        q.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Right, Qt.NoModifier))
+        for _ in range(10):
+            q.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Right, Qt.NoModifier, "", True))
+            q.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Down, Qt.NoModifier, "", True))
+        self.assertEqual(moves, [1])
+        q.close()

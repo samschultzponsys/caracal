@@ -4,6 +4,20 @@ Working notes for the next session. Newest first.
 
 
 
+
+## 2026-12-23 — v9.8: hold to scrub, no auto-repeat file racing, seek dot contrast
+
+Sam: hold ←/→ should skip longer with the time bar dot showing where; dot must contrast
+on dark/light; holding an arrow raced through files — must not happen.
+- QuickLook._hold (auto-repeat ←/→ with a player): rate 10/30/60 s per second held
+  (<1.5 s, <3 s, after); moves seek's value (dot) and throttled seeks via SeekBar._moved;
+  _position() ignores player updates while _holding; keyReleaseEvent (non-auto-repeat)
+  seeks exactly. eventFilter forwards KeyRelease while holding.
+- File stepping ignores auto-repeat (all four arrows).
+- SeekBar._style(): stylesheet from palette — accent handle with white/#1a1a1a ring by
+  WindowText lightness, translucent track; re-applied on PaletteChange.
+- Tests: test_gui_nav.QuickLookHoldTest.
+
 ## 2026-12-23 — v9.7: preview seek bar, double-tap skip
 
 Sam: Space preview starts videos much faster than Windows opening mpv (why?); clicking

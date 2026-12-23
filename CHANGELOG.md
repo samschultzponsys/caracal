@@ -2,6 +2,16 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [9.8] - 2026-12-23
+
+- **Space-bar preview: hold ← or → to scrub through a video or song.** It goes faster the
+  longer you hold (10, then 30, then 60 seconds per second), the dot on the time bar
+  follows, and the video picks up exactly where you let go.
+- **Holding an arrow no longer races through files.** One press moves one file, however
+  long it's held.
+- **The time bar's dot stands out** on dark and light themes: it's the accent colour with
+  a white ring on dark themes and a near-black ring on light ones, on a thicker track.
+
 ## [9.7] - 2026-12-23
 
 - **Space-bar preview: double tap ← or → to skip 10 seconds** back or forward in a video or
