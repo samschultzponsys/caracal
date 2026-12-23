@@ -8,6 +8,7 @@ record under <cache>/vfsMeta/<remote>/<path> ({"Size", "Rs": [{"Pos", "Size"}], 
 
 import json
 import os
+import re
 import shutil
 import subprocess
 
@@ -191,3 +192,59 @@ def set_uploads_paused(loc_id, paused):
     except user_mounts.LocationError:
         return False
     return True
+
+
+# -- why an upload keeps failing, in plain words -------------------------------------------
+
+# files desktop sync apps keep in the root of the folder they sync: Nextcloud / ownCloud
+# (journal database and its -wal/-shm, log), Seafile, Syncthing, Dropbox, OneDrive
+SYNC_APP_FILES = (
+    (re.compile(r"^\.?_?sync_[0-9a-f]+\.db(-wal|-shm|-journal)?$", re.I), "Nextcloud/ownCloud"),
+    (re.compile(r"^\.(nextcloud|owncloud)sync\.log$", re.I), "Nextcloud/ownCloud"),
+    (re.compile(r"^\.csync_journal\.db.*$", re.I), "Nextcloud/ownCloud"),
+    (re.compile(r"^\.sync-exclude\.lst$", re.I), "Nextcloud/ownCloud"),
+    (re.compile(r"^\.stfolder$|^\.stversions$|^\.syncthing\..*\.tmp$", re.I), "Syncthing"),
+    (re.compile(r"^\.dropbox(\.cache|\.attr)?$", re.I), "Dropbox"),
+    (re.compile(r"^seafile-ignore\.txt$|^\.seafile-data$", re.I), "Seafile"),
+)
+
+
+def sync_app_of(path):
+    """Which desktop sync app made this file ('' if none)."""
+    name = os.path.basename(path or "")
+    for rx, app in SYNC_APP_FILES:
+        if rx.match(name):
+            return app
+    return ""
+
+
+def upload_advice(path, why):
+    """What a stuck upload means and what to do, in plain words ('' when nothing to add)."""
+    app = sync_app_of(path)
+    if app:
+        return ("This is the %s desktop app's own sync file. That app is syncing this "
+                "drive's folder (%s) at the same time as Caracal, which makes the two fight "
+                "over the same files. Open the %s app's settings and remove the folder sync "
+                "that points here (Caracal already keeps this folder in step with the server), "
+                "then use “Delete from the drive (don't upload)” for these files."
+                % (app, os.path.dirname(path) or path, app.split("/")[0]))
+    w = (why or "").lower()
+    if "404" in w or "not found" in w:
+        return ("The server answered “404 Not Found” when Caracal tried to save this file: "
+                "its folder may have been renamed or deleted on the server, or the server "
+                "won't take a file with this name. Check the folder on the server, or delete "
+                "the file here if you don't need it.")
+    if "403" in w or "forbidden" in w:
+        return ("The server refused the file (403 Forbidden): your account may not be "
+                "allowed to write in that folder, or the server blocks this file name or type.")
+    if "507" in w or "insufficient storage" in w or "quota" in w:
+        return "The server is out of space for your account (507). Free some space there."
+    if "413" in w or "too large" in w:
+        return "The file is bigger than the server accepts (413). Ask the server's admin " \
+               "to raise the upload limit."
+    if "401" in w or "unauthorized" in w:
+        return "The server doesn't accept the saved sign-in any more (401): edit the " \
+               "location and enter the password again."
+    if user_mounts.checksum_unsupported(w):
+        return "The file did reach the server; only the check afterwards failed."
+    return ""

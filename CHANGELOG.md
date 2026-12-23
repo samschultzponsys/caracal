@@ -2,6 +2,18 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [9.5] - 2026-12-23
+
+- The **Uploads** window opens large (most of the screen) and remembers the size you
+  leave it at. Click a file to see its full error and **what to do** in plain words
+  (404 Not Found, 403 Forbidden, out of space, too large, sign-in expired…).
+- Files that another desktop sync app keeps in the folder it syncs — the Nextcloud /
+  ownCloud app's `.sync_….db` and `.nextcloudsync.log`, Syncthing, Dropbox, Seafile — are
+  recognised: they mean that app is syncing the same folder as Caracal, and the window
+  says how to stop it.
+- New **Delete from the drive (don't upload)** button for files you don't want on the
+  server, so they stop retrying.
+
 ## [9.4] - 2026-12-23
 
 - New: **notification center**. A small 🔔 bell in Explorer's status bar (and the drive

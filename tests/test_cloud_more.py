@@ -1,5 +1,6 @@
 # Copyright 2026 Spazcat Enterprises
 # SPDX-License-Identifier: Apache-2.0
+import importlib.util
 import json
 import os
 import shutil
@@ -264,3 +265,68 @@ class PrivateFolderTests(unittest.TestCase):
             spec = user_mounts.validate(dict(raw))
             self.assertEqual(spec["private_of"], LID)
             self.assertFalse(private.can_add(Location(spec)))
+
+
+class UploadAdviceTests(unittest.TestCase):
+    """9.5: stuck uploads say what they mean; another sync app's files are recognised."""
+
+    def test_sync_app_files(self):
+        for name in (".sync_835bf4a133e6.db", ".sync_835bf4a133e6.db-wal", "._sync_ab12.db",
+                     ".nextcloudsync.log", ".owncloudsync.log"):
+            self.assertEqual(cloudfiles.sync_app_of("/mnt/SpazcatDrive/" + name),
+                             "Nextcloud/ownCloud", name)
+        self.assertEqual(cloudfiles.sync_app_of("/mnt/SpazcatDrive/sync_notes.db"), "")
+        a = cloudfiles.upload_advice("/mnt/SpazcatDrive/.sync_835bf4a133e6.db",
+                                     "unchunked simple update failed: Not found!: 404 Not Found")
+        self.assertIn("Nextcloud/ownCloud desktop app", a)
+        self.assertIn("/mnt/SpazcatDrive", a)
+
+    def test_status_codes(self):
+        adv = cloudfiles.upload_advice
+        self.assertIn("404", adv("/m/x.txt", "update failed: 404 Not Found"))
+        self.assertIn("403", adv("/m/x.txt", "403 Forbidden"))
+        self.assertIn("out of space", adv("/m/x.txt", "507 Insufficient Storage"))
+        self.assertEqual(adv("/m/x.txt", "connection reset"), "")
+
+
+class UploadsDialogTests(unittest.TestCase):
+    def test_details_delete_and_size(self):
+        import tempfile
+        if importlib.util.find_spec("PySide6") is None:
+            self.skipTest("PySide6 not installed")
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtWidgets import QApplication
+        QApplication.instance() or QApplication([])
+        from caracal.explorer import cloudui
+        d = tempfile.mkdtemp()
+        junk = os.path.join(d, ".sync_835bf4a133e6.db")
+        open(junk, "w").close()
+        loc = mock.Mock(mount_point=d)
+        loc.name = "Spazcat Drive"
+        problem = "Try #109: unchunked simple update failed: Not found!: 404 Not Found"
+        with mock.patch.object(cloudfiles, "uploads", return_value=[]):
+            u = cloudui.UploadsDialog(None, [loc])
+        u.timer.stop()
+        self.assertGreaterEqual(u.width(), 620)
+        u._fill([(junk, 0, "Spazcat Drive", problem), (os.path.join(d, "a.txt"), 3,
+                                                        "Spazcat Drive", "")], None)
+        self.assertIn("Nextcloud/ownCloud", u.details.text())    # first problem explained
+        self.assertIn("404 Not Found", u.details.text())
+        self.assertFalse(u.delete.isEnabled())
+        u.tree.topLevelItem(0).setSelected(True)
+        self.assertTrue(u.delete.isEnabled())
+        u._fill(u._rows, None)                                     # refresh keeps selection
+        self.assertEqual(u.chosen(), [junk])
+        with mock.patch.object(cloudui.QMessageBox, "question",
+                               return_value=cloudui.QMessageBox.Yes), \
+                mock.patch.object(u, "reload"):
+            u._delete()
+            import time
+            from PySide6.QtWidgets import QApplication
+            for _ in range(100):
+                QApplication.processEvents()
+                time.sleep(0.01)
+                if not os.path.exists(junk):
+                    break
+        self.assertFalse(os.path.exists(junk))
+        u.done(0)

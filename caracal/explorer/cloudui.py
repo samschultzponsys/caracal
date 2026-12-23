@@ -244,19 +244,62 @@ class UploadsDialog(_ListDialog):
 
     def __init__(self, parent, locs, paused_fn=None, resume_fn=None):
         super().__init__(parent, "Uploads")
+        from PySide6.QtCore import QSettings
+        from PySide6.QtWidgets import QAbstractItemView, QHeaderView
         self.locs = locs
         self.paused_fn = paused_fn or (lambda: False)
         self.resume_fn = resume_fn
+        self.settings = QSettings("caracal", "caracal")
+        self.tree.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.tree.setWordWrap(True)
+        hdr = self.tree.header()
+        hdr.setStretchLastSection(True)
+        hdr.setSectionResizeMode(QHeaderView.Interactive)
+        self.tree.itemSelectionChanged.connect(self._show_details)
+        # the full error and what to do about it, for the selected (or first) problem
+        self.details = QLabel()
+        self.details.setWordWrap(True)
+        self.details.setTextFormat(Qt.RichText)
+        self.details.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.details.setStyleSheet("padding: 6px; border: 1px solid palette(mid); "
+                                   "border-radius: 4px;")
+        self.details.hide()
+        self.layout().insertWidget(2, self.details)
         self.resume = self.button("Resume uploads now", self._resume)
         self.retry = self.button("Retry now", self._retry)
         self.retry.setVisible(False)
+        self.delete = self.button("Delete from the drive (don't upload)", self._delete)
+        self.delete.setToolTip("Removes the selected files from this drive, so they stop "
+                               "trying to upload. Use it for files you don't need on the "
+                               "server, like another sync app's database.")
+        self.delete.setEnabled(False)
         self.close_button()
-        self.tree.setSelectionMode(QTreeWidget.NoSelection)
+        self._rows = []
+        self._fit_screen()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.reload)
         self.timer.start(3000)
         self._busy = False
+        self._sized = False
         self.reload()
+
+    def _fit_screen(self):
+        """Big enough to read the errors: the size you left it at, else most of the screen."""
+        geo = self.settings.value("uploads/geometry")
+        if geo is not None and self.restoreGeometry(geo):
+            return
+        scr = (self.parent().screen() if self.parent() is not None else None) or \
+            QGuiApplication.primaryScreen()
+        if scr is None:
+            return
+        a = scr.availableGeometry()
+        self.resize(max(620, min(int(a.width() * 0.85), 1600)),
+                    max(400, min(int(a.height() * 0.7), 900)))
+
+    def done(self, r):
+        self.settings.setValue("uploads/geometry", self.saveGeometry())
+        self.timer.stop()
+        super().done(r)
 
     def reload(self):
         if self._busy:
@@ -275,25 +318,97 @@ class UploadsDialog(_ListDialog):
                     out.append((path, size, l_.name, problem))
             return out
 
-        def done(rows, err):
-            self._busy = False
-            if not shiboken6.isValid(self) or err:
-                return
-            self.tree.clear()
-            for path, size, name, problem in rows:
-                it = QTreeWidgetItem([path, format_size(size), name, problem])
-                it.setToolTip(0, path)
-                it.setToolTip(3, problem)
-                self.tree.addTopLevelItem(it)
-            self.retry.setVisible(any(r[3] for r in rows))
-            paused = self.paused_fn()
-            self.resume.setVisible(bool(paused and self.resume_fn))
-            self.info.setText(("Uploads are paused because this connection is metered. "
-                               if paused else "") +
-                              ("%d file%s waiting to upload." % (len(rows), "" if len(rows) == 1 else "s")
-                               if rows else "Everything is uploaded."))
+        run_async(self, gather, self._fill)
+
+    def _fill(self, rows, err):
+        self._busy = False
+        if not shiboken6.isValid(self) or err:
+            return
+        rows = rows or []
+        selected = set(self.chosen())
+        self._rows = rows
+        self.tree.blockSignals(True)
+        self.tree.clear()
+        for path, size, name, problem in rows:
+            it = QTreeWidgetItem([path, format_size(size), name, problem])
+            it.setData(0, Qt.UserRole, path)
+            it.setToolTip(0, path)
+            it.setToolTip(3, problem)
+            self.tree.addTopLevelItem(it)
+            it.setSelected(path in selected)
+        self.tree.blockSignals(False)
+        self.retry.setVisible(any(r[3] for r in rows))
+        paused = self.paused_fn()
+        self.resume.setVisible(bool(paused and self.resume_fn))
+        self.info.setText(("Uploads are paused because this connection is metered. "
+                           if paused else "") +
+                          ("%d file%s waiting to upload." % (len(rows), "" if len(rows) == 1 else "s")
+                           if rows else "Everything is uploaded."))
+        if not self._sized and rows:
+            self._sized = True
             self.tree.resizeColumnToContents(0)
-        run_async(self, gather, done)
+            for c in (1, 2):
+                self.tree.resizeColumnToContents(c)
+            w = self.tree.viewport().width()
+            if self.tree.columnWidth(0) > w * 0.45:
+                self.tree.setColumnWidth(0, int(w * 0.45))
+        self._show_details()
+
+    def _show_details(self):
+        import html
+        picked = set(self.chosen())
+        self.delete.setEnabled(bool(picked))
+        rows = [r for r in self._rows if r[0] in picked] or [r for r in self._rows if r[3]][:1]
+        if not rows:
+            self.details.hide()
+            return
+        path, _size, _name, problem = rows[0]
+        advice = cloudfiles.upload_advice(path, problem)
+        same = [r for r in self._rows if cloudfiles.sync_app_of(r[0])]
+        parts = ["<b>%s</b>" % html.escape(path)]
+        if problem:
+            parts.append(html.escape(problem))
+        if advice:
+            parts.append("<b>What to do:</b> " + html.escape(advice))
+        if cloudfiles.sync_app_of(path) and len(same) > 1 and not picked:
+            parts.append("<i>%d files here come from that app; select them all with "
+                         "Ctrl+A.</i>" % len(same))
+        self.details.setText("<br>".join(parts))
+        self.details.show()
+
+    def _delete(self):
+        paths = self.chosen()
+        if not paths:
+            return
+        if QMessageBox.question(
+                self, "Delete from the drive",
+                "Delete %s from this drive? %s won't be uploaded, and if an older copy is on "
+                "the server it stays there.\n\n%s" % (
+                    "these %d files" % len(paths) if len(paths) > 1 else "this file",
+                    "They" if len(paths) > 1 else "It",
+                    "\n".join(paths[:10]) + ("\n…" if len(paths) > 10 else ""))) \
+                != QMessageBox.Yes:
+            return
+
+        def work():
+            failed = []
+            for p in paths:
+                try:
+                    os.remove(p)
+                except FileNotFoundError:
+                    pass
+                except OSError as exc:
+                    failed.append("%s: %s" % (os.path.basename(p), exc.strerror or exc))
+            return failed
+
+        def done(failed, err):
+            if not shiboken6.isValid(self):
+                return
+            if failed or err:
+                QMessageBox.warning(self, "Delete from the drive",
+                                    "Couldn't delete:\n" + "\n".join(failed or [str(err)]))
+            self.reload()
+        run_async(self, work, done)
 
     def _retry(self):
         from caracal import user_mounts

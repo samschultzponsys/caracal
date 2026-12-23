@@ -3,6 +3,19 @@
 Working notes for the next session. Newest first.
 
 
+## 2026-12-23 — v9.5: Uploads window
+
+- Sam's Spazcat Drive had .sync_835bf4a133e6.db(-wal) and .nextcloudsync.log stuck at try
+  #109 (404 from FileRun's WebDAV): the Nextcloud desktop app is syncing /mnt/SpazcatDrive
+  (Caracal's rclone mount of the same server). Told Sam to remove that folder sync in the
+  Nextcloud app and delete the files. cloudfiles.sync_app_of / upload_advice
+  (SYNC_APP_FILES patterns; 404/403/507/413/401/checksum hints). UploadsDialog: selection,
+  details label (full error + advice; first problem row when nothing selected), "Delete
+  from the drive (don't upload)" (os.remove through the mount drops it from rclone's
+  queue), selection kept across the 3 s refresh, size = saved geometry
+  (uploads/geometry) else 85% × 70% of the screen. Tests: test_cloud_more
+  UploadAdviceTests, UploadsDialogTests.
+
 ## 2026-12-23 — v9.4: notification center
 
 - Sam: notifications say "right-click … → …" but vanish in a second, and the tray is off.

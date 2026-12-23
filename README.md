@@ -685,7 +685,13 @@ to the original rclone setup** undoes it.
   so, and Uploads… has a **Resume uploads now** button.
 - **Uploads that keep failing (4.9)**: every 3 minutes Caracal reads each cloud drive's log.
   A file that fails to upload 3 times gets a notice; Uploads… shows the try count and the
-  error and has **Retry now**. If the server can't give a checksum after an upload (FileRun
+  error and has **Retry now**. The window opens large (and remembers its size); click a file
+  to see the full error and **what to do** in plain words (404, 403, out of space, too large,
+  sign-in…). Files another desktop sync app keeps in the folder it syncs (the Nextcloud /
+  ownCloud app's `.sync_*.db`, `.nextcloudsync.log`, Syncthing, Dropbox, Seafile) are
+  recognised: that app is syncing the same folder as Caracal and should be pointed
+  elsewhere. **Delete from the drive (don't upload)** removes selected files so they stop
+  trying. If the server can't give a checksum after an upload (FileRun
   answers "501 Not Implemented" to rclone's Nextcloud-only checksum request), Caracal switches
   the drive to rclone's ownCloud mode and reconnects it, so the file isn't sent again every
   5 minutes. FileRun drives use ownCloud mode from 5.9 on.
