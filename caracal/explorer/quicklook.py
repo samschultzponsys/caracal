@@ -551,7 +551,12 @@ class QuickLook(QDialog):
             self._volume = max(0, min(100, setting("volume", 100)))
             self._rate = 1.0
             self._browse = ""
-            self.show()
+            if setting("start_full", False):           # Preferences: open full screen
+                self._was_max = False
+                self.showFullScreen()
+                self.full_btn.setText("Exit full screen")
+            else:
+                self.show()
         self.raise_()
         self.activateWindow()
         self.setFocus()

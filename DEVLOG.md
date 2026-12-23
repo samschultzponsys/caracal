@@ -6,6 +6,12 @@ Working notes for the next session. Newest first.
 
 
 
+
+## 2026-12-23 — v10.0: preview opens full screen (option)
+
+quicklook/start_full (default off, Preferences "Open full screen"): show_path uses
+showFullScreen() when the window opens. Test: test_gui_nav.QuickLookStartFullTest.
+
 ## 2026-12-23 — v9.9: preview volume 200 %, Delete, resume, hover hand-off, own window
 
 - Volume > 100 %: QAudioOutput clamps at 1.0. quicklook.Booster: QAudioBufferOutput

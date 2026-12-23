@@ -973,6 +973,10 @@ class PreferencesDialog(QDialog):
         self.x_ql_confirm.setChecked(bool(_ql.setting("confirm_permanent", True, s)))
         self.x_ql_confirm.setToolTip("In quick look, Shift+Delete deletes the file for good "
                                      "(not to the Trash). On: it asks first.")
+        self.x_ql_full = QCheckBox("Open full screen")
+        self.x_ql_full.setChecked(bool(_ql.setting("start_full", False, s)))
+        self.x_ql_full.setToolTip("Space opens quick look full screen. Esc, F11, F or a "
+                                  "double-click goes back to a window; Esc again closes it.")
         self.x_ql_wrap = QCheckBox("Arrow keys go round to the first file after the last")
         self.x_ql_wrap.setChecked(_ql.setting("wrap", True, s))
         self.x_ql_ding = QCheckBox("Play a ding when they go round")
@@ -1189,6 +1193,7 @@ class PreferencesDialog(QDialog):
               "off under Features."),
             g("Quick look (Space)", [("Pictures:", self.x_ql_fit_pic),
                                      ("Videos:", self.x_ql_fit_vid),
+                                     (None, self.x_ql_full),
                                      ("Start volume:", self.x_ql_volume),
                                      ("Double tap ← / → skips:", self.x_ql_skip),
                                      ("Delete key:", self.x_ql_delete),
@@ -1431,6 +1436,7 @@ class PreferencesDialog(QDialog):
         s.setValue("quicklook/volume", self.x_ql_volume.value())
         s.setValue("quicklook/skip_seconds", self.x_ql_skip.value())
         s.setValue("quicklook/delete", self.x_ql_delete.currentData())
+        s.setValue("quicklook/start_full", self.x_ql_full.isChecked())
         s.setValue("quicklook/confirm_permanent", self.x_ql_confirm.isChecked())
         s.setValue("quicklook/wrap", self.x_ql_wrap.isChecked())
         s.setValue("quicklook/ding", self.x_ql_ding.isChecked())

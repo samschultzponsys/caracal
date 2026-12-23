@@ -1529,3 +1529,20 @@ class QuickLookDeleteResumeTest(unittest.TestCase):
         self.assertIs(q.owner, owner)
         q.close()
         owner.close()
+
+
+class QuickLookStartFullTest(unittest.TestCase):
+    def test_opens_full_screen_when_set(self):
+        from caracal.explorer import quicklook
+        s = quicklook._settings()
+        s.setValue("quicklook/start_full", True)
+        q = quicklook.QuickLook(None, lambda n, wrap=False: None)
+        full = []
+        q.showFullScreen = lambda: full.append(1)
+        q._loaded = lambda *a, **k: None
+        try:
+            q.show_path(os.path.join(_TMP.name, "nothing.txt"))
+            self.assertEqual(full, [1])
+        finally:
+            s.remove("quicklook/start_full")
+            q.close()

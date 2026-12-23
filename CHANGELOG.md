@@ -2,6 +2,11 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [10.0] - 2026-12-23
+
+- **Space-bar preview can open full screen.** Preferences → Views and previews → "Open
+  full screen". Esc, F11, F or a double-click goes back to a window; Esc again closes it.
+
 ## [9.9] - 2026-12-23
 
 Space-bar preview:
