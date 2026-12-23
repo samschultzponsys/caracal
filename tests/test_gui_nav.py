@@ -1433,7 +1433,13 @@ class QuickLookBoostTest(unittest.TestCase):
         q._player = object()
         q._apply_volume = lambda: None
         q._volume = 90
-        q._wheel(50)
+        q._wheel(1)
+        self.assertEqual(q._volume, 91)                 # 1 % a notch by default
+        q._wheel(0.5)
+        self.assertEqual(q._volume, 91)                 # half a notch (touchpad) adds up
+        q._wheel(0.5)
+        self.assertEqual(q._volume, 92)
+        q._wheel(500)
         self.assertEqual(q._volume, quicklook.MAX_VOLUME)
         q._player = None
         q.close()
@@ -1589,3 +1595,17 @@ class QuickLookMpvArrowsTest(unittest.TestCase):
             s.remove("quicklook/media_arrows")
             q._player = None
             q.close()
+
+
+class ThemeGlyphPathTest(unittest.TestCase):
+    def test_qss_paths_use_forward_slashes(self):
+        """Windows paths with backslashes broke url() in the stylesheet (no tree arrows)."""
+        from caracal.explorer import theme
+        def no_write(*a, **k):
+            raise OSError
+        with mock.patch.object(theme.os.path, "join", lambda *p: "\\".join(p)), \
+                mock.patch.object(theme.os, "makedirs", lambda *a, **k: None), \
+                mock.patch("builtins.open", no_write), \
+                mock.patch.object(theme.os.path, "exists", lambda p: False):
+            g = theme.get().glyphs()
+        self.assertNotIn("\\", g["chev-right"])

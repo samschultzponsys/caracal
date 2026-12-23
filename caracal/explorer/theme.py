@@ -539,25 +539,31 @@ class Theme:
     def glyphs(self):
         """Small arrow images in the current colors (QSS can only use image files)."""
         c = self.colors()
-        base = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+        base = os.environ.get("XDG_CACHE_HOME") or (
+            os.environ.get("LOCALAPPDATA") if os.name == "nt" else None) or \
+            os.path.expanduser("~/.cache")
         d = os.path.join(base, "caracal", "ui", "dark" if self.is_dark() else "light")
         os.makedirs(d, exist_ok=True)
-        stroke = c["subtle"]
+        # the text colour, a little softened: "subtle" was too faint on dark themes
+        stroke = c["text"]
         shapes = {"chev-right": "M6 4 L10 8 L6 12", "chev-down": "M4 6 L8 10 L12 6",
                   "sort-up": "M4 9 L8 5 L12 9", "sort-down": "M4 6 L8 10 L12 6"}
         out = {}
         for name, path in shapes.items():
             p = os.path.join(d, name + ".svg")
             svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">'
-                   '<path d="%s" fill="none" stroke="%s" stroke-width="1.2" '
-                   'stroke-linecap="round" stroke-linejoin="round"/></svg>' % (path, stroke))
+                   '<path d="%s" fill="none" stroke="%s" stroke-opacity="0.75" '
+                   'stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+                   % (path, stroke))
             try:
                 if not os.path.exists(p) or open(p).read() != svg:
                     with open(p, "w") as fh:
                         fh.write(svg)
             except OSError:
                 pass
-            out[name] = p
+            # QSS url(): forward slashes. Windows' backslashes read as escapes, so the
+            # tree's expand arrows and the sort arrows were missing on Windows.
+            out[name] = p.replace("\\", "/")
         return out
 
     def stylesheet(self):

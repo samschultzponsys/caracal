@@ -784,7 +784,15 @@ class QuickLook(QDialog):
         """Plain scroll over a video (or the audio panel): volume. True when used."""
         if self._player is None or not steps:
             return False
-        self._volume = max(0, min(MAX_VOLUME, int(round((self._volume or 0) + 5 * steps))))
+        # Preferences: % per wheel notch (default 1). Touchpads send fractions of a notch:
+        # they add up instead of being rounded away.
+        step = max(1, min(20, setting("volume_step", 1)))
+        self._vol_acc = getattr(self, "_vol_acc", 0.0) + step * steps
+        whole = int(self._vol_acc)
+        if not whole:
+            return True
+        self._vol_acc -= whole
+        self._volume = max(0, min(MAX_VOLUME, (self._volume or 0) + whole))
         self._apply_volume()
         self._note("Volume %d%%" % self._volume)
         return True

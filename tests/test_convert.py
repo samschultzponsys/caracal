@@ -270,7 +270,14 @@ class UiTests(Base):
         self.assertEqual(len([r for r in dlg.results if r and r.output]), 3)
         self.assertEqual(len(win.undo_stack), 3)
         self.assertIn("Converted 3 of 3", dlg.head.text())
+        # it deletes itself on close: let that happen now, while its parent is alive.
+        # Leaving the delete queued while `win` was garbage-collected crashed a later
+        # test (Qt freed the dialog twice) — the "flaky" segfault in test_explorer_model.
         dlg.close()
+        from PySide6.QtCore import QCoreApplication, QEvent
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        win.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
     def test_options_dialog(self):
         dlg = convertui.OptionsDialog(None, [self.picture("x.png")])

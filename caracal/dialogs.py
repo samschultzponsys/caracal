@@ -949,6 +949,12 @@ class PreferencesDialog(QDialog):
         self.x_ql_volume.setToolTip("The volume videos and music start at in quick look. "
                                     "Scroll over the video to change it while it plays; "
                                     "+ and − change the speed (0.5× to 2×).")
+        self.x_ql_vstep = QSpinBox()
+        self.x_ql_vstep.setRange(1, 20)
+        self.x_ql_vstep.setSuffix(" %")
+        self.x_ql_vstep.setValue(max(1, min(20, _ql.setting("volume_step", 1, s))))
+        self.x_ql_vstep.setToolTip("How much one notch of the mouse wheel changes the volume "
+                                   "of a video or song in quick look.")
         self.x_ql_skip = QSpinBox()
         self.x_ql_skip.setRange(0, 600)
         self.x_ql_skip.setSuffix(" s")
@@ -1221,6 +1227,7 @@ class PreferencesDialog(QDialog):
                                      ("Videos open as:", self.x_ql_open["video"]),
                                      ("Other files open as:", self.x_ql_open["other"]),
                                      ("Start volume:", self.x_ql_volume),
+                                     ("Volume per wheel notch:", self.x_ql_vstep),
                                      ("Arrows in a video:", self.x_ql_arrows),
                                      ("← / → skip:", self.x_ql_skip),
                                      ("Delete key:", self.x_ql_delete),
@@ -1461,6 +1468,7 @@ class PreferencesDialog(QDialog):
         s.setValue("quicklook/fit_picture", self.x_ql_fit_pic.currentData())
         s.setValue("quicklook/fit_video", self.x_ql_fit_vid.currentData())
         s.setValue("quicklook/volume", self.x_ql_volume.value())
+        s.setValue("quicklook/volume_step", self.x_ql_vstep.value())
         s.setValue("quicklook/skip_seconds", self.x_ql_skip.value())
         s.setValue("quicklook/delete", self.x_ql_delete.currentData())
         s.setValue("quicklook/media_arrows", self.x_ql_arrows.currentData())

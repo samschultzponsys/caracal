@@ -3409,17 +3409,9 @@ class ExplorerWindow(QMainWindow):
             ql.raise_()
             ql.activateWindow()
             return True
+        # Space while a hover preview plays: if it's the selected file, carry on from the
+        # preview's spot. Space always opens the selected file, never just the hovered one.
         handoff = self.hover.take_handoff() if getattr(self, "hover", None) else None
-        if handoff and features.on("features/quick_look"):
-            # Space over a hover preview: that video, from where the preview was
-            view = self.current_view()
-            idx = self.model.index_for_path(handoff[0])
-            if idx.isValid():
-                if view.model() is not self.model and hasattr(view.model(), "mapFromSource"):
-                    idx = view.model().mapFromSource(idx)
-                view.setCurrentIndex(idx)
-                view.selectionModel().select(idx, QItemSelectionModel.ClearAndSelect |
-                                             QItemSelectionModel.Rows)
         paths = self.selected_paths()
         if len(paths) != 1 or not features.on("features/quick_look"):
             return False
