@@ -7,6 +7,13 @@ Working notes for the next session. Newest first.
 
 
 
+
+## 2026-12-23 — CI: actions on Node 24
+
+GitHub warned "Node.js 20 is deprecated … actions/cache@v4". release.yml now uses
+actions/checkout@v7, actions/cache@v6, actions/setup-python@v7 (all `using: node24`,
+checked in their action.yml). Keep actions on their newest major.
+
 ## 2026-12-23 — v10.0: preview opens full screen (option)
 
 quicklook/start_full (default off, Preferences "Open full screen"): show_path uses
