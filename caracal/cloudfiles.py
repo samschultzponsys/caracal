@@ -218,16 +218,62 @@ def sync_app_of(path):
     return ""
 
 
-def upload_advice(path, why):
-    """What a stuck upload means and what to do, in plain words ('' when nothing to add)."""
+def who_uses(paths, proc="/proc"):
+    """{path: [(pid, program name)]} for files a program on this computer has open
+    (Linux /proc; your own programs). Empty when nothing has them open."""
+    want = {os.path.realpath(p): p for p in paths}
+    out = {}
+    try:
+        pids = [d for d in os.listdir(proc) if d.isdigit()]
+    except OSError:
+        return out
+    for pid in pids:
+        fd_dir = os.path.join(proc, pid, "fd")
+        try:
+            fds = os.listdir(fd_dir)
+        except OSError:
+            continue
+        hits = set()
+        for fd in fds:
+            try:
+                target = os.readlink(os.path.join(fd_dir, fd))
+            except OSError:
+                continue
+            if target in want:
+                hits.add(want[target])
+        if hits:
+            try:
+                with open(os.path.join(proc, pid, "comm"), encoding="utf-8") as fh:
+                    name = fh.read().strip()
+            except OSError:
+                name = "?"
+            for h in hits:
+                out.setdefault(h, []).append((int(pid), name))
+    return out
+
+
+def upload_advice(path, why, users=None):
+    """What a stuck upload means and what to do, in plain words ('' when nothing to add).
+    users: who_uses()'s list for this file (None = not checked)."""
     app = sync_app_of(path)
     if app:
-        return ("This is the %s desktop app's own sync file. That app is syncing this "
-                "drive's folder (%s) at the same time as Caracal, which makes the two fight "
-                "over the same files. Open the %s app's settings and remove the folder sync "
-                "that points here (Caracal already keeps this folder in step with the server), "
-                "then use “Delete from the drive (don't upload)” for these files."
-                % (app, os.path.dirname(path) or path, app.split("/")[0]))
+        short = app.split("/")[0]
+        if users:
+            progs = ", ".join(sorted({n for _p, n in users}))
+            return ("This is the %s desktop app's own sync file, and a program on THIS "
+                    "computer (%s) has it open: a %s app here is syncing %s, the folder "
+                    "Caracal already keeps in step with the server, so the two fight over the "
+                    "same files. Point that app at another folder (or remove that folder sync "
+                    "in its settings), then delete these files. A %s app on Windows or "
+                    "another computer is fine: it syncs its own folder there."
+                    % (app, progs, short, os.path.dirname(path) or path, short))
+        return ("This is the %s desktop app's own sync file. A %s app on Windows or another "
+                "computer never puts files here, so these are leftovers from a %s app that "
+                "once synced %s on this computer.%s Nothing needs them: use “Delete from the "
+                "drive (don't upload)”."
+                % (app, short, short, os.path.dirname(path) or path,
+                   " Nothing on this computer has them open now." if users is not None
+                   else ""))
     w = (why or "").lower()
     if "404" in w or "not found" in w:
         return ("The server answered “404 Not Found” when Caracal tried to save this file: "

@@ -3,6 +3,14 @@
 Working notes for the next session. Newest first.
 
 
+## 2026-12-23 — v9.6: leftover sync-app files
+
+- Sam still uses the Nextcloud desktop app on Windows (must coexist for a long time):
+  that's fine — it never writes into /mnt/SpazcatDrive on Linux. cloudfiles.who_uses
+  (/proc/*/fd scan, own processes) tells whether something here has the files open;
+  upload_advice(path, why, users) says "leftovers, safe to delete" vs names the program.
+  UploadsDialog.gather sets self._users.
+
 ## 2026-12-23 — v9.5: Uploads window
 
 - Sam's Spazcat Drive had .sync_835bf4a133e6.db(-wal) and .nextcloudsync.log stuck at try

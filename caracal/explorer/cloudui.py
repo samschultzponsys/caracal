@@ -316,6 +316,9 @@ class UploadsDialog(_ListDialog):
                     f = fails.get(os.path.relpath(path, l_.mount_point))
                     problem = "Try #%d: %s" % (f["tries"], f["why"]) if f else ""
                     out.append((path, size, l_.name, problem))
+            # another sync app's files: is a program here using them, or are they leftovers?
+            synced = [r[0] for r in out if cloudfiles.sync_app_of(r[0])]
+            self._users = cloudfiles.who_uses(synced) if synced else {}
             return out
 
         run_async(self, gather, self._fill)
@@ -363,7 +366,9 @@ class UploadsDialog(_ListDialog):
             self.details.hide()
             return
         path, _size, _name, problem = rows[0]
-        advice = cloudfiles.upload_advice(path, problem)
+        users = getattr(self, "_users", None)
+        advice = cloudfiles.upload_advice(path, problem,
+                                          None if users is None else users.get(path, []))
         same = [r for r in self._rows if cloudfiles.sync_app_of(r[0])]
         parts = ["<b>%s</b>" % html.escape(path)]
         if problem:

@@ -280,6 +280,29 @@ class UploadAdviceTests(unittest.TestCase):
                                      "unchunked simple update failed: Not found!: 404 Not Found")
         self.assertIn("Nextcloud/ownCloud desktop app", a)
         self.assertIn("/mnt/SpazcatDrive", a)
+        self.assertIn("Windows", a)                       # the Windows app is fine
+        left = cloudfiles.upload_advice("/mnt/SpazcatDrive/.sync_1a.db", "404", users=[])
+        self.assertIn("leftovers", left)
+        self.assertIn("Nothing on this computer has them open", left)
+        busy = cloudfiles.upload_advice("/mnt/SpazcatDrive/.sync_1a.db", "404",
+                                        users=[(4242, "nextcloud")])
+        self.assertIn("nextcloud", busy)
+        self.assertIn("THIS computer", busy)
+
+    def test_who_uses_finds_an_open_file(self):
+        d = tempfile.mkdtemp()
+        held = os.path.join(d, ".sync_ab12.db")
+        free = os.path.join(d, ".nextcloudsync.log")
+        for p in (held, free):
+            open(p, "w").close()
+        fh = open(held)
+        try:
+            found = cloudfiles.who_uses([held, free])
+        finally:
+            fh.close()
+        self.assertIn(held, found)
+        self.assertIn(os.getpid(), [pid for pid, _n in found[held]])
+        self.assertNotIn(free, found)
 
     def test_status_codes(self):
         adv = cloudfiles.upload_advice

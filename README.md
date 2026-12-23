@@ -689,8 +689,10 @@ to the original rclone setup** undoes it.
   to see the full error and **what to do** in plain words (404, 403, out of space, too large,
   sign-in…). Files another desktop sync app keeps in the folder it syncs (the Nextcloud /
   ownCloud app's `.sync_*.db`, `.nextcloudsync.log`, Syncthing, Dropbox, Seafile) are
-  recognised: that app is syncing the same folder as Caracal and should be pointed
-  elsewhere. **Delete from the drive (don't upload)** removes selected files so they stop
+  recognised, and Caracal checks whether a program on this computer has them open: if so,
+  that app is syncing the same folder as Caracal and should be pointed elsewhere; if not,
+  they're leftovers and safe to delete. (The same app on Windows or another computer is
+  fine alongside Caracal: it syncs its own folder there.) **Delete from the drive (don't upload)** removes selected files so they stop
   trying. If the server can't give a checksum after an upload (FileRun
   answers "501 Not Implemented" to rclone's Nextcloud-only checksum request), Caracal switches
   the drive to rclone's ownCloud mode and reconnects it, so the file isn't sent again every

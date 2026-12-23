@@ -2,6 +2,13 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [9.6] - 2026-12-23
+
+- Uploads: for another sync app's files (like the Nextcloud app's `.sync_….db`), Caracal
+  now checks whether a program on this computer has them open. If not, they're leftovers
+  and it says they're safe to delete; if so, it names the program. Using the Nextcloud app
+  on Windows (or another computer) alongside Caracal is fine and is now said so.
+
 ## [9.5] - 2026-12-23
 
 - The **Uploads** window opens large (most of the screen) and remembers the size you
