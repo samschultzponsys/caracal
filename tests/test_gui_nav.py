@@ -1276,3 +1276,90 @@ class UsbDrivesTest(unittest.TestCase):
             self.assertTrue(warn.called)
             self.assertIn("still open", warn.call_args[0][2])
         w.close()
+
+
+class QuickLookSeekTest(unittest.TestCase):
+    """Double tap of ← / → skips in a video; one tap changes file; the seek bar jumps to
+    the click."""
+
+    def _ql(self):
+        from caracal.explorer import quicklook
+        q = quicklook.QuickLook(None, lambda n, wrap=False: None)
+        moves, seeks = [], []
+        q.go = lambda n, limit=20000: moves.append(n)
+
+        class P:
+            pos = 60000
+
+            def position(self):
+                return self.pos
+
+            def duration(self):
+                return 300000
+
+            def setPosition(self, v):
+                seeks.append(v)
+                self.pos = v
+        q._player = P()
+        return q, moves, seeks
+
+    def _key(self, q, k):
+        q.keyPressEvent(QKeyEvent(QEvent.KeyPress, k, Qt.NoModifier))
+
+    def test_double_tap_skips_single_tap_moves(self):
+        from caracal.explorer import quicklook
+        quicklook._settings().remove("quicklook/skip_seconds")
+        q, moves, seeks = self._ql()
+        self._key(q, Qt.Key_Right)
+        self._key(q, Qt.Key_Right)
+        self.assertEqual(seeks, [70000])
+        self._key(q, Qt.Key_Right)                 # keep tapping: again
+        self.assertEqual(seeks, [70000, 80000])
+        spin(q._tap_wait() + 150)
+        self.assertEqual(moves, [])                # no file change after skipping
+        self._key(q, Qt.Key_Left)
+        spin(q._tap_wait() + 150)
+        self.assertEqual(moves, [-1])              # one tap: previous file
+        quicklook._settings().setValue("quicklook/skip_seconds", 0)
+        try:
+            self._key(q, Qt.Key_Right)
+            self.assertEqual(moves, [-1, 1])       # off: straight away
+        finally:
+            quicklook._settings().remove("quicklook/skip_seconds")
+            q._player = None
+            q.close()
+
+    def test_seek_bar_click_jumps(self):
+        from caracal.explorer.quicklook import SeekBar
+        from PySide6.QtGui import QMouseEvent
+        got = []
+        bar = SeekBar(got.append)
+        bar.resize(400, 24)
+        bar.setRange(0, 100000)
+        bar.show()
+        spin(50)
+        p = QPointF(300, 12)
+        bar.mousePressEvent(QMouseEvent(QEvent.MouseButtonPress, p, p, Qt.LeftButton,
+                                        Qt.LeftButton, Qt.NoModifier))
+        self.assertTrue(got)
+        self.assertGreater(got[0], 60000)
+        self.assertLess(got[0], 85000)
+        bar.close()
+
+
+class QuickLookWindowTest(unittest.TestCase):
+    """The preview can be maximized and goes full screen with F11 / F / double-click."""
+
+    def test_maximize_and_full_screen(self):
+        from caracal.explorer import quicklook
+        q = quicklook.QuickLook(None, lambda n, wrap=False: None)
+        self.assertTrue(q.windowFlags() & Qt.WindowMaximizeButtonHint)
+        calls = []
+        q.toggle_full_screen = lambda: calls.append(1)
+        q.isFullScreen = lambda: bool(calls)
+        q.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_F11, Qt.NoModifier))
+        self.assertEqual(calls, [1])
+        q.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Escape, Qt.NoModifier))
+        self.assertEqual(calls, [1, 1])            # Esc leaves full screen, doesn't close
+        q.isFullScreen = lambda: False
+        q.close()

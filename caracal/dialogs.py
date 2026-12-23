@@ -948,6 +948,16 @@ class PreferencesDialog(QDialog):
         self.x_ql_volume.setToolTip("The volume videos and music start at in quick look. "
                                     "Scroll over the video to change it while it plays; "
                                     "+ and − change the speed (0.5× to 2×).")
+        self.x_ql_skip = QSpinBox()
+        self.x_ql_skip.setRange(0, 600)
+        self.x_ql_skip.setSuffix(" s")
+        self.x_ql_skip.setSpecialValueText("Off")
+        self.x_ql_skip.setValue(_ql.skip_seconds(s))
+        self.x_ql_skip.setToolTip("In quick look, tap ← or → twice quickly to jump back or "
+                                  "forward this far in a video or song; keep tapping to jump "
+                                  "again. One tap still goes to the previous or next file "
+                                  "(a moment later); ↑ and ↓ always do so straight away. "
+                                  "Off: the arrows only change files.")
         self.x_ql_wrap = QCheckBox("Arrow keys go round to the first file after the last")
         self.x_ql_wrap.setChecked(_ql.setting("wrap", True, s))
         self.x_ql_ding = QCheckBox("Play a ding when they go round")
@@ -1165,6 +1175,7 @@ class PreferencesDialog(QDialog):
             g("Quick look (Space)", [("Pictures:", self.x_ql_fit_pic),
                                      ("Videos:", self.x_ql_fit_vid),
                                      ("Start volume:", self.x_ql_volume),
+                                     ("Double tap ← / → skips:", self.x_ql_skip),
                                      (None, self.x_ql_wrap), (None, self.x_ql_ding),
                                      (None, self.x_ql_skip_pic), (None, self.x_ql_skip_vid)],
               "Ctrl+scroll zooms, scroll changes the volume of videos and music, + and − "
@@ -1401,6 +1412,7 @@ class PreferencesDialog(QDialog):
         s.setValue("quicklook/fit_picture", self.x_ql_fit_pic.currentData())
         s.setValue("quicklook/fit_video", self.x_ql_fit_vid.currentData())
         s.setValue("quicklook/volume", self.x_ql_volume.value())
+        s.setValue("quicklook/skip_seconds", self.x_ql_skip.value())
         s.setValue("quicklook/wrap", self.x_ql_wrap.isChecked())
         s.setValue("quicklook/ding", self.x_ql_ding.isChecked())
         s.setValue("quicklook/skip_from_picture", self.x_ql_skip_pic.isChecked())

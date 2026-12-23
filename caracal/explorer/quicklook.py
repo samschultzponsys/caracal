@@ -52,6 +52,67 @@ def setting(key, default, settings=None):
     return v
 
 
+def clock(ms):
+    """1:05 or 1:02:05 from milliseconds."""
+    s = max(0, int(ms // 1000))
+    return "%d:%02d:%02d" % (s // 3600, s // 60 % 60, s % 60) if s >= 3600 else \
+        "%d:%02d" % (s // 60, s % 60)
+
+
+def skip_seconds(settings=None):
+    """Seconds a double tap of ← / → jumps in a video or song (0: off)."""
+    return max(0, min(600, setting("skip_seconds", 10, settings)))
+
+
+class SeekBar(QSlider):
+    """The time bar under a video: a click jumps right there (Qt's slider only moved one
+    tiny "page" per click), dragging seeks a few times a second instead of on every pixel
+    (each seek makes the player decode from the nearest key frame again, which was the
+    glitching), and letting go seeks to the exact spot."""
+
+    def __init__(self, on_seek, parent=None):
+        super().__init__(Qt.Horizontal, parent)
+        self.on_seek = on_seek
+        self._last = 0.0
+        self.setRange(0, 0)
+        self.setPageStep(10000)
+        self._pending = QTimer(self)
+        self._pending.setSingleShot(True)
+        self._pending.timeout.connect(lambda: self.on_seek(self.value()))
+        self.sliderMoved.connect(self._moved)
+        self.sliderReleased.connect(lambda: (self._pending.stop(), self.on_seek(self.value())))
+
+    def _value_at(self, x):
+        from PySide6.QtWidgets import QStyle, QStyleOptionSlider
+        opt = QStyleOptionSlider()
+        self.initStyleOption(opt)
+        groove = self.style().subControlRect(QStyle.CC_Slider, opt, QStyle.SC_SliderGroove, self)
+        handle = self.style().subControlRect(QStyle.CC_Slider, opt, QStyle.SC_SliderHandle, self)
+        span = max(1, groove.width() - handle.width())
+        return QStyle.sliderValueFromPosition(self.minimum(), self.maximum(),
+                                              int(x - groove.x() - handle.width() / 2), span)
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton and self.maximum() > 0:
+            from PySide6.QtWidgets import QStyle, QStyleOptionSlider
+            opt = QStyleOptionSlider()
+            self.initStyleOption(opt)
+            handle = self.style().subControlRect(QStyle.CC_Slider, opt, QStyle.SC_SliderHandle, self)
+            if not handle.contains(e.position().toPoint()):
+                self.setValue(self._value_at(e.position().x()))
+                self.on_seek(self.value())
+                # keep the button down on the handle, so the same press can drag on
+        super().mousePressEvent(e)
+
+    def _moved(self, value):
+        now = time.monotonic()
+        if now - self._last >= 0.15:
+            self._last = now
+            self.on_seek(value)
+        else:
+            self._pending.start(150)
+
+
 def media_kind(path):
     """'picture', 'video', 'audio' or '' (anything else) from the file name."""
     name = os.path.basename(path or "")
@@ -143,6 +204,7 @@ class ZoomView(QWidget):
         self.zoom = 1.0          # on top of the fit
         self.pan = QPointF(0, 0)  # from centred
         self.on_wheel = None
+        self.on_double = None    # double-click when not zoomed (quick look: full screen)
         self._drag = None
 
     def set_image(self, img, fit=None, keep=False):
@@ -248,6 +310,9 @@ class ZoomView(QWidget):
         super().mouseReleaseEvent(e)
 
     def mouseDoubleClickEvent(self, e):
+        if self.on_double is not None and abs(self.zoom - 1.0) < 1e-6 and self.pan.isNull():
+            self.on_double()
+            return
         self.reset()
 
 
@@ -325,9 +390,7 @@ class QuickLook(QDialog):
         self._osd_timer = QTimer(self)
         self._osd_timer.setSingleShot(True)
         self._osd_timer.timeout.connect(self.osd.hide)
-        self.seek = QSlider(Qt.Horizontal)
-        self.seek.setRange(0, 0)
-        self.seek.sliderMoved.connect(lambda v: self._player and self._player.setPosition(v))
+        self.seek = SeekBar(self._seek_to)
         self.seek.hide()
         v.addWidget(self.seek)
         row = QHBoxLayout()
@@ -336,20 +399,32 @@ class QuickLook(QDialog):
         self.caption = QLabel()
         self.caption.setTextInteractionFlags(Qt.TextSelectableByMouse)
         row.addWidget(self.caption, 1)
+        self.time_lbl = QLabel()
+        self.time_lbl.hide()
+        row.addWidget(self.time_lbl)
         self.speed_lbl = QLabel()
         self.speed_lbl.hide()
         row.addWidget(self.speed_lbl)
+        self._tap_dir = 0
+        self._tap_streak = False
+        self._tap_timer = QTimer(self)
+        self._tap_timer.setSingleShot(True)
+        self._tap_timer.timeout.connect(self._tap_done)
         self.play_btn = QPushButton("Pause")
         self.play_btn.clicked.connect(self._toggle_play)
         self.play_btn.hide()
         row.addWidget(self.play_btn)
+        self.full_btn = QPushButton("Full screen")
+        self.full_btn.setToolTip("Full screen (F11 or F; Esc or a double-click goes back)")
+        self.full_btn.clicked.connect(self.toggle_full_screen)
+        row.addWidget(self.full_btn)
         self.open_btn = QPushButton(theme.get().icon("open"), "Open")
         self.open_btn.clicked.connect(self._open)
         row.addWidget(self.open_btn)
         v.addLayout(row)
         # Space/Esc/arrows belong to quick look whatever has focus inside it (a text view
         # would page down on Space, a button would press itself).
-        for w in (self.play_btn, self.open_btn, self.seek):
+        for w in (self.play_btn, self.full_btn, self.open_btn, self.seek):
             w.setFocusPolicy(Qt.NoFocus)
         for w in (self.image, self.text, self.text.viewport(), self.info, self.rich,
                   self.rich.viewport(), self.caption):
@@ -359,6 +434,11 @@ class QuickLook(QDialog):
         scr = (parent.screen() if parent is not None else QApplication.primaryScreen())
         g = scr.availableGeometry() if scr else None
         self.resize(QSize(int(g.width() * 0.6), int(g.height() * 0.7)) if g else QSize(900, 650))
+        # a normal window: maximize and minimize buttons, on Windows and Linux desktops
+        self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint |
+                            Qt.WindowMinimizeButtonHint)
+        self.setSizeGripEnabled(True)
+        self.image.on_double = self.toggle_full_screen
 
     # -- showing ------------------------------------------------------------------------
 
@@ -479,9 +559,10 @@ class QuickLook(QDialog):
             self._player.setVideoOutput(self._sink)
             self._player.setLoops(QMediaPlayer.Infinite)
         self._player.durationChanged.connect(lambda d: self.seek.setRange(0, max(0, d)))
-        self._player.positionChanged.connect(
-            lambda pos: self.seek.isSliderDown() or self.seek.setValue(pos))
+        self._player.positionChanged.connect(self._position)
         self.seek.show()
+        self.time_lbl.setText("")
+        self.time_lbl.show()
         self._player.setSource(QUrl.fromLocalFile(path))
         self._player.play()
         self.play_btn.setText("Pause")
@@ -489,6 +570,52 @@ class QuickLook(QDialog):
         if not audio_only:
             self.image.clear()
             self.stack.setCurrentWidget(self.image)
+
+    def _position(self, pos):
+        if not self.seek.isSliderDown():
+            self.seek.setValue(pos)
+        if self._player is not None:
+            self.time_lbl.setText("%s / %s" % (clock(pos), clock(self._player.duration())))
+
+    def _seek_to(self, ms):
+        if self._player is not None:
+            self._player.setPosition(int(ms))
+
+    def _skip(self, direction):
+        """Double tap of ← / →: jump skip_seconds() back or forward in the video or song."""
+        if self._player is None:
+            return
+        secs = skip_seconds()
+        dur = self._player.duration()
+        pos = self._player.position() + direction * secs * 1000
+        pos = max(0, min(pos, dur - 500 if dur > 1000 else pos))
+        self._player.setPosition(int(pos))
+        self._note("%s%d s   %s" % ("+" if direction > 0 else "−", secs, clock(pos)))
+
+    def _arrow(self, direction, auto_repeat):
+        """← / → with a video or song: one tap = next/previous file (after a short wait),
+        two quick taps = skip back/forward, and each further quick tap skips again."""
+        if auto_repeat:
+            return
+        if self._tap_timer.isActive() and self._tap_dir == direction:
+            self._tap_timer.stop()
+            self._skip(direction)
+            self._tap_streak = True
+            self._tap_timer.start(self._tap_wait())
+            return
+        self._tap_dir = direction
+        self._tap_streak = False
+        self._tap_timer.start(self._tap_wait())
+
+    @staticmethod
+    def _tap_wait():
+        return max(200, min(400, QApplication.doubleClickInterval()))
+
+    def _tap_done(self):
+        if not self._tap_streak and self._tap_dir:
+            self.go(self._tap_dir)
+        self._tap_streak = False
+        self._tap_dir = 0
 
     def _frame(self, frame):
         img = frame.toImage()
@@ -553,6 +680,9 @@ class QuickLook(QDialog):
         self.speed_lbl.hide()
         self.seek.hide()
         self.seek.setRange(0, 0)
+        self.time_lbl.hide()
+        self._tap_timer.stop()
+        self._tap_dir = 0
         if self._player is not None:
             self._player.stop()
             self._player.deleteLater()
@@ -580,6 +710,22 @@ class QuickLook(QDialog):
             return True
         return super().eventFilter(obj, e)
 
+    def toggle_full_screen(self):
+        """F11 / F / double-click / the Full screen button; Esc leaves it first."""
+        if self.isFullScreen():
+            self.showMaximized() if self._was_max else self.showNormal()
+            self.full_btn.setText("Full screen")
+        else:
+            self._was_max = self.isMaximized()
+            self.showFullScreen()
+            self.full_btn.setText("Exit full screen")
+        self.raise_()
+        self.activateWindow()
+        self.setFocus()
+        QTimer.singleShot(50, self._fit)
+
+    _was_max = False
+
     def _ours(self, obj, e):
         """Keys quick look handles whatever has focus inside it."""
         k, mods = e.key(), e.modifiers() & ~(Qt.KeypadModifier | Qt.ShiftModifier)
@@ -590,8 +736,10 @@ class QuickLook(QDialog):
         if e.modifiers() & ~Qt.KeypadModifier:
             return False
         text_view = obj in (self.text, self.text.viewport(), self.rich, self.rich.viewport())
+        if k == Qt.Key_F11:
+            return True
         return k in (Qt.Key_Space, Qt.Key_Escape, Qt.Key_Left, Qt.Key_Right, Qt.Key_Return,
-                     Qt.Key_Enter) + (() if text_view else (Qt.Key_Up, Qt.Key_Down))
+                     Qt.Key_Enter) + (() if text_view else (Qt.Key_Up, Qt.Key_Down, Qt.Key_F))
 
     def go(self, n, limit=20000):
         """Arrow keys: the next/previous file, round to the other end at the last one.
@@ -657,8 +805,14 @@ class QuickLook(QDialog):
             self._change_rate(1)
         elif k in (Qt.Key_Minus, Qt.Key_Underscore):
             self._change_rate(-1)
+        elif k == Qt.Key_Escape and self.isFullScreen():
+            self.toggle_full_screen()
+        elif k in (Qt.Key_F11, Qt.Key_F):
+            self.toggle_full_screen()
         elif k in (Qt.Key_Space, Qt.Key_Escape):
             self.close()
+        elif k in (Qt.Key_Right, Qt.Key_Left) and self._player is not None and skip_seconds():
+            self._arrow(1 if k == Qt.Key_Right else -1, e.isAutoRepeat())
         elif k in (Qt.Key_Right, Qt.Key_Down, Qt.Key_Left, Qt.Key_Up):
             self.go(1 if k in (Qt.Key_Right, Qt.Key_Down) else -1)
         elif k in (Qt.Key_Return, Qt.Key_Enter):
@@ -670,5 +824,7 @@ class QuickLook(QDialog):
             super().keyPressEvent(e)
 
     def closeEvent(self, e):
+        if self.isFullScreen():                  # the next preview opens as a window again
+            self.toggle_full_screen()
         self._stop_media()
         super().closeEvent(e)

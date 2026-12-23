@@ -3,6 +3,31 @@
 Working notes for the next session. Newest first.
 
 
+
+## 2026-12-23 — v9.7: preview seek bar, double-tap skip
+
+Sam: Space preview starts videos much faster than Windows opening mpv (why?); clicking
+the time bar is glitchy; wants double-tap ←/→ to skip 10 s (configurable).
+- Why faster (answered, no change): the preview plays in-process with QMediaPlayer (FFmpeg
+  backend), already loaded, no new process, window or GPU/config/script start-up, and it
+  starts decoding at once instead of filling mpv's read-ahead cache.
+- Seek bar: plain QSlider moved one pageStep (10 ms) per click and seeked on every
+  sliderMoved. quicklook.SeekBar: click = jump to that spot (sliderValueFromPosition),
+  drag seeks at most every 150 ms (+ trailing), release seeks exactly. time_lbl shows
+  pos / length.
+- Double tap: QuickLook._arrow with a player and skip_seconds() > 0 (quicklook/skip_seconds,
+  default 10, 0 = off, Preferences spinbox): single tap waits _tap_wait() (200–400 ms,
+  doubleClickInterval) then go(); second same-direction tap = _skip(); further taps within
+  the wait keep skipping. Up/Down unchanged. Tests: test_gui_nav.QuickLookSeekTest.
+- Full screen / maximize (Sam, same day): QuickLook gets Maximize/Minimize hints and a
+  size grip; toggle_full_screen() (F11, F, Full screen button, ZoomView.on_double when not
+  zoomed); Esc leaves full screen before closing; closeEvent restores. Test:
+  QuickLookWindowTest. Flaky segfault seen in tests.test_explorer_model
+  test_load_group_rename (~1 in 3 full runs, before any quick look test runs); not
+  investigated yet.
+- Seek accuracy itself is Qt's FFmpeg backend (it decodes from the key frame before the
+  target); not changed.
+
 ## 2026-12-23 — v9.6: leftover sync-app files
 
 - Sam still uses the Nextcloud desktop app on Windows (must coexist for a long time):

@@ -1,3 +1,11 @@
+caracal (9.7) unstable; urgency=medium
+
+  * Space-bar preview: double tap left/right skips 10 s (configurable);
+    the time bar jumps to the click and seeks smoothly; time readout.
+  * Space-bar preview: maximize button and full screen (F11/F/double-click).
+
+ -- Spazcat Enterprises <support@spazcat.com>  Wed, 23 Dec 2026 05:00:00 +0000
+
 caracal (9.6) unstable; urgency=medium
 
   * Uploads: tells leftover sync-app files from ones a program here is using.

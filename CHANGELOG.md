@@ -2,6 +2,21 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [9.7] - 2026-12-23
+
+- **Space-bar preview: double tap ← or → to skip 10 seconds** back or forward in a video or
+  song; keep tapping to skip again. One tap still goes to the previous or next file (a
+  moment later, to tell it from a double tap); ↑ and ↓ change files straight away. Set
+  how far it skips, or turn it off, in Preferences → Views and previews → Double tap ← / →
+  skips.
+- **The time bar under videos jumps to where you click.** Before, a click barely moved it,
+  and dragging sent a new seek for every pixel, which made the video stutter. Dragging
+  now updates a few times a second and lands exactly where you let go.
+- The preview shows the time and length (1:23 / 5:00) next to the file name.
+- **The preview window can be maximized and goes full screen** (Windows and Linux): use
+  the maximize button, or the Full screen button, F11, F, or a double-click on the
+  picture or video. Esc leaves full screen first and closes the preview on a second press.
+
 ## [9.6] - 2026-12-23
 
 - Uploads: for another sync app's files (like the Nextcloud app's `.sync_….db`), Caracal
