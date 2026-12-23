@@ -1418,3 +1418,114 @@ class QuickLookHoldTest(unittest.TestCase):
             q.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Down, Qt.NoModifier, "", True))
         self.assertEqual(moves, [1])
         q.close()
+
+
+class QuickLookBoostTest(unittest.TestCase):
+    def test_amplify_clips(self):
+        from array import array
+        from caracal.explorer.quicklook import Booster
+        out = array("f", Booster.amplify(array("f", [0.25, -0.3, 0.8]).tobytes(), 2.0))
+        self.assertEqual([round(v, 2) for v in out], [0.5, -0.6, 1.0])
+
+    def test_wheel_goes_to_max(self):
+        from caracal.explorer import quicklook
+        q = quicklook.QuickLook(None, lambda n, wrap=False: None)
+        q._player = object()
+        q._apply_volume = lambda: None
+        q._volume = 90
+        q._wheel(50)
+        self.assertEqual(q._volume, quicklook.MAX_VOLUME)
+        q._player = None
+        q.close()
+
+
+class QuickLookDeleteResumeTest(unittest.TestCase):
+    def setUp(self):
+        from caracal.explorer import quicklook
+        for k in ("delete", "confirm_permanent"):
+            quicklook._settings().remove("quicklook/" + k)
+
+    def _ql(self, files):
+        from caracal.explorer import quicklook
+        pos = {"i": 0}
+
+        def step(n, wrap=False):
+            j = pos["i"] + n
+            if not 0 <= j < len(files):
+                return None
+            pos["i"] = j
+            return files[j]
+        q = quicklook.QuickLook(None, step)
+        q.show_path = lambda p: setattr(q, "path", p)
+        q.path = files[0]
+        gone = []
+        q.on_delete = lambda p, perm: gone.append((p, perm))
+        return q, gone
+
+    def _key(self, q, k, mods=Qt.NoModifier):
+        q.keyPressEvent(QKeyEvent(QEvent.KeyPress, k, mods))
+
+    def test_delete_trashes_and_moves_on(self):
+        q, gone = self._ql(["a.jpg", "b.jpg"])
+        self._key(q, Qt.Key_Delete)
+        self.assertEqual(gone, [("a.jpg", False)])
+        self.assertEqual(q.path, "b.jpg")
+        q.close()
+
+    def test_shift_delete_asks_unless_turned_off(self):
+        from caracal.explorer import quicklook
+        from PySide6.QtWidgets import QMessageBox
+        q, gone = self._ql(["a.jpg", "b.jpg"])
+        with mock.patch.object(QMessageBox, "question", return_value=QMessageBox.No) as ask:
+            self._key(q, Qt.Key_Delete, Qt.ShiftModifier)
+            self.assertTrue(ask.called)
+            self.assertEqual(gone, [])
+            quicklook._settings().setValue("quicklook/confirm_permanent", False)
+            ask.reset_mock()
+            self._key(q, Qt.Key_Delete, Qt.ShiftModifier)
+            self.assertFalse(ask.called)
+        self.assertEqual(gone, [("a.jpg", True)])
+        quicklook._settings().remove("quicklook/confirm_permanent")
+        q.close()
+
+    def test_delete_off(self):
+        from caracal.explorer import quicklook
+        quicklook._settings().setValue("quicklook/delete", "off")
+        q, gone = self._ql(["a.jpg", "b.jpg"])
+        self._key(q, Qt.Key_Delete)
+        self.assertEqual(gone, [])
+        quicklook._settings().remove("quicklook/delete")
+        q.close()
+
+    def test_resume_where_it_stopped(self):
+        from caracal.explorer import quicklook
+        q = quicklook.QuickLook(None, lambda n, wrap=False: None)
+
+        class P:
+            def position(self):
+                return 95000
+
+            def duration(self):
+                return 300000
+
+            def stop(self):
+                pass
+
+            def deleteLater(self):
+                pass
+        q._player, q._playing_path = P(), "v.mp4"
+        q._stop_media()
+        self.assertEqual(q._resume, ("v.mp4", 95000))
+        q.start_at("w.mp4", 4000)                  # from a hover preview
+        self.assertEqual(q._resume, ("w.mp4", 4000))
+        q.close()
+
+    def test_independent_window(self):
+        from caracal.explorer import quicklook
+        from PySide6.QtWidgets import QWidget
+        owner = QWidget()
+        q = quicklook.QuickLook(owner, lambda n, wrap=False: None, independent=True)
+        self.assertIsNone(q.parent())
+        self.assertIs(q.owner, owner)
+        q.close()
+        owner.close()

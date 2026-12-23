@@ -5,6 +5,30 @@ Working notes for the next session. Newest first.
 
 
 
+
+## 2026-12-23 — v9.9: preview volume 200 %, Delete, resume, hover hand-off, own window
+
+- Volume > 100 %: QAudioOutput clamps at 1.0. quicklook.Booster: QAudioBufferOutput
+  (float 48 kHz stereo; Qt delivers ~93 ms chunks in real time — probed) → gain + clip
+  (array, pure Python) → QAudioSink (250 ms buffer). _apply_volume() switches outputs on
+  the fly only while > 100 % (Sam: "only for when I want it over 100 % on the fly");
+  verified playback continues across switches (offscreen, no audio device). MAX_VOLUME
+  200 (100 if the classes are missing). Not heard on real hardware yet.
+- Delete: QuickLook._delete — setting quicklook/delete trash|delete|off; Shift+Delete
+  permanent; quicklook/confirm_permanent (default on) asks. Steps to next (or previous)
+  first, then owner.on_delete → ExplorerWindow._quick_delete → run_op.
+- Resume: _stop_media keeps (path, pos) of the last played file (_resume); _play seeks there
+  on first durationChanged if same path; any other play clears it.
+- Hover: HoverPlayer.take_handoff() (the hover filter watches the viewport, keys go to the
+  view, so quick_look asks the hover player directly) → select that file → start_at().
+- Own window: QuickLook(independent=True) from Explorer (parent None, .owner kept; closed
+  in ExplorerWindow.closeEvent). Space in Explorer with the preview open on another file
+  shows that file. _owner_shortcut triggers owner QActions for Ctrl/Alt keys. The file
+  chooser keeps a parented preview (modal dialog would block an unparented window).
+- Tests: test_gui_nav QuickLookBoostTest, QuickLookDeleteResumeTest.
+- Still open: test_explorer_model.test_load_group_rename segfaults in most full runs
+  (also on clean main); passes alone.
+
 ## 2026-12-23 — v9.8: hold to scrub, no auto-repeat file racing, seek dot contrast
 
 Sam: hold ←/→ should skip longer with the time bar dot showing where; dot must contrast

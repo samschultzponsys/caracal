@@ -34,6 +34,7 @@ class HoverPlayer(QObject):
         self._player = None
         self._sink = None
         self._gen = 0
+        self._handoff = None     # (path, ms, when): Space pressed while a video played
 
     def watch(self, widget, hit):
         """hit(pos) -> (path, rect) when `pos` is on a video that should play on hover;
@@ -62,6 +63,12 @@ class HoverPlayer(QObject):
                     self.stop()
                     self._pending = (obj, path, rect, pos)
                     self._timer.start(DELAY_MS)
+        elif t == QEvent.KeyPress and ev.key() == Qt.Key_Space and not ev.modifiers() \
+                and self._playing and self._player is not None:
+            # quick look takes over from here, at the same spot (take_handoff)
+            import time
+            self._handoff = (self._playing, self._player.position(), time.monotonic())
+            self.stop()
         elif t in (QEvent.Leave, QEvent.MouseButtonPress, QEvent.Wheel, QEvent.KeyPress,
                    QEvent.Hide, QEvent.FocusOut, QEvent.Resize):
             self.stop()
@@ -190,6 +197,17 @@ class HoverPlayer(QObject):
             self._screen.raise_()
         self._screen.setPixmap(QPixmap.fromImage(img).scaled(
             self._screen.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+
+    def take_handoff(self):
+        """(path, ms) of the video that was playing when Space was pressed just now."""
+        import time
+        h, self._handoff = self._handoff, None
+        if self._playing and self._player is not None:      # still playing: take it now
+            h = (self._playing, self._player.position(), time.monotonic())
+            self.stop()
+        if h and time.monotonic() - h[2] < 1.5:
+            return h[0], h[1]
+        return None
 
     def stop(self):
         self._timer.stop()

@@ -3399,18 +3399,44 @@ class ExplorerWindow(QMainWindow):
         """Space: a big preview of the selected file. True when it opened."""
         ql = getattr(self, "_quick", None)
         if ql is not None and ql.isVisible():
-            ql.close()                # Space again closes it (focus may have stayed here)
+            cur = self.selected_paths()
+            if len(cur) != 1 or cur[0] == ql.path:
+                ql.close()            # Space again closes it (focus may have stayed here)
+                return True
+            # quick look is its own window behind this one: show the new pick in it
+            ql.show_path(cur[0])
+            ql.raise_()
+            ql.activateWindow()
             return True
+        handoff = self.hover.take_handoff() if getattr(self, "hover", None) else None
+        if handoff and features.on("features/quick_look"):
+            # Space over a hover preview: that video, from where the preview was
+            view = self.current_view()
+            idx = self.model.index_for_path(handoff[0])
+            if idx.isValid():
+                if view.model() is not self.model and hasattr(view.model(), "mapFromSource"):
+                    idx = view.model().mapFromSource(idx)
+                view.setCurrentIndex(idx)
+                view.selectionModel().select(idx, QItemSelectionModel.ClearAndSelect |
+                                             QItemSelectionModel.Rows)
         paths = self.selected_paths()
         if len(paths) != 1 or not features.on("features/quick_look"):
             return False
         from caracal.explorer.quicklook import QuickLook
         if ql is None:
-            ql = self._quick = QuickLook(self, self._quick_step, self.model.video_modes)
+            ql = self._quick = QuickLook(self, self._quick_step, self.model.video_modes,
+                                         independent=True)
         ql.video_modes = self.model.video_modes
         ql.is_dir = self._shown_is_dir
+        ql.on_delete = self._quick_delete
+        if handoff and handoff[0] == paths[0]:
+            ql.start_at(handoff[0], handoff[1])
         ql.show_path(paths[0])
         return True
+
+    def _quick_delete(self, path, permanent):
+        """Delete in quick look (it already asked about a permanent delete)."""
+        self.run_op("delete" if permanent else "trash", [path])
 
     def _shown_is_dir(self, path):
         """Is this item of the current listing a folder? (From the listing: no disk access.)"""
@@ -4485,6 +4511,9 @@ class ExplorerWindow(QMainWindow):
     # ======================================================================
 
     def closeEvent(self, event):
+        ql = getattr(self, "_quick", None)
+        if ql is not None and shiboken6.isValid(ql):
+            ql.close()                # its own window now: it goes with its Explorer
         if not self.embedded:
             closing = getattr(self.ctl, "explorer_closing", None)
             if callable(closing) and not getattr(self.ctl, "_quitting", False) and \

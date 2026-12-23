@@ -295,8 +295,16 @@ in the tray menu and under Network in Explorer.
   to the start after the last file** with a short ding (both can be switched off). Browsing
   from a picture **skips the videos and music** in between, and from a video it skips the
   pictures and music (two settings in Preferences → Views and previews). Enter opens
-  the file, Space or Esc closes it. Videos loop; **scroll changes the volume** (start volume in
+  the file, Space or Esc closes it. Videos loop; **scroll changes the volume**, up to 200 % (start volume in
   Preferences) and **+ / − change the speed** (0.5×, 0.67×, 0.75×, 1×, 1.25×, 1.5×, 2×).
+  In a video or song, **double tap ← / →** skips 10 s (configurable), **holding** them
+  scrubs (faster the longer you hold), and the time bar jumps where you click. Holding an
+  arrow never races through files. **F11, F or a double-click** goes full screen; the
+  window can also be maximized.
+  **Delete** sends the file to the Trash / Recycle Bin, **Shift+Delete** deletes it
+  permanently (asks first; both configurable). Closed a video by accident? **Space again
+  resumes** it. Space over a **hover preview** opens that video at the same spot. The
+  preview is its own window: the Explorer behind it stays usable.
   Works in the Open/Save dialog too.
 - **Back to the top:** once the navigation pane or the file list is scrolled down, a wide bar
   with an up arrow appears across its top; click it to jump back up (also in the Open/Save

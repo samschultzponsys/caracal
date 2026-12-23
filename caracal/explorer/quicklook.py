@@ -30,6 +30,59 @@ try:
     MEDIA = True
 except ImportError:
     MEDIA = False
+try:
+    from PySide6.QtMultimedia import QAudioBufferOutput, QAudioFormat, QAudioSink, QMediaDevices
+    BOOST = MEDIA
+except ImportError:
+    BOOST = False
+
+MAX_VOLUME = 200 if BOOST else 100     # scrolling past 100 % goes through Booster
+
+
+class Booster:
+    """Volume over 100 %: Qt's audio output stops at 100 %, so the player's sound is taken
+    as it plays (QAudioBufferOutput, in real time), turned up here and played through an
+    audio sink. Only used while the volume is over 100 %; loud peaks are clipped."""
+
+    def __init__(self, parent):
+        fmt = QAudioFormat()
+        fmt.setSampleRate(48000)
+        fmt.setChannelCount(2)
+        fmt.setSampleFormat(QAudioFormat.Float)
+        self.gain = 1.0
+        self.out = QAudioBufferOutput(fmt, parent)
+        self.sink = QAudioSink(QMediaDevices.defaultAudioOutput(), fmt, parent)
+        self.sink.setBufferSize(48000 * 2 * 4 // 4)        # a quarter of a second
+        self.io = self.sink.start()
+        self.out.audioBufferReceived.connect(self._buffer)
+
+    @staticmethod
+    def amplify(data, gain):
+        from array import array
+        a = array("f")
+        a.frombytes(bytes(data))
+        if gain != 1.0:
+            a = array("f", [1.0 if v > 1.0 else -1.0 if v < -1.0 else v
+                            for v in (x * gain for x in a)])
+        return a.tobytes()
+
+    def _buffer(self, buf):
+        if self.io is None:
+            return
+        try:
+            self.io.write(self.amplify(buf.constData(), self.gain))
+        except Exception:
+            pass
+
+    def stop(self):
+        try:
+            self.out.audioBufferReceived.disconnect(self._buffer)
+        except Exception:
+            pass
+        self.io = None
+        self.sink.stop()
+        self.sink.deleteLater()
+        self.out.deleteLater()
 
 FITS = ("height", "fit", "width")          # how a picture/video fills the window
 RATES = (0.5, 0.67, 0.75, 1.0, 1.25, 1.5, 2.0)   # playback speeds for - and +
@@ -373,10 +426,16 @@ def step_view(view, n, selected, tries=4, wrap=False):
 
 
 class QuickLook(QDialog):
-    def __init__(self, parent, step, video_modes=("thumb", "thumb")):
+    def __init__(self, parent, step, video_modes=("thumb", "thumb"), independent=False):
         """step(n, wrap=False) -> path of the file n places from the current one (moving the
-        selection there), or None at the ends (wrap: go round to the other end)."""
-        super().__init__(parent)
+        selection there), or None at the ends (wrap: go round to the other end).
+        independent: a window of its own (from Explorer) — the Explorer it came from and
+        other windows can be brought in front of it and used while it plays; the owner's
+        keyboard shortcuts (Ctrl+N…) still work from it. Not from a modal dialog."""
+        super().__init__(None if independent else parent)
+        self.owner = parent
+        if independent:
+            self.setWindowFlag(Qt.Window, True)
         self.setObjectName("QuickLook")
         self.step = step
         self.video_modes = video_modes
@@ -388,6 +447,9 @@ class QuickLook(QDialog):
         self.is_dir = None           # path -> True for a folder (the arrows step over them)
         self._browse = ""            # what the arrows are browsing: "picture", "video" or ""
         self._volume = None          # this session's volume (starts at the Preferences one)
+        self._resume = None          # (path, ms): where the last video stopped
+        self._playing_path = None
+        self.on_delete = None        # (path, permanent) -> None: Delete / Shift+Delete
         self._rate = 1.0
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 6)
@@ -569,12 +631,18 @@ class QuickLook(QDialog):
     # -- video ----------------------------------------------------------------------------
 
     def _play(self, path, audio_only=False):
+        start = 0
+        if self._resume and self._resume[0] == path:
+            start = self._resume[1]          # Space closed it by accident: carry on there
+        self._resume = None                  # one spot only, for the last video played
+        self._playing_path = path
         self._player = QMediaPlayer(self)
         self._audio = QAudioOutput(self)
         if self._volume is None:
             self._volume = max(0, min(100, setting("volume", 100)))
-        self._audio.setVolume(self._volume / 100.0)
         self._player.setAudioOutput(self._audio)
+        self._booster = None
+        self._apply_volume()
         self._player.setPlaybackRate(self._rate)
         self._show_rate()
         self._first_frame = True
@@ -589,6 +657,18 @@ class QuickLook(QDialog):
         self.time_lbl.setText("")
         self.time_lbl.show()
         self._player.setSource(QUrl.fromLocalFile(path))
+        if start > 0:
+            pl = self._player
+
+            def seek_once(d, pl=pl):
+                if d > 0 and self._player is pl:
+                    try:
+                        pl.durationChanged.disconnect(seek_once)
+                    except Exception:
+                        pass
+                    if start < d - 1000:
+                        pl.setPosition(int(start))
+            pl.durationChanged.connect(seek_once)
         self._player.play()
         self.play_btn.setText("Pause")
         self.play_btn.show()
@@ -696,11 +776,36 @@ class QuickLook(QDialog):
         """Plain scroll over a video (or the audio panel): volume. True when used."""
         if self._player is None or not steps:
             return False
-        self._volume = max(0, min(100, int(round((self._volume or 0) + 5 * steps))))
-        if self._audio is not None:
-            self._audio.setVolume(self._volume / 100.0)
+        self._volume = max(0, min(MAX_VOLUME, int(round((self._volume or 0) + 5 * steps))))
+        self._apply_volume()
         self._note("Volume %d%%" % self._volume)
         return True
+
+    def _apply_volume(self):
+        """Up to 100 %: the player's own audio output. Over: the Booster (switched to and
+        from on the fly as the volume crosses 100 %)."""
+        if self._player is None or self._audio is None:
+            return
+        v = self._volume or 0
+        if v > 100 and BOOST:
+            if self._booster is None:
+                try:
+                    self._booster = Booster(self)
+                except Exception:
+                    self._booster = None
+                if self._booster is not None:
+                    self._player.setAudioOutput(None)
+                    self._player.setAudioBufferOutput(self._booster.out)
+            if self._booster is not None:
+                self._booster.gain = v / 100.0
+                return
+            self._volume = v = 100
+        if self._booster is not None:
+            self._player.setAudioBufferOutput(None)
+            self._booster.stop()
+            self._booster = None
+            self._player.setAudioOutput(self._audio)
+        self._audio.setVolume(min(100, v) / 100.0)
 
     def _change_rate(self, d):
         if self._player is None:
@@ -750,9 +855,17 @@ class QuickLook(QDialog):
         self._tap_dir = 0
         self._holding = False
         if self._player is not None:
+            pos, dur = self._player.position(), self._player.duration()
+            if self._playing_path and pos > 1000 and (dur <= 0 or pos < dur - 2000):
+                self._resume = (self._playing_path, pos)
+            self._playing_path = None
             self._player.stop()
+            if getattr(self, "_booster", None) is not None:
+                self._player.setAudioBufferOutput(None)
+                self._booster.stop()
             self._player.deleteLater()
             self._player = None
+        self._booster = None
         self._audio = None
 
     # -- keys -----------------------------------------------------------------------------
@@ -779,6 +892,32 @@ class QuickLook(QDialog):
             return True
         return super().eventFilter(obj, e)
 
+    def start_at(self, path, ms):
+        """The next time this video plays, start at ms (from the hover preview)."""
+        self._resume = (path, int(ms)) if ms > 0 else None
+
+    def _delete(self, permanent):
+        """Delete in quick look: to the Trash (or Recycle Bin), or permanently with
+        Shift+Delete or the setting; then on to the next file (or the one before)."""
+        mode = setting("delete", "trash")
+        if mode == "off" or self.on_delete is None or not self.path:
+            return
+        permanent = permanent or mode == "delete"
+        old = self.path
+        if permanent and setting("confirm_permanent", True):
+            from PySide6.QtWidgets import QMessageBox
+            if QMessageBox.question(self, "Delete", "Permanently delete “%s”?\n\nThis can't "
+                                    "be undone." % os.path.basename(old)) != QMessageBox.Yes:
+                return
+        self._stop_media()
+        self._resume = None
+        self.go(1)
+        if self.path == old:
+            self.go(-1)
+        self.on_delete(old, permanent)
+        if self.path == old:
+            self.close()
+
     def toggle_full_screen(self):
         """F11 / F / double-click / the Full screen button; Esc leaves it first."""
         if self.isFullScreen():
@@ -802,10 +941,12 @@ class QuickLook(QDialog):
             if mods == Qt.ControlModifier:
                 return self.stack.currentWidget() is self.image
             return not mods and self._player is not None and k != Qt.Key_0
+        if k == Qt.Key_Delete and not mods:           # Shift+Delete too
+            return True
         if e.modifiers() & ~Qt.KeypadModifier:
             return False
         text_view = obj in (self.text, self.text.viewport(), self.rich, self.rich.viewport())
-        if k == Qt.Key_F11:
+        if k in (Qt.Key_F11, Qt.Key_Delete):
             return True
         return k in (Qt.Key_Space, Qt.Key_Escape, Qt.Key_Left, Qt.Key_Right, Qt.Key_Return,
                      Qt.Key_Enter) + (() if text_view else (Qt.Key_Up, Qt.Key_Down, Qt.Key_F))
@@ -878,6 +1019,8 @@ class QuickLook(QDialog):
             self.toggle_full_screen()
         elif k in (Qt.Key_F11, Qt.Key_F):
             self.toggle_full_screen()
+        elif k == Qt.Key_Delete:
+            self._delete(bool(e.modifiers() & Qt.ShiftModifier))
         elif k in (Qt.Key_Space, Qt.Key_Escape):
             self.close()
         elif k in (Qt.Key_Right, Qt.Key_Left) and self._player is not None and skip_seconds():
@@ -890,8 +1033,24 @@ class QuickLook(QDialog):
             self.close()
         elif k == Qt.Key_P and self._player is not None:
             self._toggle_play()
-        else:
+        elif not self._owner_shortcut(e):
             super().keyPressEvent(e)
+
+    def _owner_shortcut(self, e):
+        """A key quick look doesn't use: the owner window's action with that shortcut
+        (Ctrl+N new window, Ctrl+T new tab…), when quick look is a window of its own."""
+        if self.owner is None or self.parent() is not None:
+            return False
+        if not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
+            return False
+        from PySide6.QtGui import QAction, QKeySequence
+        seq = QKeySequence(e.keyCombination())
+        for act in self.owner.findChildren(QAction):
+            if act.isEnabled() and any(s.matches(seq) == QKeySequence.ExactMatch
+                                       for s in act.shortcuts()):
+                act.trigger()
+                return True
+        return False
 
     def closeEvent(self, e):
         if self.isFullScreen():                  # the next preview opens as a window again

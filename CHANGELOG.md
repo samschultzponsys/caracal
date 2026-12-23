@@ -2,6 +2,24 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [9.9] - 2026-12-23
+
+Space-bar preview:
+- **Volume up to 200 %.** Scroll past 100 % while a video or song plays and it gets louder
+  (very loud parts are clipped). Below 100 % it plays exactly as before. The start volume in
+  Preferences stays 0–100 %.
+- **Delete moves the file to the Trash** (the Recycle Bin on Windows) and shows the next
+  one. **Shift+Delete deletes it permanently**, asking first. Preferences → Views and
+  previews: "Delete key" (Trash / delete permanently / does nothing) and "Ask before
+  Shift+Delete deletes permanently".
+- **Closed a video by accident? Press Space again and it carries on where it was.** Only
+  the last video's spot is kept, so it costs nothing; playing another video replaces it.
+- **Space while a hover preview is playing** opens that video at the same spot.
+- **The preview is a window of its own**, so the Explorer it came from and other Explorer
+  windows can be brought in front of it and used while it plays. Space in the Explorer on
+  another file shows that file in the preview. Ctrl+N and the Explorer's other shortcuts
+  work from the preview too. (In the Open/Save dialog it stays on top, as before.)
+
 ## [9.8] - 2026-12-23
 
 - **Space-bar preview: hold ← or → to scrub through a video or song.** It goes faster the

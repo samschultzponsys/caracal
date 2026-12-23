@@ -3,6 +3,7 @@
 """Map/edit drive dialog, preferences and changelog."""
 
 import os
+import sys
 
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QIcon
@@ -958,6 +959,20 @@ class PreferencesDialog(QDialog):
                                   "again. One tap still goes to the previous or next file "
                                   "(a moment later); ↑ and ↓ always do so straight away. "
                                   "Off: the arrows only change files.")
+        self.x_ql_delete = QComboBox()
+        for label, key in (("Moves the file to the Trash" if sys.platform != "win32" else
+                            "Moves the file to the Recycle Bin", "trash"),
+                           ("Deletes it permanently", "delete"),
+                           ("Does nothing", "off")):
+            self.x_ql_delete.addItem(label, key)
+        i = self.x_ql_delete.findData(_ql.setting("delete", "trash", s))
+        self.x_ql_delete.setCurrentIndex(max(0, i))
+        self.x_ql_delete.setToolTip("The Delete key in quick look. It then shows the next "
+                                    "file. Shift+Delete always deletes permanently.")
+        self.x_ql_confirm = QCheckBox("Ask before Shift+Delete deletes permanently")
+        self.x_ql_confirm.setChecked(bool(_ql.setting("confirm_permanent", True, s)))
+        self.x_ql_confirm.setToolTip("In quick look, Shift+Delete deletes the file for good "
+                                     "(not to the Trash). On: it asks first.")
         self.x_ql_wrap = QCheckBox("Arrow keys go round to the first file after the last")
         self.x_ql_wrap.setChecked(_ql.setting("wrap", True, s))
         self.x_ql_ding = QCheckBox("Play a ding when they go round")
@@ -1176,6 +1191,8 @@ class PreferencesDialog(QDialog):
                                      ("Videos:", self.x_ql_fit_vid),
                                      ("Start volume:", self.x_ql_volume),
                                      ("Double tap ← / → skips:", self.x_ql_skip),
+                                     ("Delete key:", self.x_ql_delete),
+                                     (None, self.x_ql_confirm),
                                      (None, self.x_ql_wrap), (None, self.x_ql_ding),
                                      (None, self.x_ql_skip_pic), (None, self.x_ql_skip_vid)],
               "Ctrl+scroll zooms, scroll changes the volume of videos and music, + and − "
@@ -1413,6 +1430,8 @@ class PreferencesDialog(QDialog):
         s.setValue("quicklook/fit_video", self.x_ql_fit_vid.currentData())
         s.setValue("quicklook/volume", self.x_ql_volume.value())
         s.setValue("quicklook/skip_seconds", self.x_ql_skip.value())
+        s.setValue("quicklook/delete", self.x_ql_delete.currentData())
+        s.setValue("quicklook/confirm_permanent", self.x_ql_confirm.isChecked())
         s.setValue("quicklook/wrap", self.x_ql_wrap.isChecked())
         s.setValue("quicklook/ding", self.x_ql_ding.isChecked())
         s.setValue("quicklook/skip_from_picture", self.x_ql_skip_pic.isChecked())

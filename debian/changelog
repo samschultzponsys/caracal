@@ -1,3 +1,10 @@
+caracal (9.9) unstable; urgency=medium
+
+  * Space-bar preview: volume to 200 %, Delete/Shift+Delete, resume after an
+    accidental close, start from the hover preview, own window.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Wed, 23 Dec 2026 09:00:00 +0000
+
 caracal (9.8) unstable; urgency=medium
 
   * Space-bar preview: hold left/right to scrub a video; holding an arrow
