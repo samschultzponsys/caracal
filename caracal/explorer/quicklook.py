@@ -117,6 +117,13 @@ def skip_seconds(settings=None):
     return max(0, min(600, setting("skip_seconds", 10, settings)))
 
 
+def arrow_mode(settings=None):
+    """← / → in a video or song: "tap" (one tap = next file, double tap = skip) or "mpv"
+    (← / → skip, ↑ / ↓ skip a minute, Page Up / Page Down change files)."""
+    m = setting("media_arrows", "tap", settings)
+    return m if m in ("tap", "mpv") else "tap"
+
+
 class SeekBar(QSlider):
     """The time bar under a video: a click jumps right there (Qt's slider only moved one
     tiny "page" per click), dragging seeks a few times a second instead of on every pixel
@@ -551,12 +558,7 @@ class QuickLook(QDialog):
             self._volume = max(0, min(100, setting("volume", 100)))
             self._rate = 1.0
             self._browse = ""
-            if setting("start_full", False):           # Preferences: open full screen
-                self._was_max = False
-                self.showFullScreen()
-                self.full_btn.setText("Exit full screen")
-            else:
-                self.show()
+            self.show_as_wanted(path, opening=True)
         self.raise_()
         self.activateWindow()
         self.setFocus()
@@ -693,11 +695,12 @@ class QuickLook(QDialog):
         if self._player is not None:
             self._player.setPosition(int(ms))
 
-    def _skip(self, direction):
-        """Double tap of ← / →: jump skip_seconds() back or forward in the video or song."""
+    def _skip(self, direction, secs=None):
+        """Double tap of ← / → (or one tap, like mpv): jump skip_seconds() back or forward
+        in the video or song."""
         if self._player is None:
             return
-        secs = skip_seconds()
+        secs = secs or skip_seconds() or 10
         dur = self._player.duration()
         pos = self._player.position() + direction * secs * 1000
         pos = max(0, min(pos, dur - 500 if dur > 1000 else pos))
@@ -897,6 +900,36 @@ class QuickLook(QDialog):
             return True
         return super().eventFilter(obj, e)
 
+    @staticmethod
+    def open_mode(path, settings=None):
+        """Preferences → how quick look opens for this kind of file: "window", "max",
+        "full" or "last" (as it was when it last closed)."""
+        kind = media_kind(path)
+        kind = kind if kind in ("picture", "video") else "other"
+        old = "full" if kind != "other" and (setting("start_full_" + kind, False, settings)
+                                             or setting("start_full", False, settings)) \
+            else "window"                                   # 10.0 / 10.1 check boxes
+        mode = setting("open_" + kind, old, settings)
+        if mode == "last":
+            mode = setting("last_state", "window", settings)
+        return mode if mode in ("window", "max", "full") else "window"
+
+    def show_as_wanted(self, path, opening=False):
+        """Show quick look as Preferences say for this file. Already open (behind the
+        Explorer): only Maximized / Full screen are applied, a plain window stays as is."""
+        mode = self.open_mode(path)
+        if mode == "full":
+            if not self.isFullScreen():
+                self._was_max = self.isMaximized()
+                self.showFullScreen()
+                self.full_btn.setText("Exit full screen")
+        elif mode == "max":
+            if self.isFullScreen():
+                self.toggle_full_screen()
+            self.showMaximized()
+        elif opening:
+            self.showNormal()
+
     def start_at(self, path, ms):
         """The next time this video plays, start at ms (from the hover preview)."""
         self._resume = (path, int(ms)) if ms > 0 else None
@@ -952,6 +985,8 @@ class QuickLook(QDialog):
             return False
         text_view = obj in (self.text, self.text.viewport(), self.rich, self.rich.viewport())
         if k in (Qt.Key_F11, Qt.Key_Delete):
+            return True
+        if k in (Qt.Key_PageUp, Qt.Key_PageDown) and self._player is not None:
             return True
         return k in (Qt.Key_Space, Qt.Key_Escape, Qt.Key_Left, Qt.Key_Right, Qt.Key_Return,
                      Qt.Key_Enter) + (() if text_view else (Qt.Key_Up, Qt.Key_Down, Qt.Key_F))
@@ -1028,6 +1063,19 @@ class QuickLook(QDialog):
             self._delete(bool(e.modifiers() & Qt.ShiftModifier))
         elif k in (Qt.Key_Space, Qt.Key_Escape):
             self.close()
+        elif self._player is not None and arrow_mode() == "mpv" and \
+                k in (Qt.Key_Right, Qt.Key_Left, Qt.Key_Up, Qt.Key_Down):
+            d = 1 if k in (Qt.Key_Right, Qt.Key_Up) else -1
+            if k in (Qt.Key_Up, Qt.Key_Down):
+                if not e.isAutoRepeat():
+                    self._skip(d, 60)
+            elif e.isAutoRepeat():
+                self._hold(d)
+            else:
+                self._skip(d)
+        elif k in (Qt.Key_PageDown, Qt.Key_PageUp) and self._player is not None:
+            if not e.isAutoRepeat():
+                self.go(1 if k == Qt.Key_PageDown else -1)
         elif k in (Qt.Key_Right, Qt.Key_Left) and self._player is not None and skip_seconds():
             self._arrow(1 if k == Qt.Key_Right else -1, e.isAutoRepeat())
         elif k in (Qt.Key_Right, Qt.Key_Down, Qt.Key_Left, Qt.Key_Up):
@@ -1058,6 +1106,9 @@ class QuickLook(QDialog):
         return False
 
     def closeEvent(self, e):
+        if self.isVisible():                     # for "Same as last time"
+            _settings().setValue("quicklook/last_state", "full" if self.isFullScreen() else
+                                 "max" if self.isMaximized() else "window")
         if self.isFullScreen():                  # the next preview opens as a window again
             self.toggle_full_screen()
         self._stop_media()

@@ -2,6 +2,22 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [10.1] - 2026-12-23
+
+Space-bar preview:
+- **Choose how it opens, separately for pictures, videos and other files:** a window,
+  maximized, full screen, or as it was when you last closed it (Preferences → Views and
+  previews → "Pictures / Videos / Other files open as"). This replaces 10.0's "Open full
+  screen" check box (if you turned that on, pictures and videos keep opening full screen).
+  It also applies when Space brings the preview back from behind the Explorer.
+- **Arrow keys like mpv (option):** "Arrows in a video: Like mpv" makes ← / → skip straight
+  away, ↑ / ↓ skip a minute, and Page Up / Page Down go to the previous / next file, so the
+  arrows never leave the video. Holding ← / → still scrubs. The default stays "One tap:
+  next file · double tap: skip"; Page Up / Page Down change files in that mode too.
+
+Build: the release workflow uses the newest GitHub actions (Node 24), which ends GitHub's
+Node 20 warning.
+
 ## [10.0] - 2026-12-23
 
 - **Space-bar preview can open full screen.** Preferences → Views and previews → "Open

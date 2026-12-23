@@ -954,11 +954,22 @@ class PreferencesDialog(QDialog):
         self.x_ql_skip.setSuffix(" s")
         self.x_ql_skip.setSpecialValueText("Off")
         self.x_ql_skip.setValue(_ql.skip_seconds(s))
-        self.x_ql_skip.setToolTip("In quick look, tap ← or → twice quickly to jump back or "
+        self.x_ql_skip.setToolTip("How far ← / → skip in a video or song. One tap / double "
+                                  "tap: tap ← or → twice quickly to jump back or "
                                   "forward this far in a video or song; keep tapping to jump "
                                   "again. One tap still goes to the previous or next file "
                                   "(a moment later); ↑ and ↓ always do so straight away. "
                                   "Off: the arrows only change files.")
+        self.x_ql_arrows = QComboBox()
+        self.x_ql_arrows.addItem("One tap: next file · double tap: skip", "tap")
+        self.x_ql_arrows.addItem("Like mpv: skip · ↑ ↓ a minute · Page Up/Down: next file",
+                                 "mpv")
+        self.x_ql_arrows.setCurrentIndex(max(0, self.x_ql_arrows.findData(
+            _ql.arrow_mode(s))))
+        self.x_ql_arrows.setToolTip("The arrow keys while a video or song plays in quick look. "
+                                    "Like mpv: ← / → skip straight away (by the time set "
+                                    "below), ↑ / ↓ skip a minute, Page Up / Page Down go to "
+                                    "the previous / next file. Holding ← / → scrubs either way.")
         self.x_ql_delete = QComboBox()
         for label, key in (("Moves the file to the Trash" if sys.platform != "win32" else
                             "Moves the file to the Recycle Bin", "trash"),
@@ -973,10 +984,23 @@ class PreferencesDialog(QDialog):
         self.x_ql_confirm.setChecked(bool(_ql.setting("confirm_permanent", True, s)))
         self.x_ql_confirm.setToolTip("In quick look, Shift+Delete deletes the file for good "
                                      "(not to the Trash). On: it asks first.")
-        self.x_ql_full = QCheckBox("Open full screen")
-        self.x_ql_full.setChecked(bool(_ql.setting("start_full", False, s)))
-        self.x_ql_full.setToolTip("Space opens quick look full screen. Esc, F11, F or a "
-                                  "double-click goes back to a window; Esc again closes it.")
+        open_items = (("A window", "window"), ("Maximized", "max"), ("Full screen", "full"),
+                      ("As it was last closed", "last"))
+        self.x_ql_open = {}
+        for kind in ("picture", "video", "other"):
+            cb = QComboBox()
+            for label, key in open_items:
+                cb.addItem(label, key)
+            old = "full" if kind != "other" and (
+                _ql.setting("start_full_" + kind, False, s) or
+                _ql.setting("start_full", False, s)) else "window"
+            cb.setCurrentIndex(max(0, cb.findData(_ql.setting("open_" + kind, old, s))))
+            cb.setToolTip("How quick look opens for %s. Full screen: Esc, F11, F or a "
+                          "double-click goes back to a window. As it was last closed: "
+                          "maximized, full screen or a window, whichever it was."
+                          % {"picture": "pictures", "video": "videos",
+                             "other": "music, documents and other files"}[kind])
+            self.x_ql_open[kind] = cb
         self.x_ql_wrap = QCheckBox("Arrow keys go round to the first file after the last")
         self.x_ql_wrap.setChecked(_ql.setting("wrap", True, s))
         self.x_ql_ding = QCheckBox("Play a ding when they go round")
@@ -1193,9 +1217,12 @@ class PreferencesDialog(QDialog):
               "off under Features."),
             g("Quick look (Space)", [("Pictures:", self.x_ql_fit_pic),
                                      ("Videos:", self.x_ql_fit_vid),
-                                     (None, self.x_ql_full),
+                                     ("Pictures open as:", self.x_ql_open["picture"]),
+                                     ("Videos open as:", self.x_ql_open["video"]),
+                                     ("Other files open as:", self.x_ql_open["other"]),
                                      ("Start volume:", self.x_ql_volume),
-                                     ("Double tap ← / → skips:", self.x_ql_skip),
+                                     ("Arrows in a video:", self.x_ql_arrows),
+                                     ("← / → skip:", self.x_ql_skip),
                                      ("Delete key:", self.x_ql_delete),
                                      (None, self.x_ql_confirm),
                                      (None, self.x_ql_wrap), (None, self.x_ql_ding),
@@ -1436,7 +1463,11 @@ class PreferencesDialog(QDialog):
         s.setValue("quicklook/volume", self.x_ql_volume.value())
         s.setValue("quicklook/skip_seconds", self.x_ql_skip.value())
         s.setValue("quicklook/delete", self.x_ql_delete.currentData())
-        s.setValue("quicklook/start_full", self.x_ql_full.isChecked())
+        s.setValue("quicklook/media_arrows", self.x_ql_arrows.currentData())
+        for kind, cb in self.x_ql_open.items():
+            s.setValue("quicklook/open_" + kind, cb.currentData())
+        for k in ("start_full", "start_full_picture", "start_full_video"):
+            s.remove("quicklook/" + k)
         s.setValue("quicklook/confirm_permanent", self.x_ql_confirm.isChecked())
         s.setValue("quicklook/wrap", self.x_ql_wrap.isChecked())
         s.setValue("quicklook/ding", self.x_ql_ding.isChecked())

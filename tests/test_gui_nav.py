@@ -1532,17 +1532,60 @@ class QuickLookDeleteResumeTest(unittest.TestCase):
 
 
 class QuickLookStartFullTest(unittest.TestCase):
-    def test_opens_full_screen_when_set(self):
+    def test_open_mode_per_kind(self):
         from caracal.explorer import quicklook
         s = quicklook._settings()
-        s.setValue("quicklook/start_full", True)
+        s.setValue("quicklook/open_picture", "max")
+        s.setValue("quicklook/open_video", "full")
+        s.setValue("quicklook/open_other", "last")
+        s.setValue("quicklook/last_state", "max")
         q = quicklook.QuickLook(None, lambda n, wrap=False: None)
-        full = []
-        q.showFullScreen = lambda: full.append(1)
+        shown = []
+        q.showMaximized = lambda: shown.append("max")
+        q.showFullScreen = lambda: shown.append("full")
+        q.showNormal = lambda: shown.append("window")
         q._loaded = lambda *a, **k: None
         try:
-            q.show_path(os.path.join(_TMP.name, "nothing.txt"))
-            self.assertEqual(full, [1])
+            q.show_path(os.path.join(_TMP.name, "photo.jpg"))
+            self.assertEqual(shown, ["max"])
+            self.assertEqual(quicklook.QuickLook.open_mode("clip.mp4"), "full")
+            self.assertEqual(quicklook.QuickLook.open_mode("notes.txt"), "max")   # last
+            s.setValue("quicklook/open_other", "window")
+            self.assertEqual(quicklook.QuickLook.open_mode("notes.txt"), "window")
         finally:
-            s.remove("quicklook/start_full")
+            for k in ("open_picture", "open_video", "open_other", "last_state"):
+                s.remove("quicklook/" + k)
+            q.close()
+
+
+class QuickLookMpvArrowsTest(unittest.TestCase):
+    def test_mpv_mode(self):
+        from caracal.explorer import quicklook
+        s = quicklook._settings()
+        s.setValue("quicklook/media_arrows", "mpv")
+        q = quicklook.QuickLook(None, lambda n, wrap=False: None)
+        moves, seeks = [], []
+        q.go = lambda n, limit=20000: moves.append(n)
+
+        class P:
+            pos = 100000
+
+            def position(self):
+                return self.pos
+
+            def duration(self):
+                return 600000
+
+            def setPosition(self, v):
+                seeks.append(v)
+                self.pos = v
+        q._player = P()
+        try:
+            for k in (Qt.Key_Right, Qt.Key_Left, Qt.Key_Up, Qt.Key_PageDown):
+                q.keyPressEvent(QKeyEvent(QEvent.KeyPress, k, Qt.NoModifier))
+            self.assertEqual(seeks, [110000, 100000, 160000])
+            self.assertEqual(moves, [1])
+        finally:
+            s.remove("quicklook/media_arrows")
+            q._player = None
             q.close()

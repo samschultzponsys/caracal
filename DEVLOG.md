@@ -8,6 +8,18 @@ Working notes for the next session. Newest first.
 
 
 
+
+## 2026-12-23 — v10.1: preview open state per kind, mpv arrows
+
+- Sam: "fullscreen" meant maximized; wants window/maximized/full/last, per pictures,
+  videos, etc. quicklook/open_picture|open_video|open_other = window|max|full|last;
+  last_state saved in closeEvent. QuickLook.open_mode()/show_as_wanted() (on open, and
+  when Space raises it from behind — then only max/full applied). Old start_full* keys
+  read as "full" for pictures/videos and removed on Preferences OK.
+- quicklook/media_arrows tap|mpv (arrow_mode()): mpv = ←/→ _skip at once, ↑/↓ 60 s,
+  PgUp/PgDn change files (also in tap mode with a player); hold = _hold in both.
+- Tests: QuickLookStartFullTest.test_open_mode_per_kind, QuickLookMpvArrowsTest.
+
 ## 2026-12-23 — CI: actions on Node 24
 
 GitHub warned "Node.js 20 is deprecated … actions/cache@v4". release.yml now uses

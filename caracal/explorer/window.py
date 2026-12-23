@@ -3405,6 +3405,7 @@ class ExplorerWindow(QMainWindow):
                 return True
             # quick look is its own window behind this one: show the new pick in it
             ql.show_path(cur[0])
+            ql.show_as_wanted(cur[0])
             ql.raise_()
             ql.activateWindow()
             return True

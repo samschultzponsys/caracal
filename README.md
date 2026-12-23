@@ -299,8 +299,10 @@ in the tray menu and under Network in Explorer.
   Preferences) and **+ / − change the speed** (0.5×, 0.67×, 0.75×, 1×, 1.25×, 1.5×, 2×).
   In a video or song, **double tap ← / →** skips 10 s (configurable), **holding** them
   scrubs (faster the longer you hold), and the time bar jumps where you click. Holding an
-  arrow never races through files. **F11, F or a double-click** goes full screen (or have it
-  open full screen: Preferences); the window can also be maximized.
+  arrow never races through files. **F11, F or a double-click** goes full screen; pictures,
+  videos and other files can each open as a window, maximized, full screen or as last
+  closed (Preferences). Optional **mpv-style arrows** in videos: ← / → skip, ↑ / ↓ a
+  minute, Page Up / Page Down change files.
   **Delete** sends the file to the Trash / Recycle Bin, **Shift+Delete** deletes it
   permanently (asks first; both configurable). Closed a video by accident? **Space again
   resumes** it. Space over a **hover preview** opens that video at the same spot. The
