@@ -2,6 +2,18 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [10.2] - 2026-12-23
+
+- **Windows: the expand arrows in the navigation pane are back** (and the sort arrows in
+  column headers). The arrow pictures were never found on Windows because of how the
+  folder path was written; they're also a little stronger now on dark themes.
+- **Space opens the file you clicked**, even while the pointer hovers over another video
+  playing a hover preview. Hovering the selected video still starts the preview from the
+  hover's spot.
+- **Volume changes 1 % per mouse wheel notch** in the Space-bar preview (was 5 %). Set the
+  step in Preferences → Views and previews → "Volume per wheel notch". Touchpad scrolling
+  adds up smoothly.
+
 ## [10.1] - 2026-12-23
 
 Space-bar preview:

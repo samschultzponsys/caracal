@@ -9,6 +9,25 @@ Working notes for the next session. Newest first.
 
 
 
+
+## 2026-12-23 — v10.2: flaky segfault fixed, Windows tree arrows, 1 % volume, Space = selection
+
+- Flaky segfault (test_explorer_model.test_load_group_rename, ~2/3 of full runs) FIXED:
+  gdb showed DeferredDelete → ~QDialog on freed memory. Traced (break on
+  QObject::deleteLater + DeferredDelete) to test_convert.UiTests.test_progress_window:
+  ProgressWindow (WA_DeleteOnClose) closed, delete queued, then its Python-owned parent
+  `win` was garbage-collected in a reference cycle at a random later time. The test now
+  flushes DeferredDelete before the parent goes. 6/6 full runs clean afterwards.
+- Windows nav tree "pluses" invisible: theme.glyphs() handed QSS url() a Windows path with
+  backslashes (read as escapes) → no image. Forward slashes now; cache under LOCALAPPDATA
+  on Windows; chevrons in text colour at 75 % (was "subtle"). Seen fixed in the runner's
+  explorer-dark screenshot. Test: ThemeGlyphPathTest.
+- Space with a hover preview over another file opened the hovered one (Sam: must open the
+  clicked one). quick_look no longer changes the selection; the hover spot is used only
+  when the hovered video is the selected one.
+- Volume: quicklook/volume_step (default 1, 1–20) per wheel notch, fractional touchpad
+  steps accumulate (_vol_acc).
+
 ## 2026-12-23 — v10.1: preview open state per kind, mpv arrows
 
 - Sam: "fullscreen" meant maximized; wants window/maximized/full/last, per pictures,
