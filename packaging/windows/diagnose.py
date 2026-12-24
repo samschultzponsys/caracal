@@ -332,7 +332,8 @@ def main():
         import tempfile as tf
         from caracal.win import shortcuts
         sd = tf.mkdtemp(prefix="caracal-lnk-")
-        exe = sys.executable
+        exe = os.path.join(sd, "Caracal.exe")         # the filter wants Caracal.exe
+        open(exe, "wb").close()
         mk = ("$ws = New-Object -ComObject WScript.Shell; "
               "$a = $ws.CreateShortcut('{d}\\Caracal.lnk'); $a.TargetPath = '{e}'; $a.Save(); "
               "$b = $ws.CreateShortcut('{d}\\Notepad.lnk'); $b.TargetPath = '{e}'; "
