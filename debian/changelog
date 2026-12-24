@@ -1,3 +1,10 @@
+caracal (10.5) unstable; urgency=medium
+
+  * Fix big folders freezing while icons, badges, details or thumbnails
+    arrive (Windows Downloads).
+
+ -- Spazcat Enterprises <support@spazcat.com>  Thu, 24 Dec 2026 12:00:00 +0000
+
 caracal (10.4) unstable; urgency=medium
 
   * Right-click > Print (Windows: the app's print command; Linux: CUPS,

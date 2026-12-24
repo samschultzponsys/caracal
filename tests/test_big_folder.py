@@ -54,14 +54,16 @@ class BigFolderTest(unittest.TestCase):
         self.m.entries = self.m.all_entries = self.entries(0, 50)
         self.m._by_path = {e.path: e for e in self.m.entries}
         seen = []
+        # 10.5: a repaint signal, not dataChanged over every row (Qt re-measured each row)
         self.m.dataChanged.connect(lambda a, b, r: seen.append((a.row(), b.row())))
+        self.m.repaint.connect(lambda: seen.append("repaint"))
         self.m._tags_ready(1, [(e.path, []) for e in self.m.entries])
         for _ in range(5):
             self.m._emit_all_changed()
         loop = QEventLoop()
         QTimer.singleShot(400, loop.quit)
         loop.exec()
-        self.assertEqual(seen, [(0, 49)])      # one repaint for five requests, none for tags
+        self.assertEqual(seen, ["repaint"])    # one repaint for five requests, none for tags
         self.m._tags_ready(1, [(self.m.entries[3].path, ["red"])])
         loop = QEventLoop()
         QTimer.singleShot(400, loop.quit)
@@ -147,14 +149,14 @@ class WindowsOwnIconsTest(unittest.TestCase):
             self.assertLess(time.monotonic() - start, 0.25)     # 20 × 0.3 s if it waited
             self.assertTrue(all(i is not own for i in first))
             changed = []
-            m.dataChanged.connect(lambda a, b, r: changed.append((a.row(), b.row())))
+            m.repaint.connect(lambda: changed.append("repaint"))
             end = time.monotonic() + 8
             while time.monotonic() < end and not (changed and not m._own_pending):
                 loop = QEventLoop()
                 QTimer.singleShot(50, loop.quit)
                 loop.exec()
             self.assertFalse(m._own_pending)
-            self.assertIn((0, 19), changed)
+            self.assertIn("repaint", changed)
             icon = m.data(m.index(3, 0), Qt.DecorationRole)
             self.assertEqual(icon.pixmap(16, 16).toImage().pixelColor(8, 8).name(), "#ff0000")
         look._icons.clear()

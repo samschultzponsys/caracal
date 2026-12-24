@@ -12,6 +12,18 @@ Working notes for the next session. Newest first.
 
 
 
+
+## 2026-12-24 — v10.5: no more ranged dataChanged over whole folders
+
+Sam's 10.4 hang (8 s, Downloads on Windows): main thread in _own_icons_redraw →
+DetailsDelegate.sizeHint. Same mechanism as #1: a dataChanged over rows 0..n makes
+QTreeView re-measure every row (sizeHint → ~265 data() calls each). Replaced with the
+DirModel.repaint signal (views do viewport().update(): only visible rows) in
+_own_icons_redraw, set_sync and _emit_all_changed_now. Thumbnails batched like folder
+sizes (_thumbs_changed, 80 ms; > 40 → repaint) — the hidden Details view also re-measured
+a row per thumbnail. Rule from now on: never emit dataChanged over a whole folder; emit
+repaint (row sizes don't depend on these). tests/test_big_folder updated to the signal.
+
 ## 2026-12-24 — v10.4: right-click → Print
 
 caracal/explorer/printing.py (feature features/print). ask_printer(): QPrintDialog (native

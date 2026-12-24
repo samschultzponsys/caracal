@@ -2,6 +2,14 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [10.5] - 2026-12-24
+
+- **Fixed: Downloads (and other big folders) froze for several seconds on Windows** while
+  program and shortcut icons came in. Each batch of icons made the file list measure every
+  row of the folder again. Now only the rows on screen are redrawn. The same goes for
+  OneDrive/sync badges, file details and tags arriving, and thumbnails in big picture
+  folders.
+
 ## [10.4] - 2026-12-24
 
 - **Right-click → Print** (Windows and Linux). The system's print dialog picks the printer

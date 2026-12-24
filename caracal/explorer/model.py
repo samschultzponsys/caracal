@@ -214,6 +214,10 @@ class DirModel(QAbstractItemModel):
         self._video_pool = ThreadPoolExecutor(max_workers=2)   # slow ones: don't hold up pictures
         self._size_pool = ThreadPoolExecutor(max_workers=2)    # folder sizes
         self._sizes_changed = set()
+        self._thumbs_changed = set()
+        self._thumbs_timer = QTimer(self)
+        self._thumbs_timer.setSingleShot(True)
+        self._thumbs_timer.timeout.connect(self._flush_thumbs)
         self._sizes_timer = QTimer(self)
         self._sizes_timer.setSingleShot(True)
         self._sizes_timer.timeout.connect(self._flush_sizes)
@@ -244,8 +248,7 @@ class DirModel(QAbstractItemModel):
             return
         self.sync = dict(statuses)
         if self.entries:
-            self.dataChanged.emit(self.index(0, NAME), self.index(self.rowCount() - 1, NAME),
-                                  [Qt.DecorationRole])
+            self.repaint.emit()          # badges only: no row changes size
 
     def _badged(self, icon, e):
         st = getattr(self, "sync", {}).get(e.name) if not e.is_dir else None
@@ -773,17 +776,11 @@ class DirModel(QAbstractItemModel):
         QTimer.singleShot(250, self, self._emit_all_changed_now)
 
     def _emit_all_changed_now(self):
+        # details / tags for the whole folder came in: repaint (rows keep their size; a
+        # ranged dataChanged made Qt re-measure every row of a big folder)
         self._all_changed_soon = False
-        last = len(COLUMNS) - 1
-        if self.grouped():
-            for gi, (_l, items) in enumerate(self.groups):
-                if items:
-                    parent = self.createIndex(gi, 0, 0)
-                    self.dataChanged.emit(self.index(0, 0, parent),
-                                          self.index(len(items) - 1, last, parent))
-        elif self.entries:
-            self.dataChanged.emit(self.createIndex(0, 0, 0),
-                                  self.createIndex(len(self.entries) - 1, last, 0))
+        if self.entries:
+            self.repaint.emit()
 
     def set_group_by(self, mode):
         self.group_by = mode
@@ -1101,15 +1098,11 @@ class DirModel(QAbstractItemModel):
         QTimer.singleShot(60, self, self._own_icons_redraw)
 
     def _own_icons_redraw(self):
+        # a repaint, not dataChanged over every row: Qt re-measures each row of a ranged
+        # dataChanged (a big Downloads folder froze for 8 s in 10.4); icons never change
+        # a row's size
         self._own_redraw = False
-        spans = [(QModelIndex(), len(self.entries))] if not self.grouped() else \
-            [(self.index(gi, 0), len(items)) for gi, (_l, items) in enumerate(self.groups)]
-        for parent, n in spans:
-            if n and parent is not None:
-                first = self.index(0, 0, parent)
-                last = self.index(n - 1, 0, parent)
-                if first.isValid() and last.isValid():
-                    self.dataChanged.emit(first, last, [Qt.DecorationRole])
+        self.repaint.emit()
 
     def _thumb_edge(self):
         """Thumbnail size in real pixels: on a scaled display (125 %, 150 %…) the icon
@@ -1220,9 +1213,21 @@ class DirModel(QAbstractItemModel):
         # failed: the plain type icon, from the name alone (never touches a slow share)
         self._thumbs[path] = QIcon(QPixmap.fromImage(img)) if not img.isNull() \
             else theme.get().name_icon(os.path.basename(path), False)
-        idx = self.index_for_path(path)
-        if idx.isValid():
-            self.dataChanged.emit(idx, idx, [Qt.DecorationRole])
+        # batched like folder sizes: every view on the model (also the hidden Details one)
+        # re-measured the row for each thumbnail of a big picture folder
+        self._thumbs_changed.add(path)
+        if not self._thumbs_timer.isActive():
+            self._thumbs_timer.start(80)
+
+    def _flush_thumbs(self):
+        paths, self._thumbs_changed = self._thumbs_changed, set()
+        if len(paths) > 40:
+            self.repaint.emit()
+            return
+        for p in paths:
+            idx = self.index_for_path(p)
+            if idx.isValid():
+                self.dataChanged.emit(idx, idx, [Qt.DecorationRole])
 
     def clear_thumbs(self):
         self._thumbs.clear()
