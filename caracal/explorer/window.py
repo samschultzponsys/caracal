@@ -373,6 +373,8 @@ class ExplorerWindow(QMainWindow):
         self.icons = _TypeAheadList(self)
         self.icons.setObjectName("FileView")
         self.icons.setModel(self.model)
+        self.model.repaint.connect(lambda: [shiboken6.isValid(v) and v.viewport().update()
+                                            for v in (self.details, self.icons)])
         self.icons.setItemDelegate(RenameDelegate(self.icons))
         self.icons.setSelectionModel(self.details.selectionModel())
         self.icons.setResizeMode(QListView.Adjust)

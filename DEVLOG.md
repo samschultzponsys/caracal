@@ -10,6 +10,21 @@ Working notes for the next session. Newest first.
 
 
 
+
+## 2026-12-24 — v10.3: folder-size flood froze the window (issue #1)
+
+Issue #1 (Windows 10.2 hang report, 7 s): main thread in _dirsize_ready → dataChanged →
+DetailsDelegate.sizeHint → data. Bench (4,000 subfolders, Size column): 78 s on the window's
+thread. Two causes:
+- DirModel.index_for_path was a linear scan per call → now a path → (group, row) table
+  (_row_map), verified on each hit and rebuilt when stale (any listing change).
+- one dataChanged per folder; QTreeView re-measures the row (~265 data() calls), and a
+  ranged dataChanged re-measures every row in the range (50 s for 4,000). Now
+  _dirsize_ready batches into _sizes_changed (150 ms timer, _flush_sizes): ≤ 40 changes →
+  dataChanged per span; more → DirModel.repaint signal, which Explorer and the file chooser
+  wire to viewport().update() (row heights don't depend on the size text).
+Result: 0.01 s. Test: test_explorer_model.FolderSizeFloodTest.
+
 ## 2026-12-23 — v10.2: flaky segfault fixed, Windows tree arrows, 1 % volume, Space = selection
 
 - Flaky segfault (test_explorer_model.test_load_group_rename, ~2/3 of full runs) FIXED:

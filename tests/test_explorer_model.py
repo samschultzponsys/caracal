@@ -137,3 +137,41 @@ class FolderSizeTests(unittest.TestCase):
                 QApplication.processEvents()
             idx = model.index_for_path(os.path.join(d, "folder"))
             self.assertEqual(model.data(idx.siblingAtColumn(m.SIZE)), "")
+
+
+class FolderSizeFloodTest(unittest.TestCase):
+    """Issue #1: thousands of folder sizes arriving froze the window (each did a linear
+    search and its own dataChanged, which made the view re-measure the row)."""
+
+    def test_many_sizes_are_cheap(self):
+        from PySide6.QtWidgets import QTreeView
+        with tempfile.TemporaryDirectory() as d:
+            for i in range(1500):
+                os.mkdir(os.path.join(d, "f%05d" % i))
+            s = QSettings(os.path.join(d, "s.ini"), QSettings.IniFormat)
+            model = m.DirModel(s)
+            loop = QEventLoop()
+            model.directoryLoaded.connect(lambda _p: loop.quit())
+            model.setRootPath(d)
+            QTimer.singleShot(5000, loop.quit)
+            loop.exec()
+            view = QTreeView()
+            view.setModel(model)
+            painted = []
+            model.repaint.connect(lambda: painted.append(1))
+            gen = model._gen
+            t = time.perf_counter()
+            for e in list(model.entries):
+                model._dirsize_ready(gen, e.path, 4096, True)
+            model._sizes_timer.stop()
+            model._flush_sizes()
+            self.assertLess(time.perf_counter() - t, 2.0)
+            self.assertEqual(painted, [1])
+            self.assertTrue(all(e.dir_size == 4096 for e in model.entries))
+            # the path → row table follows changes to the listing
+            first = model.entries[0].path
+            self.assertEqual(model.index_for_path(first).row(), 0)
+            model.entries.reverse()
+            self.assertEqual(model.index_for_path(first).row(), len(model.entries) - 1)
+            self.assertFalse(model.index_for_path(os.path.join(d, "nope")).isValid())
+            view.deleteLater()

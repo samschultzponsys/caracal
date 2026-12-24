@@ -173,6 +173,7 @@ def sync_badge(icon, status, edge=64):
 class DirModel(QAbstractItemModel):
     directoryLoaded = Signal(str)
     progress = Signal()          # loading count / details progress changed (status bar)
+    repaint = Signal()           # many cells' text changed, not their size: views repaint
 
     def __init__(self, settings, parent=None):
         super().__init__(parent)
@@ -212,6 +213,10 @@ class DirModel(QAbstractItemModel):
         self._pool = ThreadPoolExecutor(max_workers=2)
         self._video_pool = ThreadPoolExecutor(max_workers=2)   # slow ones: don't hold up pictures
         self._size_pool = ThreadPoolExecutor(max_workers=2)    # folder sizes
+        self._sizes_changed = set()
+        self._sizes_timer = QTimer(self)
+        self._sizes_timer.setSingleShot(True)
+        self._sizes_timer.timeout.connect(self._flush_sizes)
         self._tag_pool = ThreadPoolExecutor(max_workers=1)     # file tags (xattrs)
         self._own_pool = None       # Windows: programs' / shortcuts' own icons (made when needed)
         self._own_pending = set()
@@ -665,12 +670,34 @@ class DirModel(QAbstractItemModel):
         if e is None:
             return
         e.dir_size, e.dir_size_partial = int(size), not complete
-        idx = self.index_for_path(path)
-        if idx.isValid():
-            i = idx.siblingAtColumn(SIZE)
-            self.dataChanged.emit(i, i, [Qt.DisplayRole])
+        # tell the view in batches: one dataChanged per folder made Qt measure the row again
+        # each time (~265 data() calls) — thousands of subfolders froze the window (#1)
+        self._sizes_changed.add(path)
+        if not self._sizes_timer.isActive():
+            self._sizes_timer.start(150)
         if self.sort_col == SIZE or self.group_col() == SIZE:
             self._meta_timer.start(400)
+
+    def _flush_sizes(self):
+        paths, self._sizes_changed = self._sizes_changed, set()
+        spans = {}                  # group -> [first row, last row]
+        for p in paths:
+            idx = self.index_for_path(p)
+            if not idx.isValid():
+                continue
+            g = idx.internalId()
+            lo, hi = spans.get(g, (idx.row(), idx.row()))
+            spans[g] = (min(lo, idx.row()), max(hi, idx.row()))
+        if len(paths) > 40:
+            # a big batch: dataChanged over a range makes Qt measure every row in it again
+            # (4,000 rows: ~50 s). Row heights don't depend on the size text, so a repaint
+            # (just the rows on screen) is enough.
+            self.repaint.emit()
+            return
+        for g, (lo, hi) in spans.items():
+            parent = self.index(g - 1, 0) if g else QModelIndex()
+            self.dataChanged.emit(self.index(lo, SIZE, parent), self.index(hi, SIZE, parent),
+                                  [Qt.DisplayRole])
 
     def _request_meta(self):
         if not self.meta_needed():
@@ -839,14 +866,35 @@ class DirModel(QAbstractItemModel):
         return index.isValid() and self.grouped() and index.internalId() == 0
 
     def index_for_path(self, path):
-        for i, e in enumerate(self.entries if not self.grouped() else []):
-            if e.path == path:
-                return self.createIndex(i, 0, 0)
-        for gi, (_l, items) in enumerate(self.groups):
-            for i, e in enumerate(items):
-                if e.path == path:
-                    return self.createIndex(i, 0, gi + 1)
-        return QModelIndex()
+        """The row of `path`. A path → row table, checked on use and rebuilt when the
+        listing changed: a linear search per call made every folder size, thumbnail and
+        icon that arrived cost a pass over the whole folder (4,000 subfolders with the Size
+        column: over a minute of frozen window, issue #1)."""
+        grouped = self.grouped()
+        rows = getattr(self, "_row_map", None)
+        if rows is not None:
+            hit = rows.get(path)
+            if hit is not None:
+                gi, i = hit
+                items = self.groups[gi - 1][1] if gi else self.entries
+                if not grouped == bool(gi) or i >= len(items) or items[i].path != path:
+                    hit = None
+                if hit is not None:
+                    return self.createIndex(i, 0, gi)
+        # stale or unknown: rebuild the table (one pass), then look again
+        rows = {}
+        if not grouped:
+            for i, e in enumerate(self.entries):
+                rows[e.path] = (0, i)
+        else:
+            for gi, (_l, items) in enumerate(self.groups):
+                for i, e in enumerate(items):
+                    rows[e.path] = (gi + 1, i)
+        self._row_map = rows
+        hit = rows.get(path)
+        if hit is None:
+            return QModelIndex()
+        return self.createIndex(hit[1], 0, hit[0])
 
     def filePath(self, index):
         e = self.entry(index)

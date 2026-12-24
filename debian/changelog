@@ -1,3 +1,10 @@
+caracal (10.3) unstable; urgency=medium
+
+  * Fix the window freezing while folder sizes load in folders with many
+    subfolders (#1).
+
+ -- Spazcat Enterprises <support@spazcat.com>  Thu, 24 Dec 2026 01:00:00 +0000
+
 caracal (10.2) unstable; urgency=medium
 
   * Windows: navigation pane expand arrows and sort arrows show again.

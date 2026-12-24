@@ -2,6 +2,15 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [10.3] - 2026-12-24
+
+- **Fixed: folders with lots of subfolders froze the window while folder sizes came in**
+  (issue #1). Each size that arrived searched the whole folder list and made the view
+  measure the row again; with 4,000 subfolders that was over a minute of "not responding".
+  Sizes are now shown in batches a few times a second and found instantly, so the same
+  folder takes a hundredth of a second. Thumbnails and program icons arriving in big
+  folders are found instantly too.
+
 ## [10.2] - 2026-12-23
 
 - **Windows: the expand arrows in the navigation pane are back** (and the sort arrows in
