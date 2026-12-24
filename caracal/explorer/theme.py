@@ -65,6 +65,7 @@ ICON_SLOTS = {
     "pin": ("Pin to Quick access", ["pin", "window-pin", "view-pin", "view-pin-symbolic",
                                      "pin-symbolic", "emblem-pin"]),
     "properties": ("Properties", ["document-properties"]),
+    "print": ("Print", ["document-print", "printer"]),
     "open": ("Open", ["document-open"]),
     "terminal": ("Open in terminal", ["utilities-terminal"]),
     "eject": ("Eject", ["media-eject"]),
@@ -81,7 +82,7 @@ _INDIGO, _SLATE = ("#4F46E5", "#9A9BFF"), ("#475569", "#AAB6C8")
 COMMAND_COLORS = {
     "copy": _BLUE, "cut": _BLUE, "paste": _BLUE, "delete": _RED, "rename": _AMBER,
     "new": _GREEN, "new-folder": _GREEN, "new-tab": _GREEN, "add-location": _GREEN,
-    "pin": _PURPLE, "tag": _PURPLE, "properties": _SLATE, "settings": _SLATE, "more": _SLATE,
+    "pin": _PURPLE, "tag": _PURPLE, "properties": _SLATE, "print": _SLATE, "settings": _SLATE, "more": _SLATE,
     "open": _INDIGO, "terminal": _INDIGO, "connect": _GREEN, "disconnect": _RED,
     "view": _TEAL, "details-view": _TEAL, "icons-view": _TEAL, "preview-pane": _TEAL,
     "sort": _TEAL, "refresh": _GREEN, "search": _BLUE, "recent": _AMBER, "eject": _SLATE,

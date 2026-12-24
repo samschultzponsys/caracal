@@ -2346,6 +2346,16 @@ class ExplorerWindow(QMainWindow):
                                 "uploads." % dlg.created.name)
             QTimer.singleShot(1500, lambda: self._wait_mounted(dlg.created.mount_point, 30))
 
+    def _print_menu(self, m, paths):
+        """Right-click → Print (Windows: the app's own print command; Linux: CUPS)."""
+        if not features.on("features/print") or self.in_trash():
+            return
+        from caracal.explorer import printing
+        files = [p for p in paths[:50] if not fsinfo.is_unresponsive(p) and printing.can_print(p)]
+        if files:
+            m.addAction(theme.get().icon("print"), "Print",
+                        lambda: printing.print_files(self, files, getattr(self.ctl, "notify", None)))
+
     def _picture_menu(self, m, paths):
         from caracal.explorer import pictures
         pics = [p for p in paths if pictures.editable(p)]
@@ -3700,6 +3710,7 @@ class ExplorerWindow(QMainWindow):
             self._space_tools_menu(m, one)
         if self.model.tags_on() and not self.in_trash():
             self._tags_menu(m.addMenu("Tags"), paths)
+        self._print_menu(m, paths)
         if one:
             m.addAction(t.icon("rename"), "Rename", self.rename)
         m.addAction(t.icon("delete"), "Delete", lambda: self.delete())

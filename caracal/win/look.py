@@ -87,6 +87,7 @@ GLYPHS = {
     "preferences-desktop-theme": 0xE790, "preferences-desktop-notification": 0xEA8F,
     "preferences-desktop-keyboard-shortcuts": 0xE765, "document-save": 0xE74E,
     "edit-find": 0xE721, "view-refresh": 0xE72C, "system-search": 0xE721,
+    "document-print": 0xE749,
 }
 
 _installed = False

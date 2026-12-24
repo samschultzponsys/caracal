@@ -144,6 +144,9 @@ FEATURES = (
     Feature("features/undo", "Copying and moving", "Undo with Ctrl+Z",
             "Ctrl+Z undoes the last rename, move, copy or delete (deleted items come back from "
             "the Trash)."),
+    Feature("features/print", "Files and folders", "Right-click → Print",
+            "Windows: prints with the file's own app, like File Explorer. Linux: PDFs, text and "
+            "pictures go to the printer through CUPS; office documents through LibreOffice."),
     Feature("features/picture_actions", "Files and folders", "Picture actions (rotate, smaller copy, save as)",
             "Right-click pictures → Picture. JPEG photos keep their date taken, camera and GPS details."),
     Feature("features/smb_share", "Files and folders", "Give access to… (share a folder on the network)",
