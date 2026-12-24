@@ -11,6 +11,21 @@ Working notes for the next session. Newest first.
 
 
 
+
+## 2026-12-24 — v10.4: right-click → Print
+
+caracal/explorer/printing.py (feature features/print). ask_printer(): QPrintDialog (native
+on Windows, CUPS-backed on Linux; page-range options hidden) → (printer, copies).
+- Windows: can_print = the type has a print verb (UserChoice ProgId / HKCR progid /
+  SystemFileAssociations[.ext|image]\shell\print, cached). run_windows: ShellExecute
+  "printto" with the chosen printer when the progid has it, else os.startfile(p, "print");
+  copies by repeating. Seen in the runner's context-menu screenshot (Print on a .txt).
+- Linux: lp needed; DIRECT types (pdf, ps, text, pictures) → `lp -n N [-d P] -- files`;
+  OFFICE types → soffice --headless --pt P (or -p) once per copy, only offered when
+  LibreOffice is installed.
+- Icon "print" (document-print; Fluent E749 on Windows). Tests: tests/test_printing.py.
+- Not tried against a real printer (none on the runner).
+
 ## 2026-12-24 — v10.3: folder-size flood froze the window (issue #1)
 
 Issue #1 (Windows 10.2 hang report, 7 s): main thread in _dirsize_ready → dataChanged →

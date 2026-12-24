@@ -308,6 +308,9 @@ in the tray menu and under Network in Explorer.
   resumes** it. Space over a **hover preview** opens that video at the same spot. The
   preview is its own window: the Explorer behind it stays usable.
   Works in the Open/Save dialog too.
+- **Right-click → Print** (Windows and Linux): the system print dialog, then Windows
+  prints with the file's own app (like File Explorer) and Linux through CUPS (PDFs, text,
+  pictures) or LibreOffice (office documents).
 - **Back to the top:** once the navigation pane or the file list is scrolled down, a wide bar
   with an up arrow appears across its top; click it to jump back up (also in the Open/Save
   dialog). Off switch: Preferences → Features → Views and previews.

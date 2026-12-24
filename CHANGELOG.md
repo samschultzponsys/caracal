@@ -2,6 +2,18 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [10.4] - 2026-12-24
+
+- **Right-click → Print** (Windows and Linux). The system's print dialog picks the printer
+  and the number of copies.
+  - Windows: prints with the file's own app, like File Explorer's Print (Notepad, Word, the
+    Photos app, your PDF reader…), to the printer you picked when that app supports it.
+    Shown for any file type that has a Print command.
+  - Linux: PDFs, text files and pictures go straight to the printer through CUPS; Word,
+    Excel, PowerPoint and LibreOffice documents print through LibreOffice when it's
+    installed.
+  - Several files at once work too. Off switch: Preferences → Features → Files and folders.
+
 ## [10.3] - 2026-12-24
 
 - **Fixed: folders with lots of subfolders froze the window while folder sizes came in**
