@@ -15,6 +15,17 @@ Working notes for the next session. Newest first.
 
 
 
+
+## 2026-12-24 — v10.8: video rotation progress bar
+
+caracal/explorer/jobbar.py: JobBar (status bar permanent widget, ExplorerWindow.job_bar):
+label, 0–1000 bar, percent, ✕ (cancelled flag); report(fraction, text) is thread-safe
+(signal). videorotate.reencode now runs ffmpeg with `-progress pipe:1 -nostats` and reports
+out_time_us / duration (ffprobe); cancelled() kills ffmpeg (Cancelled), the finally removes
+the temp file. run_many(paths, clockwise, report, cancelled). rotate_videos uses
+run_async(busy=False) and refuses a second job while one runs. Tests: ProgressCancelTest
+(real ffmpeg), JobBarTest. JobBar can be reused for other long jobs.
+
 ## 2026-12-24 — v10.7: rotate AVI/WMV via re-encoded MP4 copy
 
 videorotate.REENCODE (avi, wmv, asf, flv, mpg, mpeg, ts, mts, m2ts, vob, ogv, divx): no

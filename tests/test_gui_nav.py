@@ -1609,3 +1609,18 @@ class ThemeGlyphPathTest(unittest.TestCase):
                 mock.patch.object(theme.os.path, "exists", lambda p: False):
             g = theme.get().glyphs()
         self.assertNotIn("\\", g["chev-right"])
+
+
+class JobBarTest(unittest.TestCase):
+    def test_progress_and_cancel(self):
+        from caracal.explorer.jobbar import JobBar
+        b = JobBar()
+        b.start("Turning clip.avi")
+        self.assertTrue(b.isVisibleTo(None) or not b.isHidden())
+        b.report(0.42)
+        spin(20)
+        self.assertEqual(b.pct.text(), "42 %")
+        b.cancel_btn.click()
+        self.assertTrue(b.cancelled)
+        b.finish()
+        self.assertTrue(b.isHidden())

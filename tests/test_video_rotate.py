@@ -103,3 +103,34 @@ class ReencodeTest(unittest.TestCase):
         self.assertEqual(out, "90,160")                 # really turned
         self.assertTrue(os.path.exists(p))              # original kept
         self.assertEqual(videorotate.copy_path(p), os.path.join(d, "old (turned) 2.mp4"))
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg")
+class ProgressCancelTest(unittest.TestCase):
+    def _avi(self, secs):
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "long.avi")
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+                        "testsrc=size=320x180:rate=25", "-t", str(secs), "-c:v", "mpeg4", p],
+                       check=True)
+        return d, p
+
+    def test_progress_reported(self):
+        d, p = self._avi(4)
+        seen = []
+        done, errors, copies = videorotate.run_many([p], 90, lambda f, t: seen.append((f, t)))
+        self.assertEqual(errors, [])
+        fracs = [f for f, _t in seen if f >= 0]
+        self.assertTrue(fracs and max(fracs) > 0.5, seen)
+        self.assertTrue(any("Turning long.avi" in t for _f, t in seen))
+
+    def test_cancel_removes_half_made_copy(self):
+        d, p = self._avi(20)
+        calls = {"n": 0}
+
+        def cancelled():
+            calls["n"] += 1
+            return calls["n"] > 3
+        done, errors, copies = videorotate.run_many([p], 90, None, cancelled)
+        self.assertEqual((done, copies), ([], []))
+        self.assertEqual(sorted(os.listdir(d)), ["long.avi"])     # nothing left behind

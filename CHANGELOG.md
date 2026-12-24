@@ -2,6 +2,13 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [10.8] - 2026-12-24
+
+- **Turning videos shows a progress bar at the bottom of the window** ("Turning clip.avi
+  ▓▓▓░░ 42 % ✕") while you keep working: browse, open other folders, use other windows.
+  ✕ stops it; a half-made copy is removed. With several videos it shows which one it's on
+  (2 of 5).
+
 ## [10.7] - 2026-12-24
 
 - **Rotate AVI, WMV and other older videos too** (FLV, MPG, TS, VOB, OGV…). These files

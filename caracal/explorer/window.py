@@ -516,6 +516,9 @@ class ExplorerWindow(QMainWindow):
         self.task_btn.clicked.connect(self._task_clicked)
         self.task_btn.hide()
         sb.addPermanentWidget(self.task_btn)
+        from caracal.explorer.jobbar import JobBar
+        self.job_bar = JobBar(self)          # video turning etc.: progress, ✕ to stop
+        sb.addPermanentWidget(self.job_bar)
         self.tidy_btn = QToolButton()
         self.tidy_btn.setAutoRaise(True)
         self.tidy_btn.setStyleSheet("color: #c77700; font-weight: bold; padding: 0px 4px;")
@@ -2409,11 +2412,17 @@ class ExplorerWindow(QMainWindow):
                 if not paths:
                     return
         n = len(paths)
-        self.status.setText("Turning %d video%s…" % (n, "" if n == 1 else "s"))
+        if self.job_bar.isVisible():
+            QMessageBox.information(self, "Rotate video", "Videos are being turned already: "
+                                    "wait for that to finish (bottom right) or stop it with ✕.")
+            return
+        bar = self.job_bar
+        bar.start("Turning %d video%s" % (n, "" if n == 1 else "s"))
 
         def done(res, err):
             if not shiboken6.isValid(self):
                 return
+            bar.finish()
             made, errors, copies = res if res else ([], [str(err)], [])
             for c in copies:
                 self.undo_stack.append({"kind": "create", "path": c})
@@ -2421,13 +2430,15 @@ class ExplorerWindow(QMainWindow):
                 QTimer.singleShot(400, self, lambda: self.select_paths(copies))
             self.status.setText("Turned %d video%s.%s" % (
                 len(made), "" if len(made) == 1 else "s",
-                (" %d couldn't be done." % len(errors)) if errors else ""))
+                (" %d couldn't be done." % len(errors)) if errors else "")
+                + (" Stopped." if bar.cancelled else ""))
             if errors:
                 QMessageBox.warning(self, "Rotate video", "\n".join(errors[:10]))
             for p in made:
                 self.model._thumbs.pop(p, None)
             self.refresh()
-        run_async(self, lambda: videorotate.run_many(paths, clockwise), done)
+        run_async(self, lambda: videorotate.run_many(paths, clockwise, bar.report,
+                                                     lambda: bar.cancelled), done, busy=False)
 
     def picture_action(self, action, paths, arg):
         from caracal.explorer import pictures

@@ -49,21 +49,56 @@ def reencode_command(exe, src, dst, clockwise, encoders=()):
                                                    "-map_metadata", "0", dst]
 
 
-def reencode(path, clockwise):
-    """AVI, WMV and the like: a turned MP4 copy next to the original. Returns its path."""
+class Cancelled(Exception):
+    pass
+
+
+def duration(path):
+    """Seconds, or 0 when unknown."""
+    probe = ffprobe()
+    if not probe:
+        return 0.0
+    try:
+        out = subprocess.run([probe, "-v", "error", "-show_entries", "format=duration",
+                              "-of", "default=nw=1:nk=1", path], capture_output=True,
+                             text=True, timeout=30, creationflags=_NO_WINDOW).stdout
+        return max(0.0, float(out.strip() or 0))
+    except Exception:
+        return 0.0
+
+
+def reencode(path, clockwise, progress=None, cancelled=None):
+    """AVI, WMV and the like: a turned MP4 copy next to the original. Returns its path.
+    progress(fraction 0–1) as ffmpeg goes; cancelled() → True stops it (Cancelled)."""
     exe = ffmpeg()
     if not exe:
         raise RuntimeError("ffmpeg isn't installed")
     from caracal import convert
     dst = copy_path(path)
     tmp = os.path.splitext(dst)[0] + ".caracal-rotating.mp4"
+    total = duration(path)
+    cmd = reencode_command(exe, path, tmp, clockwise, convert.ffmpeg_encoders())
+    cmd[1:1] = ["-progress", "pipe:1", "-nostats"]
     try:
-        r = subprocess.run(reencode_command(exe, path, tmp, clockwise,
-                                            convert.ffmpeg_encoders()),
-                           capture_output=True, text=True, timeout=6 * 3600,
-                           creationflags=_NO_WINDOW)
-        if r.returncode != 0 or not os.path.isfile(tmp) or os.path.getsize(tmp) == 0:
-            err = (r.stderr or "").strip()
+        import tempfile
+        with tempfile.TemporaryFile() as errf:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errf, text=True,
+                                    creationflags=_NO_WINDOW)
+            for line in proc.stdout:
+                if cancelled and cancelled():
+                    proc.kill()
+                    proc.wait()
+                    raise Cancelled()
+                k, _, v = line.strip().partition("=")
+                if k == "out_time_us" and total > 0 and progress:
+                    try:
+                        progress(min(1.0, int(v) / 1e6 / total))
+                    except ValueError:
+                        pass
+            proc.wait()
+            errf.seek(0)
+            err = errf.read().decode("utf-8", "replace").strip()
+        if proc.returncode != 0 or not os.path.isfile(tmp) or os.path.getsize(tmp) == 0:
             raise RuntimeError(err.splitlines()[-1] if err else "ffmpeg failed")
         os.replace(tmp, dst)
     finally:
@@ -171,16 +206,27 @@ def rotate(path, clockwise):
                 pass
 
 
-def run_many(paths, clockwise):
-    """(turned, errors, copies made)."""
+def run_many(paths, clockwise, report=None, cancelled=None):
+    """(turned, errors, copies made). report(fraction, text) for a progress bar; cancelled()
+    → True stops after (or during) the current file."""
     done, errors, copies = [], [], []
-    for p in paths:
+    n = len(paths)
+    for i, p in enumerate(paths):
+        if cancelled and cancelled():
+            break
+        label = "Turning %s%s" % (os.path.basename(p), " (%d of %d)" % (i + 1, n) if n > 1 else "")
+        if report:
+            report(i / n if n > 1 else -1, label)
         try:
             if lossless(p):
                 rotate(p, clockwise)
             else:
-                copies.append(reencode(p, clockwise))
+                copies.append(reencode(
+                    p, clockwise,
+                    (lambda f, i=i: report((i + f) / n, "")) if report else None, cancelled))
             done.append(p)
+        except Cancelled:
+            break
         except Exception as e:      # noqa: BLE001 - shown to the user
             errors.append("%s: %s" % (os.path.basename(p), e))
     return done, errors, copies
