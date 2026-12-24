@@ -2394,13 +2394,31 @@ class ExplorerWindow(QMainWindow):
                 QMessageBox.information(self, "Rotate video", "Turning videos needs ffmpeg. "
                                         "Install it with your package manager and try again.")
             return
+        slow = [p for p in paths if not videorotate.lossless(p)]
+        if slow:
+            names = ", ".join(os.path.basename(p) for p in slow[:3]) + (" …" if len(slow) > 3 else "")
+            if QMessageBox.question(
+                    self, "Rotate video",
+                    "%s can't be turned without re-encoding: AVI, WMV and similar files have "
+                    "no rotation setting.\n\nCaracal can make a turned copy as MP4 (high "
+                    "quality H.264) next to the original, which stays as it is. That takes a "
+                    "while for long videos.\n\nMake the turned cop%s?"
+                    % (names, "y" if len(slow) == 1 else "ies"),
+                    QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Yes) != QMessageBox.Yes:
+                paths = [p for p in paths if videorotate.lossless(p)]
+                if not paths:
+                    return
         n = len(paths)
         self.status.setText("Turning %d video%s…" % (n, "" if n == 1 else "s"))
 
         def done(res, err):
             if not shiboken6.isValid(self):
                 return
-            made, errors = res if res else ([], [str(err)])
+            made, errors, copies = res if res else ([], [str(err)], [])
+            for c in copies:
+                self.undo_stack.append({"kind": "create", "path": c})
+            if copies:
+                QTimer.singleShot(400, self, lambda: self.select_paths(copies))
             self.status.setText("Turned %d video%s.%s" % (
                 len(made), "" if len(made) == 1 else "s",
                 (" %d couldn't be done." % len(errors)) if errors else ""))

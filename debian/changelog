@@ -1,3 +1,9 @@
+caracal (10.7) unstable; urgency=medium
+
+  * Rotate AVI/WMV and similar videos by making a re-encoded MP4 copy.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Thu, 24 Dec 2026 15:00:00 +0000
+
 caracal (10.6) unstable; urgency=medium
 
   * Windows: App icon also sets the Start menu/desktop/pinned shortcuts;

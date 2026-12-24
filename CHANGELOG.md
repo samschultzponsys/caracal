@@ -2,6 +2,14 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [10.7] - 2026-12-24
+
+- **Rotate AVI, WMV and other older videos too** (FLV, MPG, TS, VOB, OGV…). These files
+  have no rotation setting, so they can't be turned losslessly: after asking, Caracal makes
+  a turned copy as MP4 (high quality H.264, audio kept) named "… (turned).mp4" next to the
+  original, which stays as it is. MP4, MOV, MKV and WebM still turn in place, losslessly,
+  in seconds.
+
 ## [10.6] - 2026-12-24
 
 - **Windows: the pinned taskbar icon follows your App icon choice**, also while Caracal is

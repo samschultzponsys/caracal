@@ -14,6 +14,16 @@ Working notes for the next session. Newest first.
 
 
 
+
+## 2026-12-24 — v10.7: rotate AVI/WMV via re-encoded MP4 copy
+
+videorotate.REENCODE (avi, wmv, asf, flv, mpg, mpeg, ts, mts, m2ts, vob, ogv, divx): no
+display matrix in those containers → reencode(): ffmpeg transpose (1 right, 2 left,
+hflip,vflip 180), libx264 CRF 18 (mpeg4 -q:v 2 if no x264), AAC 192k, faststart, into
+"name (turned).mp4" (numbered), original kept, copy put on the undo stack and selected.
+window.rotate_videos asks first for these. run_many now returns (done, errors, copies).
+Tested with real AVI and WMV (with audio) files.
+
 ## 2026-12-24 — v10.6: Windows shortcut icon, video rotation
 
 - caracal/win/shortcuts.py: App icon choice → IconLocation of Caracal's own .lnk files

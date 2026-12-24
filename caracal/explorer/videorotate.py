@@ -11,11 +11,68 @@ import subprocess
 from functools import lru_cache
 
 EXTS = {"mp4", "m4v", "mov", "3gp", "mkv", "webm"}
+# containers with no rotation setting: turned by re-encoding into an MP4 copy
+REENCODE = {"avi", "wmv", "asf", "flv", "mpg", "mpeg", "ts", "mts", "m2ts", "vob", "ogv", "divx"}
 _NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 
+def _x(path):
+    return os.path.splitext(path)[1].lower().lstrip(".")
+
+
 def is_rotatable(path):
-    return os.path.splitext(path)[1].lower().lstrip(".") in EXTS and not os.path.isdir(path)
+    return _x(path) in EXTS | REENCODE and not os.path.isdir(path)
+
+
+def lossless(path):
+    """Can it be turned without re-encoding (just its rotation setting)?"""
+    return _x(path) in EXTS
+
+
+def copy_path(path):
+    """Where the re-encoded turned copy goes: "name (turned).mp4", numbered if taken."""
+    base = os.path.splitext(path)[0] + " (turned)"
+    p, n = base + ".mp4", 2
+    while os.path.exists(p):
+        p, n = "%s %d.mp4" % (base, n), n + 1
+    return p
+
+
+def reencode_command(exe, src, dst, clockwise, encoders=()):
+    """ffmpeg command that turns src into an MP4 copy (H.264, high quality)."""
+    vf = {90: "transpose=1", -90: "transpose=2", 180: "hflip,vflip"}[clockwise]
+    video = ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p"] \
+        if "libx264" in encoders or not encoders else ["-c:v", "mpeg4", "-q:v", "2"]
+    return [exe, "-hide_banner", "-loglevel", "error", "-y", "-i", src, "-map", "0:v:0",
+            "-map", "0:a?", "-vf", vf] + video + ["-c:a", "aac", "-b:a", "192k",
+                                                   "-movflags", "+faststart",
+                                                   "-map_metadata", "0", dst]
+
+
+def reencode(path, clockwise):
+    """AVI, WMV and the like: a turned MP4 copy next to the original. Returns its path."""
+    exe = ffmpeg()
+    if not exe:
+        raise RuntimeError("ffmpeg isn't installed")
+    from caracal import convert
+    dst = copy_path(path)
+    tmp = os.path.splitext(dst)[0] + ".caracal-rotating.mp4"
+    try:
+        r = subprocess.run(reencode_command(exe, path, tmp, clockwise,
+                                            convert.ffmpeg_encoders()),
+                           capture_output=True, text=True, timeout=6 * 3600,
+                           creationflags=_NO_WINDOW)
+        if r.returncode != 0 or not os.path.isfile(tmp) or os.path.getsize(tmp) == 0:
+            err = (r.stderr or "").strip()
+            raise RuntimeError(err.splitlines()[-1] if err else "ffmpeg failed")
+        os.replace(tmp, dst)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+    return dst
 
 
 def ffmpeg():
@@ -115,11 +172,15 @@ def rotate(path, clockwise):
 
 
 def run_many(paths, clockwise):
-    done, errors = [], []
+    """(turned, errors, copies made)."""
+    done, errors, copies = [], [], []
     for p in paths:
         try:
-            rotate(p, clockwise)
+            if lossless(p):
+                rotate(p, clockwise)
+            else:
+                copies.append(reencode(p, clockwise))
             done.append(p)
         except Exception as e:      # noqa: BLE001 - shown to the user
             errors.append("%s: %s" % (os.path.basename(p), e))
-    return done, errors
+    return done, errors, copies

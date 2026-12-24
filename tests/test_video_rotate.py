@@ -84,3 +84,22 @@ class ShortcutIconTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg")
+class ReencodeTest(unittest.TestCase):
+    def test_avi_gets_a_turned_mp4_copy(self):
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "old.avi")
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+                        "testsrc=size=160x90:rate=5", "-t", "1", "-c:v", "mpeg4", p], check=True)
+        self.assertFalse(videorotate.lossless(p))
+        done, errors, copies = videorotate.run_many([p], 90)
+        self.assertEqual(errors, [])
+        self.assertEqual(copies, [os.path.join(d, "old (turned).mp4")])
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0",
+                              "-show_entries", "stream=width,height", "-of", "csv=p=0",
+                              copies[0]], capture_output=True, text=True).stdout.strip()
+        self.assertEqual(out, "90,160")                 # really turned
+        self.assertTrue(os.path.exists(p))              # original kept
+        self.assertEqual(videorotate.copy_path(p), os.path.join(d, "old (turned) 2.mp4"))
