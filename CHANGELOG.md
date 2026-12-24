@@ -2,6 +2,20 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [10.6] - 2026-12-24
+
+- **Windows: the pinned taskbar icon follows your App icon choice**, also while Caracal is
+  closed. Preferences → Appearance → App icon now sets Caracal's Start menu, desktop and
+  pinned taskbar shortcuts too, and there's a new choice, **"File Explorer's icon"**, so a
+  pinned Caracal looks just like File Explorer. Your own images (Custom image…) work too.
+  It's set again after each update. Windows can take a moment (or a sign-out) to redraw
+  icons it has cached.
+- **Rotate videos** (Windows and Linux): right-click videos → Video → Rotate right / left /
+  180°. Lossless and quick: only the video's rotation setting changes, nothing is
+  re-encoded, so even big videos turn in seconds. Works for MP4, MOV, M4V, 3GP, MKV and
+  WebM. Needs ffmpeg; Caracal offers to install it (winget on Windows, your package manager
+  on Linux).
+
 ## [10.5] - 2026-12-24
 
 - **Fixed: Downloads (and other big folders) froze for several seconds on Windows** while

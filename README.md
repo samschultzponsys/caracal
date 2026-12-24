@@ -308,6 +308,9 @@ in the tray menu and under Network in Explorer.
   resumes** it. Space over a **hover preview** opens that video at the same spot. The
   preview is its own window: the Explorer behind it stays usable.
   Works in the Open/Save dialog too.
+- **Rotate videos:** right-click → Video → Rotate right / left / 180° (lossless, ffmpeg).
+- **Windows taskbar icon:** Preferences → Appearance → App icon also sets the pinned
+  taskbar / Start menu shortcuts; "File Explorer's icon" makes Caracal look like Explorer.
 - **Right-click → Print** (Windows and Linux): the system print dialog, then Windows
   prints with the file's own app (like File Explorer) and Linux through CUPS (PDFs, text,
   pictures) or LibreOffice (office documents).

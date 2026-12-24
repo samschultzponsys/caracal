@@ -13,6 +13,25 @@ Working notes for the next session. Newest first.
 
 
 
+
+## 2026-12-24 — v10.6: Windows shortcut icon, video rotation
+
+- caracal/win/shortcuts.py: App icon choice → IconLocation of Caracal's own .lnk files
+  (Start menu, User Pinned\TaskBar and \StartMenu, desktop, public desktop; TargetPath
+  *\Caracal.exe and not --edit) via PowerShell WScript.Shell, then SHChangeNotify +
+  `ie4uinit -show`. "explorer" → %WINDIR%\explorer.exe,0; caracal → Caracal.exe,0; other
+  choices saved as %LOCALAPPDATA%\Caracal\app-icon.ico. sync() runs only when choice /
+  custom file / exe / version changed (win/shortcut_icon), so after updates (the installer
+  recreates the Start menu shortcut) and never for people on the default icon. Called from
+  icons.apply_app_icon (startup in win/app.py and Preferences OK). New APP_ICON_CHOICES
+  entry "explorer" on Windows only. Verified on the runner (diagnose: "shortcut icons:
+  Caracal icon: C:\Windows\explorer.exe,0 | Notepad icon: ,0").
+- caracal/explorer/videorotate.py (features/video_rotate): ffmpeg -display_rotation:v:0
+  <ccw> -c copy (ffmpeg ≥ 6.1; older: rotate tag), rotation read with ffprobe
+  (side_data rotation, old rotate tag) and added up; temp file then os.replace. Qt's
+  preview honours the display matrix (checked: 320×180 → 180×320 frames). Missing ffmpeg
+  → convertui.install_then(["ffmpeg"]). Tests: tests/test_video_rotate.py (real ffmpeg).
+
 ## 2026-12-24 — v10.5: no more ranged dataChanged over whole folders
 
 Sam's 10.4 hang (8 s, Downloads on Windows): main thread in _own_icons_redraw →
