@@ -31,7 +31,8 @@ APP_ICON_CHOICES = (("caracal", "Caracal (cat-eared network folder)"),
                     ("folder", "Folder"),
                     ("folder-cat", "Folder with cat ears"),
                     ("theme", "From my theme (theme pack or icon theme)"),
-                    ("custom", "Custom image…"))
+                    ("custom", "Custom image…")) + (
+    (("explorer", "File Explorer's icon"),) if os.name == "nt" else ())
 DESKTOP_IDS = (APP_ID, APP_ID + ".Explorer", APP_ID + ".Notepad")
 OVERRIDE_MARK = "X-Caracal-Icon-Override=true"
 
@@ -74,6 +75,10 @@ def icon_for_choice(choice, custom_file=""):
             if not icon.isNull():
                 return icon
         return None
+    if choice == "explorer" and os.name == "nt":
+        from caracal.win import look, shortcuts
+        icon = look.path_icon(shortcuts.EXPLORER_ICON[0])
+        return icon if icon is not None and not icon.isNull() else None
     if choice == "custom" and custom_file and os.path.isfile(custom_file):
         icon = QIcon(custom_file)
         return None if icon.isNull() else icon
@@ -174,7 +179,14 @@ def apply_app_icon(settings=None):
     icon = app_icon(s)
     if app is not None:
         app.setWindowIcon(icon)
-    if os.name == "nt":            # no desktop entries on Windows: the window icon is it
+    if os.name == "nt":
+        # no desktop entries on Windows: the window icon, plus Caracal's shortcuts (the
+        # taskbar shows a pinned app with its shortcut's icon while it isn't open)
+        try:
+            from caracal.win import shortcuts
+            shortcuts.sync(s, app_icon_choice(s), icon, str(s.value("app_icon_file", "") or ""))
+        except Exception:
+            pass
         return icon
     choice = app_icon_choice(s)
     apps = _user_apps_dir()

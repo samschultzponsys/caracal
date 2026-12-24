@@ -2372,6 +2372,45 @@ class ExplorerWindow(QMainWindow):
             for key, label in (("jpg", "JPEG"), ("png", "PNG"), ("webp", "WebP")):
                 cv.addAction(label, lambda k=key: self.picture_action("convert", pics, k))
 
+    def _video_menu(self, m, paths):
+        """Right-click videos → Video → Rotate (lossless, ffmpeg)."""
+        from caracal.explorer import videorotate
+        vids = [p for p in paths if videorotate.is_rotatable(p) and not fsinfo.is_unresponsive(p)]
+        if not vids or not features.on("features/video_rotate") or self.in_trash():
+            return
+        sub = m.addMenu("Video")
+        sub.addAction("Rotate right", lambda: self.rotate_videos(vids, 90))
+        sub.addAction("Rotate left", lambda: self.rotate_videos(vids, -90))
+        sub.addAction("Rotate 180°", lambda: self.rotate_videos(vids, 180))
+
+    def rotate_videos(self, paths, clockwise):
+        from caracal.explorer import videorotate
+        if not videorotate.ffmpeg():
+            from caracal.explorer import convertui
+            if os.name == "nt" or os.path.exists(convertui._helper_path()):
+                convertui.install_then(self, ["ffmpeg"],
+                                       lambda: self.rotate_videos(paths, clockwise))
+            else:
+                QMessageBox.information(self, "Rotate video", "Turning videos needs ffmpeg. "
+                                        "Install it with your package manager and try again.")
+            return
+        n = len(paths)
+        self.status.setText("Turning %d video%s…" % (n, "" if n == 1 else "s"))
+
+        def done(res, err):
+            if not shiboken6.isValid(self):
+                return
+            made, errors = res if res else ([], [str(err)])
+            self.status.setText("Turned %d video%s.%s" % (
+                len(made), "" if len(made) == 1 else "s",
+                (" %d couldn't be done." % len(errors)) if errors else ""))
+            if errors:
+                QMessageBox.warning(self, "Rotate video", "\n".join(errors[:10]))
+            for p in made:
+                self.model._thumbs.pop(p, None)
+            self.refresh()
+        run_async(self, lambda: videorotate.run_many(paths, clockwise), done)
+
     def picture_action(self, action, paths, arg):
         from caracal.explorer import pictures
         fn = {"rotate": pictures.rotate, "resize": pictures.resize, "convert": pictures.convert}[action]
@@ -3684,6 +3723,7 @@ class ExplorerWindow(QMainWindow):
             m.addAction(t.icon("cut"), "Move to other side", lambda: self.to_other_side("move"))
         m.addAction("Copy as path", self.copy_path)
         self._picture_menu(m, paths)
+        self._video_menu(m, paths)
         if features.on("features/convert_menu") and not self.in_trash():
             from caracal.explorer import convertui
             convertui.fill(self, m, paths)

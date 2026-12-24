@@ -124,8 +124,8 @@ def main(argv=None):
     crash_ui.install_excepthook()
     from caracal import hangwatch
     hangwatch.start()          # a freeze leaves a report of where it was stuck
-    from caracal.icons import app_icon
-    app.setWindowIcon(app_icon())
+    from caracal.icons import apply_app_icon
+    apply_app_icon()        # window icon; after an update also the shortcuts' icon again
     from caracal.win import shell
     try:
         shell.refresh_registrations()       # after an update: point the switches at us

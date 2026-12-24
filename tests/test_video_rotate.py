@@ -1,0 +1,86 @@
+# Copyright 2026 Spazcat Enterprises
+# SPDX-License-Identifier: Apache-2.0
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+from caracal.explorer import videorotate
+
+
+class CommandTest(unittest.TestCase):
+    def test_normalize_and_command(self):
+        self.assertEqual(videorotate.normalize(-90 - 90), 180)
+        self.assertEqual(videorotate.normalize(270), -90)
+        cmd = videorotate.command("ffmpeg", "a.mp4", "b.mp4", -90)
+        self.assertIn("-display_rotation:v:0", cmd)
+        self.assertIn("copy", cmd)                      # lossless: streams copied
+        old = videorotate.command("ffmpeg", "a.mp4", "b.mp4", -90, display_rotation=False)
+        self.assertIn("rotate=90", old)
+
+    def test_only_videos(self):
+        self.assertTrue(videorotate.is_rotatable("/x/clip.MP4"))
+        self.assertFalse(videorotate.is_rotatable("/x/song.mp3"))
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg")
+class RealRotateTest(unittest.TestCase):
+    def test_rotations_add_up_and_stay_lossless(self):
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "clip.mp4")
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+                        "testsrc=size=160x90:rate=5", "-t", "1", "-pix_fmt", "yuv420p", p],
+                       check=True)
+        size = os.path.getsize(p)
+        videorotate.rotate(p, 90)
+        self.assertEqual(videorotate.current_rotation(p), -90)
+        videorotate.rotate(p, 90)
+        self.assertEqual(abs(videorotate.current_rotation(p)), 180)
+        videorotate.rotate(p, 180)
+        self.assertEqual(videorotate.current_rotation(p), 0)
+        self.assertLess(abs(os.path.getsize(p) - size), 2000)     # not re-encoded
+        self.assertEqual(os.listdir(d), ["clip.mp4"])              # no temp file left
+
+
+class ShortcutIconTest(unittest.TestCase):
+    def test_script_and_sync(self):
+        from caracal.win import shortcuts
+        s = shortcuts.script(("C:\\Windows\\explorer.exe", 0), ["C:\\Users\\a b\\Desktop"])
+        self.assertIn("'C:\\Windows\\explorer.exe,0'", s)
+        self.assertIn("--edit", s)                      # Notepad's shortcut is left alone
+        self.assertIn("'C:\\Users\\a b\\Desktop'", s)
+
+        class S(dict):
+            def value(self, k, d=None):
+                return self.get(k, d)
+
+            def setValue(self, k, v):
+                self[k] = v
+        st = S()
+        started = []
+        orig_os = shortcuts.os.name
+        try:
+            shortcuts.os.name = "nt"
+            shortcuts.icon_location = lambda c, i=None: ("x", 0)
+            import threading
+            real = threading.Thread
+            threading.Thread = lambda target, args, daemon: type(
+                "T", (), {"start": lambda self: started.append(args)})()
+            try:
+                self.assertFalse(shortcuts.sync(st, "caracal"))     # never changed: nothing
+                self.assertTrue(shortcuts.sync(st, "explorer"))
+                self.assertFalse(shortcuts.sync(st, "explorer"))    # already done
+                self.assertTrue(shortcuts.sync(st, "caracal"))      # back to Caracal's own
+                self.assertEqual(st["win/shortcut_icon"], "")
+            finally:
+                threading.Thread = real
+        finally:
+            shortcuts.os.name = orig_os
+            import importlib
+            importlib.reload(shortcuts)
+        self.assertEqual(len(started), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

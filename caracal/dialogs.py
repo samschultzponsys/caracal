@@ -1125,7 +1125,12 @@ class PreferencesDialog(QDialog):
             app_icons.app_icon_choice(self.settings))))
         self.x_app_icon.setToolTip("Caracal's icon in the taskbar, app menu and window titles. "
                                    "\"From my theme\" uses the File Explorer icon from a theme "
-                                   "pack you imported (or your icon theme's file manager icon).")
+                                   "pack you imported (or your icon theme's file manager icon)."
+                                   + (" On Windows it's also set on Caracal's Start menu, desktop "
+                                      "and pinned taskbar shortcuts, so a pinned Caracal looks "
+                                      "the same while it's closed (\"File Explorer's icon\" "
+                                      "makes it look like File Explorer)."
+                                      if os.name == "nt" else ""))
         self.x_app_icon.activated.connect(self._app_icon_picked)
         af.addRow("Theme:", self.x_theme)
         af.addRow("App icon:", self.x_app_icon)

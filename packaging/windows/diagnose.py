@@ -326,6 +326,29 @@ def main():
         shot("explorer-dark")
     except Exception as e:
         say("dark failed:", repr(e))
+    # App icon → File Explorer's icon: Caracal's shortcuts follow, Notepad's doesn't
+    try:
+        import subprocess as sp
+        import tempfile as tf
+        from caracal.win import shortcuts
+        sd = tf.mkdtemp(prefix="caracal-lnk-")
+        exe = sys.executable
+        mk = ("$ws = New-Object -ComObject WScript.Shell; "
+              "$a = $ws.CreateShortcut('{d}\\Caracal.lnk'); $a.TargetPath = '{e}'; $a.Save(); "
+              "$b = $ws.CreateShortcut('{d}\\Notepad.lnk'); $b.TargetPath = '{e}'; "
+              "$b.Arguments = '--edit'; $b.Save()").format(d=sd, e=exe)
+        sp.run(["powershell", "-NoProfile", "-Command", mk], capture_output=True, timeout=60)
+        shortcuts.shortcut_dirs = lambda: [sd]
+        shortcuts.apply(shortcuts.EXPLORER_ICON)
+        rd = ("$ws = New-Object -ComObject WScript.Shell; foreach ($n in 'Caracal','Notepad') "
+              "{{ $s = $ws.CreateShortcut('{d}\\' + $n + '.lnk'); "
+              "Write-Output ($n + ' icon: ' + $s.IconLocation) }}").format(d=sd)
+        out = sp.run(["powershell", "-NoProfile", "-Command", rd], capture_output=True,
+                     text=True, timeout=60).stdout
+        say("shortcut icons:", out.strip().replace("\n", " | "))
+    except Exception:
+        import traceback
+        say("shortcut icons failed:", traceback.format_exc())
     say("done")
     os._exit(0)
 
