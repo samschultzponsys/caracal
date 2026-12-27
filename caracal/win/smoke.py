@@ -239,6 +239,61 @@ def run():
             say("     update check: %s" % (err or "ok, latest %s" % (rel or {}).get("version")))
         step("update check over HTTPS", update_check)
 
+        def volume_boost():
+            """Over 100 %: quick look takes the player's sound as it plays (Booster). Says
+            which media backend the build has and whether any sound reached it."""
+            import glob
+            import math
+            import struct
+            import tempfile
+            import wave
+            from PySide6.QtCore import QUrl
+            from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+            from caracal.explorer import quicklook
+            import PySide6
+            base = os.path.dirname(PySide6.__file__)
+            plugins = sorted(os.path.basename(f) for f in
+                             glob.glob(os.path.join(base, "**", "multimedia", "*.dll"),
+                                       recursive=True))
+            ffdlls = sorted(os.path.basename(f) for f in
+                            glob.glob(os.path.join(base, "av*.dll")) +
+                            glob.glob(os.path.join(base, "sw*.dll")))
+            say("     media plugins %s, ffmpeg dlls %s, QT_MEDIA_BACKEND=%r" % (
+                plugins, ffdlls, os.environ.get("QT_MEDIA_BACKEND")))
+            path = os.path.join(tempfile.mkdtemp(), "tone.wav")
+            with wave.open(path, "wb") as wf:
+                wf.setnchannels(2)
+                wf.setsampwidth(2)
+                wf.setframerate(44100)
+                wf.writeframes(b"".join(struct.pack("<hh", v, v) for v in (
+                    int(8000 * math.sin(i / 44100 * 2 * math.pi * 440))
+                    for i in range(44100 * 4))))
+            pl = QMediaPlayer()
+            pl.setAudioOutput(QAudioOutput(pl))
+            got = []
+            try:
+                b = quicklook.Booster(pl)
+                say("     boost format %d Hz x%d %s" % (b.fmt.sampleRate(), b.fmt.channelCount(),
+                                                       b.kind))
+                out = b.out
+            except Exception as exc:  # noqa: BLE001 - no sound card on the runner
+                from PySide6.QtMultimedia import QAudioBufferOutput
+                say("     no boost sink (%s): checking the player alone" % exc)
+                b, out = None, QAudioBufferOutput(pl)
+            out.audioBufferReceived.connect(lambda buf: got.append(buf.byteCount()))
+            pl.setAudioOutput(None)
+            pl.setAudioBufferOutput(out)
+            pl.setSource(QUrl.fromLocalFile(path))
+            pl.play()
+            for _ in range(12):
+                spin(250)
+            say("     boost: %d sound buffers in 3 s (%s, state %s)" % (
+                len(got), pl.errorString() or "no error", pl.playbackState()))
+            pl.stop()
+            if b is not None:
+                b.stop()
+        step("volume boost (sound past 100 %)", volume_boost)
+
     def shell_switches():
         from caracal.win import shell
         if sys.platform != "win32":
