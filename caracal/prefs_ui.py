@@ -784,3 +784,107 @@ class ShortcutEditor(QWidget):
         from caracal import shortcuts
         for cid, seqs in self.mapping().items():
             shortcuts.set_keys(self.settings, cid, seqs)
+
+
+class ShortcutsPage:
+    """Preferences → Desktop & Start menu: This PC, Downloads, Trash and other folders as
+    desktop icons and start-menu entries that open in Caracal (Linux), or buttons to
+    Windows' own settings for the same."""
+
+    def __init__(self, settings, dialog):
+        from PySide6.QtWidgets import QComboBox, QGridLayout, QPushButton
+        from caracal import compat, launchers as shortcuts
+        self.settings, self.dialog = settings, dialog
+        self.parts = []
+        if compat.WINDOWS:
+            row = QWidget()
+            lay = QVBoxLayout(row)
+            lay.setContentsMargins(0, 0, 0, 0)
+            b1 = QPushButton("Desktop icon settings…")
+            b1.setToolTip("This PC, Recycle Bin, your user folder and Network on the desktop.")
+            b1.clicked.connect(lambda: shortcuts.windows_settings("desktop"))
+            b2 = QPushButton("Start menu folders…")
+            b2.setToolTip("Downloads, Documents, File Explorer and more next to Start's "
+                          "power button.")
+            b2.clicked.connect(lambda: shortcuts.windows_settings("start"))
+            lay.addWidget(b1)
+            lay.addWidget(b2)
+            self.parts = [group("Desktop & Start menu", [(None, row)],
+                                "Windows keeps these itself: tick This PC, Recycle Bin and the "
+                                "rest in its own settings.")]
+            self.boxes = None
+            return
+        want = shortcuts.wanted(settings)
+        self._start = want
+        grid_w = QWidget()
+        grid = QGridLayout(grid_w)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(24)
+        for col, text in enumerate(("Shortcut", "On the desktop", "In the start menu")):
+            h = QLabel("<b>%s</b>" % text)
+            grid.addWidget(h, 0, col)
+        self.boxes = {}
+        for row, key in enumerate(shortcuts.ORDER, start=1):
+            name = shortcuts.SHORTCUTS[key][0]
+            grid.addWidget(QLabel(name), row, 0)
+            d = QCheckBox("Show")
+            d.setChecked(want["desktop"][key])
+            d.setToolTip("An icon on the desktop that opens %s in Caracal." % name)
+            m = QCheckBox("Show")
+            m.setChecked(want["menu"][key])
+            m.setToolTip("%s in the start menu (in Folders, or System without it). "
+                         "Right-click it there → Add to Favorites to pin it." % name)
+            grid.addWidget(d, row, 1)
+            grid.addWidget(m, row, 2)
+            self.boxes[key] = (d, m)
+        self.category = QCheckBox("Add a “Folders” category to the start menu")
+        self.category.setChecked(want["category"])
+        self.category.setToolTip("Groups the start-menu shortcuts under Folders in the "
+                                 "start menu's sidebar.")
+        self.icons = QComboBox()
+        self.icons.addItem("Same as Caracal's Explorer icons", "")
+        try:
+            from caracal.explorer import theme as xtheme
+            for folder, name in xtheme.list_icon_themes():
+                self.icons.addItem(name if name == folder else "%s (%s)" % (name, folder),
+                                   folder)
+        except Exception:
+            pass
+        self.icons.setCurrentIndex(max(0, self.icons.findData(want["icons"])))
+        self.icons.setToolTip("Pick a Windows-style icon pack (e.g. Win11 or Windows 10 from "
+                              "System Settings → Icons → Get New…) for the Windows look. "
+                              "Your own pictures from Explorer → Icons win.")
+        self.parts = [
+            group("Shortcuts that open in Caracal", [(None, grid_w)],
+                  "Like a fresh Windows install. Untick one to take it away again."),
+            group("Start menu", [(None, self.category), ("Icons:", self.icons)],
+                  "To put a folder in the start menu's Favorites: right-click it in the start "
+                  "menu → Add to Favorites (KDE doesn't let apps do this for you). Right-click "
+                  "Caracal in the taskbar or start menu for This PC, Home, Downloads, "
+                  "Documents and Trash."),
+        ]
+
+    def save(self):
+        if self.boxes is None:
+            return
+        from caracal import launchers as shortcuts
+        s = self.settings
+        now = {"desktop": {k: d.isChecked() for k, (d, _m) in self.boxes.items()},
+               "menu": {k: m.isChecked() for k, (_d, m) in self.boxes.items()},
+               "category": self.category.isChecked(), "icons": self.icons.currentData() or ""}
+        if now == self._start and not shortcuts.configured(s):
+            return            # never touched: Caracal adds nothing to the desktop by itself
+        for key, (d, m) in self.boxes.items():
+            s.setValue("shortcuts/desktop_" + key, d.isChecked())
+            s.setValue("shortcuts/menu_" + key, m.isChecked())
+        s.setValue("shortcuts/menu_category", self.category.isChecked())
+        s.setValue("shortcuts/icons", self.icons.currentData() or "")
+        s.setValue("shortcuts/configured", True)
+        try:
+            _changed, errors = shortcuts.apply(s)
+        except Exception as exc:        # never let a desktop file stop Preferences saving
+            errors = [str(exc)]
+        if errors:
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.warning(self.dialog, "Desktop & Start menu",
+                                "Some shortcuts couldn't be written:\n" + "\n".join(errors))

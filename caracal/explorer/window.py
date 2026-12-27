@@ -961,6 +961,8 @@ class ExplorerWindow(QMainWindow):
     def _label(self, loc):
         """Tab/window name: a drive's own name at its top folder ("Spazcat Drive", not the
         folder it's mounted on, "SpazcatDrive2"), else the folder's name."""
+        if loc in (TRASH, "trash:"):
+            return self.nav.label("trash") if hasattr(self, "nav") else "Trash"
         if features.on("features/crumb_drive_names") and loc not in PSEUDO:
             try:
                 root = self.address._root_for(loc)

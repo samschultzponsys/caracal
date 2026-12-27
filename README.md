@@ -49,6 +49,13 @@ read-only.
   the pop-ups themselves carry the same button plus **Open** / **All notifications**
   (needs `notify-send` from libnotify 0.7.10+), and warnings stay on screen until you close
   them (Preferences → General → "Keep warning pop-ups on screen until I close them").
+- **Desktop & Start menu (11.0):** Preferences → Desktop & Start menu puts This PC, Home,
+  Downloads, Documents, Pictures, Music, Videos, Trash and Network on the desktop and/or in
+  the start menu (in a **Folders** category), opening in Caracal. They use Caracal's
+  Explorer icons or an icon pack you pick (a Windows-style pack gives the Windows look).
+  Right-click one in the start menu → Add to Favorites to pin it to the first page.
+  Right-click Caracal in the taskbar or start menu for a folder list. On Windows, the page
+  opens Windows' own Desktop icon and Start folder settings.
 - Command line: `caracal --list`, `--connect`, `--disconnect`, `--connect-all`,
   `--disconnect-all`.
 - Connect, disconnect, edit, remove and open drives; status refreshes live.
@@ -184,6 +191,7 @@ pointing at the new version, and starts Caracal again.
 | Icons and type names | your desktop's icon theme | File Explorer's icons and type names (Windows 11 style, your accent colour) |
 | Drag files to other apps | ✓ | ✓ (the same drag data as File Explorer) |
 | System tray, notifications, start at login, single instance | ✓ | ✓ |
+| Desktop icons and start-menu folders (This PC, Downloads, Trash…) | ✓ (Caracal's own launchers, Folders category, right-click list) | Windows' own settings (the page opens them) |
 | Notification center (🔔) with a button for each suggested step | ✓ (pop-ups have the buttons too) | ✓ (tray balloons; click opens the center) |
 | In-app updates | `dnf` / `apt` through the helper | the installer, run quietly |
 | Going back to the previous version | ✓ | — (run an older setup from Releases) |

@@ -2,6 +2,25 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [11.0] - 2026-12-27
+
+- **Desktop icons like Windows (Linux):** Preferences → **Desktop & Start menu** puts
+  This PC, your home folder, Downloads, Documents, Pictures, Music, Videos, Trash and
+  Network on the desktop. Tick the ones you want; they open in Caracal, and unticking takes
+  them away again.
+- **Folders in the start menu:** the same shortcuts in the start menu, in a new
+  **Folders** category. To pin one to Favorites (the first page), right-click it → **Add
+  to Favorites**. KDE doesn't let apps pin Favorites themselves.
+- **Right-click Caracal** in the taskbar or start menu for This PC, Home, Downloads,
+  Documents and Trash.
+- **Windows-style icons:** the shortcuts use Caracal's Explorer icon theme, or any icon
+  pack you pick on that page. For the Windows look, install a Windows-style pack (System
+  Settings → Icons → Get New…, search "Win11") and pick it. Your own pictures from
+  Settings → Explorer → Icons win.
+- On Windows, the page has buttons to Windows' own Desktop icon settings and Start
+  folders.
+- The Trash's tab and window title now say "Trash" instead of "files".
+
 ## [10.9] - 2026-12-27
 
 - Fixed (Linux): items in the Trash that said "Permission denied" when deleted. Folders

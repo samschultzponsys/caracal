@@ -34,6 +34,24 @@ class PrefsTest(unittest.TestCase):
         app.processEvents()
         return d
 
+    def test_desktop_page_saves_only_when_touched(self):
+        from unittest import mock
+        from caracal import launchers as shortcuts
+        with mock.patch.object(shortcuts, "apply", return_value=(False, [])) as ap:
+            d = self._dialog()
+            self.assertIn("Desktop & Start menu", [t for t, _i, _r in d.pages.pages])
+            page = d.shortcuts_page
+            if page.boxes is None:          # Windows: buttons to Windows' own settings
+                return
+            page.save()
+            ap.assert_not_called()          # nothing ticked differently: nothing written
+            page.boxes["documents"][0].setChecked(True)
+            page.save()
+            ap.assert_called_once()
+            self.assertTrue(shortcuts.wanted(self.s)["desktop"]["documents"])
+            self.assertTrue(shortcuts.configured(self.s))
+            d.close()
+
     def test_search_filters_pages(self):
         d = self._dialog()
         pages = d.pages

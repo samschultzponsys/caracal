@@ -210,6 +210,7 @@ def main(argv=None):
     from caracal.explorer import fm1
     fm1.maybe_serve(win)
     _apply_defaults(win)
+    _sync_shortcuts(win.settings)
 
     def handle(msg):
         if msg == "edit" or msg.startswith("edit\t"):
@@ -263,6 +264,21 @@ def _safe_mode_failed(crash_ui, starts, text):
             release_instance_lock()
             crash_ui.relaunch()
     return ""
+
+
+def _sync_shortcuts(settings):
+    """Keep desktop / start-menu shortcuts current (icon theme changed, Caracal moved),
+    a moment after start. Only once the user has saved Preferences → Desktop & Start menu."""
+    from PySide6.QtCore import QTimer
+    from caracal import launchers as shortcuts
+
+    def run():
+        try:
+            if shortcuts.configured(settings):
+                shortcuts.apply(settings)
+        except Exception:
+            pass
+    QTimer.singleShot(8000, run)
 
 
 def _apply_defaults(win):

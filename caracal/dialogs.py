@@ -1301,6 +1301,8 @@ class PreferencesDialog(QDialog):
                            "Record keys…. Separate several keys with “;”; leave it empty to turn "
                            "a command's keys off. Your changes apply while Features → Mouse and "
                            "keyboard → Use my keyboard shortcuts is on.")])
+        self.shortcuts_page = prefs_ui.ShortcutsPage(self.settings, self)
+        tabs.add_page("Desktop & Start menu", "user-desktop", self.shortcuts_page.parts)
         self.backup = prefs_ui.BackupPage(self.settings, self)
         tabs.add_page("Backup and sync", "document-save", self.backup.parts)
 
@@ -1506,6 +1508,7 @@ class PreferencesDialog(QDialog):
         from caracal import prefs_ui
         prefs_ui.save_features(s, self.feature_boxes)
         self.backup.save()
+        self.shortcuts_page.save()
         for key, e in self.x_labels.items():
             s.setValue("explorer/label_" + key, e.text().strip())
         if self.x_default.isChecked() != fm1.is_default():

@@ -40,10 +40,35 @@ def explorer_args(argv):
     if not rest:
         return ""
     target = rest[0]
+    if target.startswith("caracal:") or target == "trash:":
+        return target                     # This PC, Network, Quick access, the Trash
+    if target.startswith("xdg:"):         # xdg:DOWNLOAD → your Downloads folder, wherever
+        return xdg_dir(target[4:])
     if target.startswith("file://"):
         from urllib.parse import unquote, urlparse
         target = unquote(urlparse(target).path)
     return os.path.abspath(os.path.expanduser(target))
+
+
+def xdg_dir(key):
+    """A user folder by its XDG key (DESKTOP, DOWNLOAD, DOCUMENTS, MUSIC, PICTURES, VIDEOS)
+    from ~/.config/user-dirs.dirs; the usual English name in your home folder if unset."""
+    import re
+    home = os.path.expanduser("~")
+    key = key.upper()
+    cfg = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"),
+                       "user-dirs.dirs")
+    try:
+        with open(cfg, encoding="utf-8") as fh:
+            for line in fh:
+                m = re.match(r'^XDG_(\w+)_DIR="(.*)"', line.strip())
+                if m and m.group(1) == key:
+                    return os.path.abspath(m.group(2).replace("$HOME", home))
+    except OSError:
+        pass
+    names = {"DESKTOP": "Desktop", "DOWNLOAD": "Downloads", "DOCUMENTS": "Documents",
+             "MUSIC": "Music", "PICTURES": "Pictures", "VIDEOS": "Videos"}
+    return os.path.join(home, names.get(key, "")) if key in names else home
 
 
 def edit_args(argv):

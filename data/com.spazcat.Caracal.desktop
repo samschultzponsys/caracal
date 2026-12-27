@@ -9,9 +9,34 @@ Terminal=false
 Categories=Qt;System;Network;FileTools;
 Keywords=smb;cifs;nfs;samba;network;drive;share;mount;
 StartupWMClass=caracal
-Actions=search;
+Actions=thispc;home;downloads;documents;trash;search;
 
 [Desktop Action search]
 Name=Search network drives
 Icon=system-search
 Exec=caracal --search-window
+
+[Desktop Action thispc]
+Name=This PC
+Icon=computer
+Exec=caracal --explorer caracal:thispc
+
+[Desktop Action home]
+Name=Home folder
+Icon=user-home
+Exec=caracal --explorer ~
+
+[Desktop Action downloads]
+Name=Downloads
+Icon=folder-download
+Exec=caracal --explorer xdg:DOWNLOAD
+
+[Desktop Action documents]
+Name=Documents
+Icon=folder-documents
+Exec=caracal --explorer xdg:DOCUMENTS
+
+[Desktop Action trash]
+Name=Trash
+Icon=user-trash
+Exec=caracal --explorer trash:

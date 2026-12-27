@@ -16,6 +16,29 @@ Working notes for the next session. Newest first.
 
 
 
+## 2026-12-27 — v11.0: desktop icons and start-menu folders
+
+- Sam wanted This PC / Downloads / Trash on the desktop like Windows, and folder links
+  on Kickoff's first page. Mockup approved: https://claude.ai/artifact/CzPM4c7BGhPbae5ZfVF716
+- caracal/launchers.py (NOT shortcuts.py, which is the keyboard-shortcut catalog):
+  SHORTCUTS/ORDER; apply(settings) writes ~/Desktop/caracal-<key>.desktop (chmod +x,
+  gio metadata::trusted for GNOME) and ~/.local/share/applications/
+  com.spazcat.Caracal.Folder-<key>.desktop (Categories=X-Caracal-Folders; plus ;System
+  when the category is off), menu merge ~/.config/menus/applications-merged/
+  caracal-folders.menu + desktop-directories/caracal-folders.directory, then kbuildsycoca.
+  Only files carrying X-Caracal-Shortcut= (or "Written by Caracal" in the .menu) are
+  touched. Icon=: custom slot picture → file from the chosen icon theme
+  (shortcuts/icons, "" = Explorer theme) → icon name. Microsoft's own icons can't be
+  shipped, so the Windows look comes from a user-installed pack (Win11 etc.).
+- Settings: shortcuts/desktop_<key>, menu_<key>, menu_category, icons, configured.
+  prefs_ui.ShortcutsPage writes nothing until the user changes something there;
+  app._sync_shortcuts re-applies 8 s after start once configured.
+- Exec targets: cli.explorer_args now passes caracal:* and trash: through and resolves
+  xdg:<KEY> via cli.xdg_dir. The jump list is static [Desktop Action]s in
+  data/com.spazcat.Caracal.desktop (no toggle). Favorites can't be pinned by apps.
+- Windows: the page only has buttons (desk.cpl,,0 and ms-settings:personalization-start-places).
+- Tests: tests/test_launchers.py, test_prefs_ui.test_desktop_page_saves_only_when_touched.
+
 ## 2026-12-27 — v10.9: can't delete from Trash
 
 - Sam: "Spazcat Drive.2" in ~/.local/share/Trash/files → "Permission denied". Plain
