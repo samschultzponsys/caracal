@@ -31,8 +31,7 @@ try:
 except ImportError:
     MEDIA = False
 try:
-    from PySide6.QtMultimedia import (QAudio, QAudioBufferOutput, QAudioFormat, QAudioSink,
-                                      QMediaDevices)
+    from PySide6.QtMultimedia import QAudioBufferOutput, QAudioFormat, QAudioSink, QMediaDevices
     BOOST = MEDIA
 except ImportError:
     BOOST = False
@@ -47,39 +46,63 @@ class Booster(QObject):
     as it plays (QAudioBufferOutput, in real time), turned up here and played through an
     audio sink. Only used while the volume is over 100 %; loud peaks are clipped.
 
-    A QObject so the sound arrives on the UI thread, where the sink lives: on Windows the
-    player sends it from its own thread, and writing to the sink from there played nothing."""
+    The sink is opened for the format the sound actually arrives in (the first buffer
+    says), so nothing has to be converted or resampled here; a QObject, so the sound is
+    handled on the UI thread, where the sink lives."""
+
+    KINDS = {}                       # QAudioFormat sample format -> array type code
 
     def __init__(self, parent):
         super().__init__(parent)
-        dev = QMediaDevices.defaultAudioOutput()
-        # The sound card's own rate and channels (a fixed 48 kHz stereo float stream was
-        # refused by some Windows devices: silence over 100 %), as floats when it takes them.
-        fmt = dev.preferredFormat()
+        if not Booster.KINDS:
+            Booster.KINDS = {QAudioFormat.Float: "f", QAudioFormat.Int16: "h",
+                             QAudioFormat.Int32: "i"}
+        self.dev = QMediaDevices.defaultAudioOutput()
+        if self.dev.isNull():
+            raise OSError("there's no sound output device")
+        # ask for the sound card's own rate and channels, as floats
+        fmt = self.dev.preferredFormat()
         if fmt.sampleRate() <= 0 or fmt.channelCount() <= 0:
             fmt = QAudioFormat()
             fmt.setSampleRate(48000)
             fmt.setChannelCount(2)
         fmt.setSampleFormat(QAudioFormat.Float)
-        if not dev.isFormatSupported(fmt):
-            fmt.setSampleFormat(QAudioFormat.Int16)
         self.fmt = fmt
-        self.kind = "f" if fmt.sampleFormat() == QAudioFormat.Float else "h"
+        self.kind = "f"
         self.gain = 1.0
-        self.received = False        # sound arrived from the player (some backends send none)
+        self.received = False        # sound arrived from the player
+        self.active = False          # over 100 %: play it (the player's own output is muted)
+        self.wrote = 0               # bytes the sink took since it was last made active
+        self.failed = ""             # why the sink couldn't open
+        self.sink = None
+        self.io = None
         self._pending = b""
         self.out = QAudioBufferOutput(fmt, parent)
-        self.sink = QAudioSink(dev, fmt, parent)
-        self.sink.setBufferSize(fmt.bytesForDuration(400000))   # 0.4 s
-        self.io = self.sink.start()
-        if self.io is None or self.sink.error() != QAudio.NoError:
-            err = self.sink.error()
-            self.sink.stop()
-            raise OSError("the sound card won't take a %d Hz %s stream (%s)" % (
-                fmt.sampleRate(), "float" if self.kind == "f" else "16-bit",
-                getattr(err, "name", err)))
-        self.wrote = 0
         self.out.audioBufferReceived.connect(self._buffer, Qt.QueuedConnection)
+
+    def _open(self, fmt):
+        """The sink, for the format the sound comes in. "" when it's playing, else why not."""
+        kind = self.KINDS.get(fmt.sampleFormat())
+        if kind is None:
+            return "the sound comes as %s samples" % getattr(fmt.sampleFormat(), "name", "?")
+        desc = "%d Hz, %d channels, %s" % (fmt.sampleRate(), fmt.channelCount(),
+                                           getattr(fmt.sampleFormat(), "name", "?"))
+        if not self.dev.isFormatSupported(fmt):
+            return "the sound card won't play %s" % desc
+        self.fmt, self.kind = QAudioFormat(fmt), kind
+        self.sink = QAudioSink(self.dev, self.fmt, self)
+        self.sink.setBufferSize(self.fmt.bytesForDuration(400000))   # 0.4 s
+        self.io = self.sink.start()
+        # (an idle sink says "underrun" until the first sound arrives: that's fine)
+        # (compared by name: PySide6 6.8+ returns QtAudio.Error, which doesn't equal the old
+        # QAudio.NoError, so a comparison failed on every working sound card)
+        if self.io is None or getattr(self.sink.error(), "name", "") not in ("NoError",
+                                                                              "UnderrunError"):
+            err = getattr(self.sink.error(), "name", self.sink.error())
+            self.sink.stop()
+            self.io = None
+            return "the sound card wouldn't open %s (%s)" % (desc, err)
+        return ""
 
     @staticmethod
     def amplify(data, gain, kind="f"):
@@ -87,19 +110,29 @@ class Booster(QObject):
         a = array(kind)
         a.frombytes(bytes(data))
         if gain != 1.0:
-            top = 1.0 if kind == "f" else 32767
-            low = -1.0 if kind == "f" else -32768
-            vals = (x * gain for x in a)
             if kind == "f":
-                a = array("f", [top if v > top else low if v < low else v for v in vals])
+                a = array("f", [1.0 if v > 1.0 else -1.0 if v < -1.0 else v
+                                for v in (x * gain for x in a)])
             else:
-                a = array("h", [top if v > top else low if v < low else int(v) for v in vals])
+                top = 32767 if kind == "h" else 2147483647
+                low = -top - 1
+                a = array(kind, [top if v > top else low if v < low else int(v)
+                                 for v in (x * gain for x in a)])
         return a.tobytes()
 
     def _buffer(self, buf):
-        if self.io is None:
+        if self.failed:
             return
         self.received = True
+        if not self.active:
+            self._pending = b""
+            return
+        if self.sink is None:
+            self.failed = self._open(buf.format())
+            if self.failed:
+                return
+        if self.io is None:
+            return
         try:
             data = self._pending + self.amplify(buf.constData(), self.gain, self.kind)
             n = self.io.write(data)
@@ -112,11 +145,13 @@ class Booster(QObject):
 
     def problem(self):
         """Why no boosted sound is playing ("" while it is)."""
+        if self.failed:
+            return self.failed
         if not self.received:
-            return "the player sends this file's sound to no one but the speakers"
+            return "the player isn't passing the sound on"
         if not self.wrote:
-            return "the sound card took none of it (%s)" % getattr(self.sink.error(), "name",
-                                                                  self.sink.error())
+            return "the sound card took none of it (%s)" % (
+                getattr(self.sink.error(), "name", "?") if self.sink is not None else "-")
         return ""
 
     def stop(self):
@@ -125,8 +160,9 @@ class Booster(QObject):
         except Exception:
             pass
         self.io = None
-        self.sink.stop()
-        self.sink.deleteLater()
+        if self.sink is not None:
+            self.sink.stop()
+            self.sink.deleteLater()
         self.out.deleteLater()
 
 FITS = ("height", "fit", "width")          # how a picture/video fills the window
@@ -709,6 +745,16 @@ class QuickLook(QDialog):
             self._volume = max(0, min(100, setting("volume", 100)))
         self._player.setAudioOutput(self._audio)
         self._booster = None
+        if BOOST and not _boost_failed:
+            # Wired up before playing: switching the player over to it mid-play left it
+            # passing on no sound at all (muted on Windows, stuck at 100 % from 11.1 on).
+            # It only plays while the volume is over 100 %.
+            try:
+                self._booster = Booster(self)
+                self._player.setAudioBufferOutput(self._booster.out)
+            except Exception as exc:  # noqa: BLE001
+                self._booster = None
+                self._boost_fail(str(exc), note=False)
         self._apply_volume()
         self._player.setPlaybackRate(self._rate)
         self._show_rate()
@@ -864,43 +910,38 @@ class QuickLook(QDialog):
         self._volume = max(0, min(100 if _boost_failed else MAX_VOLUME,
                                   (self._volume or 0) + whole))
         self._apply_volume()
-        self._note("Volume %d%%" % self._volume)
+        if _boost_failed and self._volume >= 100 and boost_problem:
+            self._note("Volume 100%% (can't go higher: %s)" % boost_problem, 6000)
+        else:
+            self._note("Volume %d%%" % self._volume)
         return True
 
     def _apply_volume(self):
-        """Up to 100 %: the player's own audio output. Over: the Booster (switched to and
-        from on the fly as the volume crosses 100 %)."""
+        """Up to 100 %: the player's own audio output. Over: the Booster plays the sound
+        turned up, and the player's own output is muted (it keeps the video in time)."""
         if self._player is None or self._audio is None:
             return
         v = self._volume or 0
-        if v > 100 and BOOST:
-            if self._booster is None and not _boost_failed:
-                try:
-                    self._booster = Booster(self)
-                except Exception as exc:  # noqa: BLE001
-                    self._booster = None
-                    self._boost_fail(str(exc))
-                if self._booster is not None:
-                    self._player.setAudioOutput(None)
-                    self._player.setAudioBufferOutput(self._booster.out)
-                    b = self._booster
-                    QTimer.singleShot(1500, lambda b=b: self._check_boost(b))
-            if self._booster is not None:
-                self._booster.gain = v / 100.0
-                return
+        b = self._booster
+        if v > 100 and b is not None and not _boost_failed:
+            if not b.active:
+                b.active, b.wrote = True, 0
+                QTimer.singleShot(1500, lambda b=b: self._check_boost(b))
+            b.gain = v / 100.0
+            self._audio.setMuted(True)
+            return
+        if v > 100:
             self._volume = v = 100
-        if self._booster is not None:
-            self._player.setAudioBufferOutput(None)
-            self._booster.stop()
-            self._booster = None
-            self._player.setAudioOutput(self._audio)
+        if b is not None and b.active:
+            b.active = False
+        self._audio.setMuted(False)
         self._audio.setVolume(min(100, v) / 100.0)
 
     def _check_boost(self, b):
         """Over 100 % sends the sound through Booster. If none has arrived after a moment
         of playing (a media backend without that support, as on some Windows setups), go
         back to the normal output at 100 % rather than stay silent."""
-        if self._booster is not b or self._player is None:
+        if self._booster is not b or self._player is None or not b.active:
             return
         if self._player.playbackState() != QMediaPlayer.PlayingState:
             QTimer.singleShot(1500, lambda b=b: self._check_boost(b))
@@ -912,14 +953,15 @@ class QuickLook(QDialog):
         self._boost_fail(why)
         self._apply_volume()
 
-    def _boost_fail(self, why):
+    def _boost_fail(self, why, note=True):
         """Past 100 % can't work on this computer: stay at 100 % for this run of Caracal and
         say why (on screen and in the log)."""
         global _boost_failed, boost_problem
         _boost_failed, boost_problem = True, why
         import logging
         logging.getLogger("caracal").warning("volume over 100%%: %s", why)
-        self._note("Volume can't go over 100%%: %s" % why, 6000)
+        if note:
+            self._note("Volume 100%% (can't go higher: %s)" % why, 6000)
 
     def _change_rate(self, d):
         if self._player is None:

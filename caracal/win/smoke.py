@@ -287,8 +287,9 @@ def run():
                 lambda buf: (got.append(buf.byteCount()),
                              threads_seen.add("UI" if threading.get_ident() == main
                                               else "player's own")))
-            pl.setAudioOutput(None)
-            pl.setAudioBufferOutput(out)
+            pl.setAudioBufferOutput(out)         # as quick look does: wired up before playing
+            if b is not None:
+                b.active, b.gain = True, 2.0
             pl.setSource(QUrl.fromLocalFile(path))
             pl.play()
             for _ in range(12):
@@ -296,6 +297,10 @@ def run():
             say("     boost: %d sound buffers in 3 s on the %s thread (%s, state %s)" % (
                 len(got), "/".join(sorted(threads_seen)) or "-",
                 pl.errorString() or "no error", pl.playbackState()))
+            if b is not None:
+                say("     boost sink: %s (%d bytes played, as %d Hz x%d %s)" % (
+                    b.problem() or "playing", b.wrote, b.fmt.sampleRate(),
+                    b.fmt.channelCount(), b.kind))
             pl.stop()
             if b is not None:
                 b.stop()

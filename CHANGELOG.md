@@ -2,6 +2,12 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [11.3] - 2026-12-27
+
+- Quick look: volume past 100 % works again (up to 200 %). In 11.1 and 11.2 it stopped at
+  100 % because of a faulty check; before that, Windows went silent instead. If a computer
+  really can't go past 100 %, the volume note now says why.
+
 ## [11.2] - 2026-12-27
 
 - Windows: volume past 100 % in quick look should work again. The louder sound is now handled on

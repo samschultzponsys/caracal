@@ -16,6 +16,21 @@ Working notes for the next session. Newest first.
 
 
 
+## 2026-12-27 — v11.3: volume boost really fixed
+
+- Tested with a PulseAudio null sink in the container (`pulseaudio -D -n --load="module-null-sink
+  sink_name=null" --load=module-native-protocol-unix`, record with `parec -d null.monitor`): 200 %
+  gives exactly 2× the RMS of 100 %, for a WAV and an MP4.
+- Bug 1 (11.1/11.2 stuck at 100 %): `sink.error() != QAudio.NoError` is always True on PySide6 6.8+
+  (QtAudio.Error vs the old QAudio enum), so Booster always raised. It now compares by `.name` and
+  accepts UnderrunError (an idle sink reports that).
+- Bug 2 (the original Windows mute): switching the player from QAudioOutput to QAudioBufferOutput
+  mid-play stops buffers arriving. Booster is now attached in _play before playing, next to the normal
+  output. It plays only when `active` (volume > 100, with the QAudioOutput muted to keep the clock);
+  otherwise _buffer just returns.
+- The sink opens lazily in the first buffer's own format (no conversion). problem() gives the reason;
+  the wheel note shows "Volume 100% (can't go higher: …)" for 6 s (before, "Volume 100%" overwrote it).
+
 ## 2026-12-27 — v11.2: Windows volume boost, part 2
 
 - After 11.1, Sam's Windows stayed at 100 %: the fallback fired. The CI smoke step "volume boost" shows

@@ -119,5 +119,30 @@ class BoostTest(unittest.TestCase):
         q._player = None
 
 
+    def test_crossing_100_mutes_the_player_and_back(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        QApplication.instance() or QApplication([])
+        from caracal.explorer import quicklook
+        q = quicklook.QuickLook(None, lambda n: None)
+        q._player = _Player()
+        q._audio = mock.Mock()
+        b = mock.Mock(active=False)
+        q._booster = b
+        with mock.patch.object(quicklook, "_boost_failed", False):
+            q._volume = 150
+            q._apply_volume()
+            self.assertTrue(b.active)
+            self.assertEqual(b.gain, 1.5)
+            q._audio.setMuted.assert_called_with(True)
+            q._volume = 80
+            q._apply_volume()
+            self.assertFalse(b.active)
+            q._audio.setMuted.assert_called_with(False)
+            q._audio.setVolume.assert_called_with(0.8)
+        q._player = None
+        q._booster = None
+        q._audio = None
+
+
 if __name__ == "__main__":
     unittest.main()
