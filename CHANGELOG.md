@@ -2,6 +2,16 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [10.9] - 2026-12-27
+
+- Fixed (Linux): items in the Trash that said "Permission denied" when deleted. Folders
+  of yours that are read-only (for example copied from a read-only share) are made
+  writable on the way and deleted. If something inside belongs to another user (usually
+  the system, "root"), Caracal offers **Delete with administrator rights**; its helper
+  only ever deletes items directly in your own Trash.
+- Deleting refuses (with a clear message) while a drive is still mounted inside the
+  folder, so a delete can never reach into a connected drive or server.
+
 ## [10.8] - 2026-12-24
 
 - **Turning videos shows a progress bar at the bottom of the window** ("Turning clip.avi

@@ -3639,6 +3639,37 @@ class ExplorerWindow(QMainWindow):
                 except OSError:
                     pass
 
+    def offer_admin_trash_delete(self, paths, errors=()):
+        """Items in the Trash that hold files of another user (usually root, e.g. a copied
+        system folder): Caracal's helper can delete them with your administrator password."""
+        names = "\n".join("• " + os.path.basename(p) for p in paths[:10])
+        others = [e for e in errors if not any(e.startswith(os.path.basename(p) + ":")
+                                               for p in paths)]
+        text = ("%s in the Trash contain%s files that belong to another user (usually the "
+                "system, “root”), so your account can't delete %s:\n\n%s\n\nDelete %s "
+                "permanently with administrator rights?" % (
+                    "These items" if len(paths) > 1 else "This item",
+                    "" if len(paths) > 1 else "s", "them" if len(paths) > 1 else "it",
+                    names, "them" if len(paths) > 1 else "it"))
+        if others:
+            text += "\n\nAlso couldn't delete:\n" + "\n".join(others[:10])
+        if QMessageBox.question(self, "Empty Trash", text) != QMessageBox.Yes:
+            return
+        if self.ctl.helper.busy:
+            QMessageBox.information(self, "Explorer", "Caracal is busy; try again in a moment.")
+            return
+
+        def after(reply):
+            failed = (reply or {}).get("failed") or {}
+            if failed:
+                QMessageBox.warning(self, "Empty Trash", "Couldn't delete:\n\n" + "\n".join(
+                    "%s: %s" % (os.path.basename(p), why) for p, why in list(failed.items())[:15]))
+            if self.current_location() in (TRASH, "trash:") or \
+                    pth.under(self.current_location() or "", TRASH):
+                self.refresh()
+        self.ctl._after_helper = after
+        self.ctl._run("trash-delete", {"paths": list(paths)}, "Deleting from the Trash")
+
     def properties(self):
         paths = self.selected_paths()
         loc = self.current_location()
@@ -4760,7 +4791,11 @@ class FileOpRunner:
                                     % ("This item" if n == 1 else "%d items" % n,
                                        "it" if n == 1 else "them")) == QMessageBox.Yes:
                 win.run_op("delete", notrash)
-        if errors and not result.get("cancelled"):
+        denied = [p for p in result.get("denied") or [] if fileops.is_trash_item(p)]
+        if denied and not result.get("cancelled") and not pth.WINDOWS and \
+                callable(getattr(win.ctl, "_run", None)):
+            win.offer_admin_trash_delete(denied, errors)
+        elif errors and not result.get("cancelled"):
             QMessageBox.warning(win, "Explorer", "Some items couldn't be processed:\n\n"
                                 + "\n".join(errors[:15]))
         if self.op.kind in ("copy", "move") and result.get("created"):

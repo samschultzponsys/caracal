@@ -8,6 +8,7 @@ progress and ask what to do on name conflicts (the worker waits for the answer).
 
 import errno
 import os
+import re
 import shutil
 import stat
 import threading
@@ -279,6 +280,77 @@ def trash_item(path):
     return target
 
 
+def mounts_inside(path, mountinfo="/proc/self/mountinfo"):
+    """Mount points at or inside `path` (Linux). Deleting through one would delete the
+    files on that drive or server, so delete refuses while anything is mounted there."""
+    if compat.WINDOWS:
+        return []
+    top = os.path.realpath(path)
+    out = []
+    try:
+        with open(mountinfo, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                f = line.split()
+                if len(f) > 4:
+                    mp = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), f[4])
+                    if mp == top or mp.startswith(top.rstrip("/") + "/"):
+                        out.append(mp)
+    except OSError:
+        pass
+    return out
+
+
+def _make_mine_writable(path):
+    """Give a folder of yours back the owner's read/write/enter rights (a folder copied from a
+    read-only share or disc keeps r-x, and nothing inside it could be deleted)."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return
+    if stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and \
+            (st.st_mode & 0o700) != 0o700:
+        try:
+            os.chmod(path, stat.S_IMODE(st.st_mode) | 0o700)
+        except OSError:
+            pass
+
+
+def remove(path):
+    """Delete a file or a whole folder for good, fixing read-only folders of yours on the
+    way. Raises OSError (EBUSY when a drive is still mounted inside, EACCES/EPERM when
+    something belongs to another user, e.g. root)."""
+    if os.path.isdir(path) and not os.path.islink(path):
+        inside = mounts_inside(path)
+        if inside:
+            raise OSError(errno.EBUSY, "a drive is still mounted inside it (%s): disconnect "
+                          "it first" % inside[0])
+        if not compat.WINDOWS:
+            _make_mine_writable(path)
+            for dirpath, dirnames, _files in os.walk(path):
+                for d in dirnames:
+                    _make_mine_writable(os.path.join(dirpath, d))
+        shutil.rmtree(path)
+        return
+    try:
+        os.unlink(path)
+    except PermissionError:
+        if compat.WINDOWS:
+            raise
+        _make_mine_writable(os.path.dirname(path) or ".")
+        os.unlink(path)
+
+
+def is_trash_item(path):
+    """Directly inside a Trash "files" folder (home Trash or a disk's .Trash-<uid>)."""
+    parent = os.path.dirname(os.path.abspath(path).rstrip("/"))
+    if os.path.basename(parent) != "files":
+        return False
+    holder = os.path.dirname(parent)
+    name = os.path.basename(holder)
+    return name == "Trash" or name.startswith(".Trash-") or \
+        os.path.basename(os.path.dirname(holder)) == ".Trash"
+
+
 def unique_name(folder, name, style="copy"):
     """'Report.docx' -> 'Report - Copy.docx' / 'Report (2).docx' (Explorer style)."""
     base, ext = os.path.splitext(name)
@@ -351,6 +423,7 @@ class FileOperation(QObject):
         self._choice = None
         self._apply_all = None
         self.errors = []
+        self.denied = []         # delete: items only an administrator can remove
         self.created = []
         self.moves = []          # (src, dst) for undo
         self._skipped_tops = set()
@@ -468,7 +541,7 @@ class FileOperation(QObject):
             undo = {"kind": "trash", "items": list(self.trashed)}
         self._report(force=True)
         self.done.emit({"undo": undo, "created": list(self.created), "errors": list(self.errors),
-                        "verified": self.verified,
+                        "verified": self.verified, "denied": list(self.denied),
                         "cancelled": self._cancel.is_set()})
 
     # -- copy / move -----------------------------------------------------------------
@@ -708,10 +781,7 @@ class FileOperation(QObject):
 
     @staticmethod
     def _rm(path):
-        if os.path.isdir(path) and not os.path.islink(path):
-            shutil.rmtree(path)
-        else:
-            os.unlink(path)
+        remove(path)
 
     # -- trash / delete ------------------------------------------------------------------
 
@@ -740,7 +810,9 @@ class FileOperation(QObject):
             try:
                 self._rm(src)
             except OSError as exc:
-                self.errors.append("%s: %s" % (os.path.basename(src), exc.strerror))
+                if exc.errno in (errno.EACCES, errno.EPERM) and not compat.WINDOWS:
+                    self.denied.append(src)
+                self.errors.append("%s: %s" % (os.path.basename(src), exc.strerror or exc))
             self.done_files += 1
             self._report()
 

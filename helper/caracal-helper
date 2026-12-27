@@ -1155,6 +1155,93 @@ def cmd_user_folder(req):
     return {"path": path}
 
 
+def _trash_files_dirs(uid, home):
+    """The Trash "files" folders that belong to `uid`: the home Trash and the per-disk
+    ones (<disk>/.Trash-<uid>/files, <disk>/.Trash/<uid>/files)."""
+    return [os.path.realpath(os.path.join(home, ".local", "share", "Trash", "files"))]
+
+
+TRASH_DISK_RE = re.compile(r"^/.+/(?:\.Trash-(\d+)|\.Trash/(\d+))/files$")
+
+
+def _mounts_at_or_inside(path):
+    top = path.rstrip("/") or "/"
+    out = []
+    try:
+        with open("/proc/self/mountinfo", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                f = line.split()
+                if len(f) > 4:
+                    mp = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), f[4])
+                    if mp == top or mp.startswith(top + "/"):
+                        out.append(mp)
+    except OSError:
+        pass
+    return out
+
+
+def cmd_trash_delete(req):
+    """Permanently delete items in the asking user's own Trash that their account can't
+    remove (files owned by root inside them). Only items directly inside that user's Trash
+    "files" folder; never anything with a drive still mounted inside; works through the
+    Trash folder's own descriptor so a symlink swapped in can't redirect it."""
+    user = _caller()
+    if user.pw_uid <= 0:
+        raise HelperError("Couldn't tell which user asked.")
+    paths = req.get("paths")
+    if not isinstance(paths, list) or not paths or len(paths) > 1000 or \
+            not all(isinstance(p, str) for p in paths):
+        raise HelperError("Invalid list of items.")
+    allowed = set(_trash_files_dirs(user.pw_uid, user.pw_dir))
+    deleted, failed = [], {}
+    for path in paths:
+        name = os.path.basename(path.rstrip("/"))
+        parent = os.path.realpath(os.path.dirname(path.rstrip("/")))
+        m = TRASH_DISK_RE.match(parent)
+        mine = parent in allowed or (m and int(m.group(1) or m.group(2)) == user.pw_uid)
+        if not os.path.isabs(path) or not mine or name in ("", ".", "..") or "/" in name:
+            failed[path] = "not in your Trash"
+            continue
+        try:
+            pst = os.lstat(parent)
+        except OSError as exc:
+            failed[path] = exc.strerror or str(exc)
+            continue
+        if pst.st_uid != user.pw_uid:
+            failed[path] = "that Trash folder isn't yours"
+            continue
+        target = os.path.join(parent, name)
+        if _mounts_at_or_inside(target):
+            failed[path] = "a drive is still mounted inside it: disconnect it first"
+            continue
+        try:
+            fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except OSError as exc:
+            failed[path] = exc.strerror or str(exc)
+            continue
+        try:
+            st = os.lstat(name, dir_fd=fd)
+            if stat.S_ISDIR(st.st_mode):
+                shutil.rmtree(name, dir_fd=fd)
+            else:
+                os.unlink(name, dir_fd=fd)
+            deleted.append(path)
+        except FileNotFoundError:
+            deleted.append(path)
+        except OSError as exc:
+            failed[path] = exc.strerror or str(exc)
+        finally:
+            os.close(fd)
+        info = os.path.join(os.path.dirname(parent), "info", name + ".trashinfo")
+        try:
+            ist = os.lstat(info)
+            if stat.S_ISREG(ist.st_mode) and path in deleted:
+                os.unlink(info)
+        except OSError:
+            pass
+    return {"deleted": deleted, "failed": failed}
+
+
 UPDATE_DIR = "/var/cache/caracal/update"
 UPDATE_NAME_RE = re.compile(r"^(?:caracal|catamount)(?:-(\d+\.\d+)-\d+\.noarch\.rpm|_(\d+\.\d+)_all\.deb)$")
 PACKAGE_NAMES = ("caracal", "catamount")
@@ -1768,6 +1855,7 @@ COMMANDS = {
     "watchdog": cmd_watchdog,
     "set-watchdog": cmd_set_watchdog,
     "force-unmount": cmd_force_unmount,
+    "trash-delete": cmd_trash_delete,
 }
 
 

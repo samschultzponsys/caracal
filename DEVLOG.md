@@ -16,6 +16,20 @@ Working notes for the next session. Newest first.
 
 
 
+## 2026-12-27 — v10.9: can't delete from Trash
+
+- Sam: "Spazcat Drive.2" in ~/.local/share/Trash/files → "Permission denied". Plain
+  shutil.rmtree fails on r-x folders of your own (reproduced as `nobody`).
+  fileops.remove(): mounts_inside() guard (EBUSY), _make_mine_writable on every own dir
+  (topdown walk) before rmtree; file unlink retries after fixing the parent. Delete op
+  collects EACCES/EPERM in result["denied"]; _done → ExplorerWindow.
+  offer_admin_trash_delete for is_trash_item paths → helper "trash-delete"
+  (cmd_trash_delete: PKEXEC_UID's home Trash/files or <disk>/.Trash-<uid>/files,
+  <disk>/.Trash/<uid>/files; parent owned by the user; no mounts inside; rmtree via
+  dir_fd + O_NOFOLLOW; removes the .trashinfo). Not on Windows. Test:
+  tests/test_trash_delete.py. If Sam's item still fails, it's root-owned: the admin
+  offer handles it.
+
 ## 2026-12-24 — v10.8: video rotation progress bar
 
 caracal/explorer/jobbar.py: JobBar (status bar permanent widget, ExplorerWindow.job_bar):

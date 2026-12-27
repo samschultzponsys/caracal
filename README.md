@@ -420,7 +420,10 @@ in the tray menu and under Network in Explorer.
   status bar shows indexing progress (🔍 Indexing… / 🔍 Indexed); click it for details.
 - **Index any folder for fast search:** right-click a folder or mount → *Index this folder
   for fast search*; the top-right search box then answers instantly inside it.
-- **Trash with Restore**, Extract all… / Compress to ZIP, Frequent folders, column chooser
+- **Trash with Restore** (Linux: deleting fixes read-only folders of yours on the way —
+  e.g. copied from a read-only share — refuses while a drive is still mounted inside, and
+  offers **Delete with administrator rights** for items holding files owned by root;
+  the helper only touches items directly in your own Trash), Extract all… / Compress to ZIP, Frequent folders, column chooser
   (right-click the header).
 - **7-Zip in the right-click menu** (like Windows): Open archive, Extract files… / Here /
   to "name/", Test archive, Add to archive… (formats, level, volumes, password), Add to
