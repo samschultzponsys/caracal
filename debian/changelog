@@ -1,3 +1,9 @@
+caracal (11.2) unstable; urgency=medium
+
+  * Windows: volume past 100 % in quick look works again.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Sun, 27 Dec 2026 14:00:00 +0000
+
 caracal (11.1) unstable; urgency=medium
 
   * Quick look: Space pauses videos, double Space closes; resume fixed; Windows volume boost fixed.

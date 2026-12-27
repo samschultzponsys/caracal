@@ -10,7 +10,7 @@ thread (widgets._preview_info), so a slow share can't freeze it."""
 import os
 import time
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QFont, QPainter, QPixmap
 from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QPlainTextEdit,
                                QPushButton, QSizePolicy, QSlider, QStackedWidget, QTextBrowser,
@@ -39,14 +39,19 @@ except ImportError:
 
 MAX_VOLUME = 200 if BOOST else 100     # scrolling past 100 % goes through Booster
 _boost_failed = False                  # Booster got no sound once: stay at 100 % from then on
+boost_problem = ""                     # and why
 
 
-class Booster:
+class Booster(QObject):
     """Volume over 100 %: Qt's audio output stops at 100 %, so the player's sound is taken
     as it plays (QAudioBufferOutput, in real time), turned up here and played through an
-    audio sink. Only used while the volume is over 100 %; loud peaks are clipped."""
+    audio sink. Only used while the volume is over 100 %; loud peaks are clipped.
+
+    A QObject so the sound arrives on the UI thread, where the sink lives: on Windows the
+    player sends it from its own thread, and writing to the sink from there played nothing."""
 
     def __init__(self, parent):
+        super().__init__(parent)
         dev = QMediaDevices.defaultAudioOutput()
         # The sound card's own rate and channels (a fixed 48 kHz stereo float stream was
         # refused by some Windows devices: silence over 100 %), as floats when it takes them.
@@ -68,9 +73,13 @@ class Booster:
         self.sink.setBufferSize(fmt.bytesForDuration(400000))   # 0.4 s
         self.io = self.sink.start()
         if self.io is None or self.sink.error() != QAudio.NoError:
+            err = self.sink.error()
             self.sink.stop()
-            raise OSError("The sound card won't take a boosted stream.")
-        self.out.audioBufferReceived.connect(self._buffer)
+            raise OSError("the sound card won't take a %d Hz %s stream (%s)" % (
+                fmt.sampleRate(), "float" if self.kind == "f" else "16-bit",
+                getattr(err, "name", err)))
+        self.wrote = 0
+        self.out.audioBufferReceived.connect(self._buffer, Qt.QueuedConnection)
 
     @staticmethod
     def amplify(data, gain, kind="f"):
@@ -95,10 +104,20 @@ class Booster:
             data = self._pending + self.amplify(buf.constData(), self.gain, self.kind)
             n = self.io.write(data)
             n = len(data) if n is None or n < 0 else n
+            self.wrote += n
             # what didn't fit waits for the next buffer (at most a second of it)
             self._pending = data[n:][-self.fmt.bytesForDuration(1000000):]
         except Exception:
             pass
+
+    def problem(self):
+        """Why no boosted sound is playing ("" while it is)."""
+        if not self.received:
+            return "the player sends this file's sound to no one but the speakers"
+        if not self.wrote:
+            return "the sound card took none of it (%s)" % getattr(self.sink.error(), "name",
+                                                                  self.sink.error())
+        return ""
 
     def stop(self):
         try:
@@ -858,8 +877,9 @@ class QuickLook(QDialog):
             if self._booster is None and not _boost_failed:
                 try:
                     self._booster = Booster(self)
-                except Exception:
+                except Exception as exc:  # noqa: BLE001
                     self._booster = None
+                    self._boost_fail(str(exc))
                 if self._booster is not None:
                     self._player.setAudioOutput(None)
                     self._player.setAudioBufferOutput(self._booster.out)
@@ -880,16 +900,26 @@ class QuickLook(QDialog):
         """Over 100 % sends the sound through Booster. If none has arrived after a moment
         of playing (a media backend without that support, as on some Windows setups), go
         back to the normal output at 100 % rather than stay silent."""
-        global _boost_failed
-        if self._booster is not b or b.received or self._player is None:
+        if self._booster is not b or self._player is None:
             return
         if self._player.playbackState() != QMediaPlayer.PlayingState:
             QTimer.singleShot(1500, lambda b=b: self._check_boost(b))
             return
-        _boost_failed = True
+        why = b.problem()
+        if not why:
+            return
         self._volume = 100
+        self._boost_fail(why)
         self._apply_volume()
-        self._note("Volume can't go over 100% here")
+
+    def _boost_fail(self, why):
+        """Past 100 % can't work on this computer: stay at 100 % for this run of Caracal and
+        say why (on screen and in the log)."""
+        global _boost_failed, boost_problem
+        _boost_failed, boost_problem = True, why
+        import logging
+        logging.getLogger("caracal").warning("volume over 100%%: %s", why)
+        self._note("Volume can't go over 100%%: %s" % why, 6000)
 
     def _change_rate(self, d):
         if self._player is None:
@@ -904,13 +934,13 @@ class QuickLook(QDialog):
         self.speed_lbl.setText("%g×" % self._rate)
         self.speed_lbl.setVisible(self._rate != 1.0)
 
-    def _note(self, text):
+    def _note(self, text, ms=1200):
         self.osd.setText(text)
         self.osd.adjustSize()
         self._place_osd()
         self.osd.show()
         self.osd.raise_()
-        self._osd_timer.start(1200)
+        self._osd_timer.start(ms)
 
     def _place_osd(self):
         if hasattr(self, "osd"):

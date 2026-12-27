@@ -280,15 +280,22 @@ def run():
                 from PySide6.QtMultimedia import QAudioBufferOutput
                 say("     no boost sink (%s): checking the player alone" % exc)
                 b, out = None, QAudioBufferOutput(pl)
-            out.audioBufferReceived.connect(lambda buf: got.append(buf.byteCount()))
+            import threading
+            main = threading.get_ident()
+            threads_seen = set()
+            out.audioBufferReceived.connect(
+                lambda buf: (got.append(buf.byteCount()),
+                             threads_seen.add("UI" if threading.get_ident() == main
+                                              else "player's own")))
             pl.setAudioOutput(None)
             pl.setAudioBufferOutput(out)
             pl.setSource(QUrl.fromLocalFile(path))
             pl.play()
             for _ in range(12):
                 spin(250)
-            say("     boost: %d sound buffers in 3 s (%s, state %s)" % (
-                len(got), pl.errorString() or "no error", pl.playbackState()))
+            say("     boost: %d sound buffers in 3 s on the %s thread (%s, state %s)" % (
+                len(got), "/".join(sorted(threads_seen)) or "-",
+                pl.errorString() or "no error", pl.playbackState()))
             pl.stop()
             if b is not None:
                 b.stop()

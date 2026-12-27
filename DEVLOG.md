@@ -16,6 +16,18 @@ Working notes for the next session. Newest first.
 
 
 
+## 2026-12-27 — v11.2: Windows volume boost, part 2
+
+- After 11.1, Sam's Windows stayed at 100 %: the fallback fired. The CI smoke step "volume boost" shows
+  the Windows build has ffmpegmediaplugin + windowsmediaplugin and the player DOES deliver buffers
+  (31 in 3 s; the runner has no sound card, so the sink itself can't be tested there).
+- Suspect: audioBufferReceived came from the player's thread, and Booster (a plain object, so a direct
+  connection) wrote to the QAudioSink's QIODevice from that thread, which plays nothing. Booster is now a
+  QObject with a QueuedConnection. It counts bytes written; problem() says "no buffers" or "the sink took
+  none"; _boost_fail logs it and shows it on screen for 6 s. The smoke test prints which thread the
+  buffers arrive on.
+- If Sam still sees the note, its text names the next thing to fix.
+
 ## 2026-12-27 — v11.1: Space in videos, resume, Windows volume boost
 
 - quicklook.space(): `quicklook/space_media` = "pause" (default: Space toggles play and a double Space

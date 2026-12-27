@@ -108,6 +108,7 @@ class BoostTest(unittest.TestCase):
         q = quicklook.QuickLook(None, lambda n: None)
         q._player = _Player()
         b = mock.Mock(received=False)
+        b.problem.return_value = "no sound"
         q._booster = b
         q._audio = None                    # _apply_volume then just returns
         with mock.patch.object(quicklook, "_boost_failed", False):

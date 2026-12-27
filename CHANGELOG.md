@@ -2,6 +2,12 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [11.2] - 2026-12-27
+
+- Windows: volume past 100 % in quick look should work again. The louder sound is now handled on
+  the main thread, where Windows lets it play. If it still can't go past 100 %, the on-screen
+  note now says why.
+
 ## [11.1] - 2026-12-27
 
 - Quick look: in a video or song, **Space now pauses and resumes**, and a **double Space
