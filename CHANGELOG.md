@@ -2,6 +2,16 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [11.1] - 2026-12-27
+
+- Quick look: in a video or song, **Space now pauses and resumes**, and a **double Space
+  closes**. Preferences → Views and previews → *Space in a video or song* also offers
+  "Space closes" (as before) and "Space closes · double Space pauses".
+- Space on a video you just closed carries on where you stopped, even if the hover preview
+  started playing it again in the meantime.
+- Windows: turning the volume past 100 % no longer mutes the sound. The boost now uses the
+  sound card's own format; where it still can't work, Caracal goes back to 100 % and says so.
+
 ## [11.0] - 2026-12-27
 
 - **Desktop icons like Windows (Linux):** Preferences → **Desktop & Start menu** puts

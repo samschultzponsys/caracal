@@ -3483,7 +3483,7 @@ class ExplorerWindow(QMainWindow):
         if ql is not None and ql.isVisible():
             cur = self.selected_paths()
             if len(cur) != 1 or cur[0] == ql.path:
-                ql.close()            # Space again closes it (focus may have stayed here)
+                ql.space()            # Space again: close (or pause; focus stayed here)
                 return True
             # quick look is its own window behind this one: show the new pick in it
             ql.show_path(cur[0])
@@ -3504,7 +3504,10 @@ class ExplorerWindow(QMainWindow):
         ql.video_modes = self.model.video_modes
         ql.is_dir = self._shown_is_dir
         ql.on_delete = self._quick_delete
-        if handoff and handoff[0] == paths[0]:
+        # ...unless quick look itself stopped this video last (Space closed it): the hover
+        # preview that started again since then began at 10 %, not where you were.
+        if handoff and handoff[0] == paths[0] and not (ql._resume and
+                                                       ql._resume[0] == paths[0]):
             ql.start_at(handoff[0], handoff[1])
         ql.show_path(paths[0])
         return True

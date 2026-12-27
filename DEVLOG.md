@@ -16,6 +16,22 @@ Working notes for the next session. Newest first.
 
 
 
+## 2026-12-27 — v11.1: Space in videos, resume, Windows volume boost
+
+- quicklook.space(): `quicklook/space_media` = "pause" (default: Space toggles play and a double Space
+  within the double-click interval closes), "close" (old behaviour) or "pause_double" (single Space
+  closes after the interval, double Space toggles play). ExplorerWindow.quick_look calls ql.space()
+  when Space lands in the window behind. Tests: tests/test_quicklook_space.py.
+- Resume bug: after Space closed a video, the hover preview restarted it at 10 %, and the next Space took
+  the hover's handoff spot. quick_look now prefers ql._resume when it's for the same file. The resume
+  seek also waits for seekableChanged/mediaStatusChanged and retries once after 400 ms (some backends drop
+  early seeks).
+- Booster (> 100 %) muted on Windows. It now uses the device's preferredFormat (Float if supported, else
+  Int16), keeps the bytes a partial write left over, and raises if the sink won't start. `_check_boost`:
+  if no buffer has arrived after 1.5 s of playing (a backend without QAudioBufferOutput support), it sets
+  `_boost_failed` for the session, returns to QAudioOutput at 100 % and shows a note. Not verified on
+  real Windows audio yet.
+
 ## 2026-12-27 — v11.0: desktop icons and start-menu folders
 
 - Sam wanted This PC / Downloads / Trash on the desktop like Windows, and folder links

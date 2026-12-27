@@ -31,12 +31,14 @@ try:
 except ImportError:
     MEDIA = False
 try:
-    from PySide6.QtMultimedia import QAudioBufferOutput, QAudioFormat, QAudioSink, QMediaDevices
+    from PySide6.QtMultimedia import (QAudio, QAudioBufferOutput, QAudioFormat, QAudioSink,
+                                      QMediaDevices)
     BOOST = MEDIA
 except ImportError:
     BOOST = False
 
 MAX_VOLUME = 200 if BOOST else 100     # scrolling past 100 % goes through Booster
+_boost_failed = False                  # Booster got no sound once: stay at 100 % from then on
 
 
 class Booster:
@@ -45,32 +47,56 @@ class Booster:
     audio sink. Only used while the volume is over 100 %; loud peaks are clipped."""
 
     def __init__(self, parent):
-        fmt = QAudioFormat()
-        fmt.setSampleRate(48000)
-        fmt.setChannelCount(2)
+        dev = QMediaDevices.defaultAudioOutput()
+        # The sound card's own rate and channels (a fixed 48 kHz stereo float stream was
+        # refused by some Windows devices: silence over 100 %), as floats when it takes them.
+        fmt = dev.preferredFormat()
+        if fmt.sampleRate() <= 0 or fmt.channelCount() <= 0:
+            fmt = QAudioFormat()
+            fmt.setSampleRate(48000)
+            fmt.setChannelCount(2)
         fmt.setSampleFormat(QAudioFormat.Float)
+        if not dev.isFormatSupported(fmt):
+            fmt.setSampleFormat(QAudioFormat.Int16)
+        self.fmt = fmt
+        self.kind = "f" if fmt.sampleFormat() == QAudioFormat.Float else "h"
         self.gain = 1.0
+        self.received = False        # sound arrived from the player (some backends send none)
+        self._pending = b""
         self.out = QAudioBufferOutput(fmt, parent)
-        self.sink = QAudioSink(QMediaDevices.defaultAudioOutput(), fmt, parent)
-        self.sink.setBufferSize(48000 * 2 * 4 // 4)        # a quarter of a second
+        self.sink = QAudioSink(dev, fmt, parent)
+        self.sink.setBufferSize(fmt.bytesForDuration(400000))   # 0.4 s
         self.io = self.sink.start()
+        if self.io is None or self.sink.error() != QAudio.NoError:
+            self.sink.stop()
+            raise OSError("The sound card won't take a boosted stream.")
         self.out.audioBufferReceived.connect(self._buffer)
 
     @staticmethod
-    def amplify(data, gain):
+    def amplify(data, gain, kind="f"):
         from array import array
-        a = array("f")
+        a = array(kind)
         a.frombytes(bytes(data))
         if gain != 1.0:
-            a = array("f", [1.0 if v > 1.0 else -1.0 if v < -1.0 else v
-                            for v in (x * gain for x in a)])
+            top = 1.0 if kind == "f" else 32767
+            low = -1.0 if kind == "f" else -32768
+            vals = (x * gain for x in a)
+            if kind == "f":
+                a = array("f", [top if v > top else low if v < low else v for v in vals])
+            else:
+                a = array("h", [top if v > top else low if v < low else int(v) for v in vals])
         return a.tobytes()
 
     def _buffer(self, buf):
         if self.io is None:
             return
+        self.received = True
         try:
-            self.io.write(self.amplify(buf.constData(), self.gain))
+            data = self._pending + self.amplify(buf.constData(), self.gain, self.kind)
+            n = self.io.write(data)
+            n = len(data) if n is None or n < 0 else n
+            # what didn't fit waits for the next buffer (at most a second of it)
+            self._pending = data[n:][-self.fmt.bytesForDuration(1000000):]
         except Exception:
             pass
 
@@ -115,6 +141,17 @@ def clock(ms):
 def skip_seconds(settings=None):
     """Seconds a double tap of ← / → jumps in a video or song (0: off)."""
     return max(0, min(600, setting("skip_seconds", 10, settings)))
+
+
+SPACE_MODES = ("close", "pause", "pause_double")
+
+
+def space_mode(settings=None):
+    """Space while a video or song plays: "close" (Space closes), "pause" (Space pauses
+    and resumes, a double Space closes) or "pause_double" (Space closes, a double Space
+    pauses and resumes)."""
+    m = setting("space_media", "pause", settings)
+    return m if m in SPACE_MODES else "pause"
 
 
 def arrow_mode(settings=None):
@@ -455,6 +492,10 @@ class QuickLook(QDialog):
         self._browse = ""            # what the arrows are browsing: "picture", "video" or ""
         self._volume = None          # this session's volume (starts at the Preferences one)
         self._resume = None          # (path, ms): where the last video stopped
+        self._last_space = 0.0       # for a double Space (Preferences: Space in a video)
+        self._space_timer = QTimer(self)
+        self._space_timer.setSingleShot(True)
+        self._space_timer.timeout.connect(lambda: self.close())
         self._playing_path = None
         self.on_delete = None        # (path, permanent) -> None: Delete / Shift+Delete
         self._rate = 1.0
@@ -667,15 +708,24 @@ class QuickLook(QDialog):
         if start > 0:
             pl = self._player
 
-            def seek_once(d, pl=pl):
-                if d > 0 and self._player is pl:
-                    try:
-                        pl.durationChanged.disconnect(seek_once)
-                    except Exception:
-                        pass
-                    if start < d - 1000:
-                        pl.setPosition(int(start))
+            done = []
+
+            def seek_once(*_a, pl=pl):
+                d = pl.duration()
+                if done or d <= 0 or self._player is not pl or not pl.isSeekable():
+                    return
+                done.append(1)
+                if start < d - 1000:
+                    pl.setPosition(int(start))
+                    # some backends drop a seek made while still opening: check, try again
+
+                    def again(pl=pl):
+                        if self._player is pl and pl.position() < start - 3000:
+                            pl.setPosition(int(start))
+                    QTimer.singleShot(400, again)
             pl.durationChanged.connect(seek_once)
+            pl.seekableChanged.connect(seek_once)
+            pl.mediaStatusChanged.connect(seek_once)
         self._player.play()
         self.play_btn.setText("Pause")
         self.play_btn.show()
@@ -792,7 +842,8 @@ class QuickLook(QDialog):
         if not whole:
             return True
         self._vol_acc -= whole
-        self._volume = max(0, min(MAX_VOLUME, (self._volume or 0) + whole))
+        self._volume = max(0, min(100 if _boost_failed else MAX_VOLUME,
+                                  (self._volume or 0) + whole))
         self._apply_volume()
         self._note("Volume %d%%" % self._volume)
         return True
@@ -804,7 +855,7 @@ class QuickLook(QDialog):
             return
         v = self._volume or 0
         if v > 100 and BOOST:
-            if self._booster is None:
+            if self._booster is None and not _boost_failed:
                 try:
                     self._booster = Booster(self)
                 except Exception:
@@ -812,6 +863,8 @@ class QuickLook(QDialog):
                 if self._booster is not None:
                     self._player.setAudioOutput(None)
                     self._player.setAudioBufferOutput(self._booster.out)
+                    b = self._booster
+                    QTimer.singleShot(1500, lambda b=b: self._check_boost(b))
             if self._booster is not None:
                 self._booster.gain = v / 100.0
                 return
@@ -822,6 +875,21 @@ class QuickLook(QDialog):
             self._booster = None
             self._player.setAudioOutput(self._audio)
         self._audio.setVolume(min(100, v) / 100.0)
+
+    def _check_boost(self, b):
+        """Over 100 % sends the sound through Booster. If none has arrived after a moment
+        of playing (a media backend without that support, as on some Windows setups), go
+        back to the normal output at 100 % rather than stay silent."""
+        global _boost_failed
+        if self._booster is not b or b.received or self._player is None:
+            return
+        if self._player.playbackState() != QMediaPlayer.PlayingState:
+            QTimer.singleShot(1500, lambda b=b: self._check_boost(b))
+            return
+        _boost_failed = True
+        self._volume = 100
+        self._apply_volume()
+        self._note("Volume can't go over 100% here")
 
     def _change_rate(self, d):
         if self._player is None:
@@ -1069,7 +1137,10 @@ class QuickLook(QDialog):
             self.toggle_full_screen()
         elif k == Qt.Key_Delete:
             self._delete(bool(e.modifiers() & Qt.ShiftModifier))
-        elif k in (Qt.Key_Space, Qt.Key_Escape):
+        elif k == Qt.Key_Space:
+            if not e.isAutoRepeat():
+                self.space()
+        elif k == Qt.Key_Escape:
             self.close()
         elif self._player is not None and arrow_mode() == "mpv" and \
                 k in (Qt.Key_Right, Qt.Key_Left, Qt.Key_Up, Qt.Key_Down):
@@ -1097,6 +1168,29 @@ class QuickLook(QDialog):
         elif not self._owner_shortcut(e):
             super().keyPressEvent(e)
 
+    def space(self):
+        """Space (here or in the window behind): close, or pause / resume a video or song,
+        as Preferences → Space in a video or song says."""
+        mode = space_mode()
+        if self._player is None or mode == "close":
+            self.close()
+            return
+        gap = max(150, QApplication.doubleClickInterval()) / 1000.0
+        now = time.monotonic()
+        if mode == "pause":                      # Space pauses, a double Space closes
+            if now - self._last_space < gap:
+                self._last_space = 0.0
+                self.close()
+            else:
+                self._last_space = now
+                self._toggle_play()
+            return
+        if self._space_timer.isActive():         # Space closes, a double Space pauses
+            self._space_timer.stop()
+            self._toggle_play()
+        else:
+            self._space_timer.start(int(gap * 1000))
+
     def _owner_shortcut(self, e):
         """A key quick look doesn't use: the owner window's action with that shortcut
         (Ctrl+N new window, Ctrl+T new tab…), when quick look is a window of its own."""
@@ -1119,5 +1213,7 @@ class QuickLook(QDialog):
                                  "max" if self.isMaximized() else "window")
         if self.isFullScreen():                  # the next preview opens as a window again
             self.toggle_full_screen()
+        self._space_timer.stop()
+        self._last_space = 0.0
         self._stop_media()
         super().closeEvent(e)

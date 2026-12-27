@@ -976,6 +976,14 @@ class PreferencesDialog(QDialog):
                                     "Like mpv: ← / → skip straight away (by the time set "
                                     "below), ↑ / ↓ skip a minute, Page Up / Page Down go to "
                                     "the previous / next file. Holding ← / → scrubs either way.")
+        self.x_ql_space = QComboBox()
+        self.x_ql_space.addItem("Space closes", "close")
+        self.x_ql_space.addItem("Space pauses · double Space closes", "pause")
+        self.x_ql_space.addItem("Space closes · double Space pauses", "pause_double")
+        self.x_ql_space.setCurrentIndex(max(0, self.x_ql_space.findData(_ql.space_mode(s))))
+        self.x_ql_space.setToolTip("What Space does while a video or song plays in quick "
+                                   "look. Closing remembers the spot: Space on the same file "
+                                   "again carries on from there.")
         self.x_ql_delete = QComboBox()
         for label, key in (("Moves the file to the Trash" if sys.platform != "win32" else
                             "Moves the file to the Recycle Bin", "trash"),
@@ -1234,6 +1242,7 @@ class PreferencesDialog(QDialog):
                                      ("Start volume:", self.x_ql_volume),
                                      ("Volume per wheel notch:", self.x_ql_vstep),
                                      ("Arrows in a video:", self.x_ql_arrows),
+                                     ("Space in a video or song:", self.x_ql_space),
                                      ("← / → skip:", self.x_ql_skip),
                                      ("Delete key:", self.x_ql_delete),
                                      (None, self.x_ql_confirm),
@@ -1479,6 +1488,7 @@ class PreferencesDialog(QDialog):
         s.setValue("quicklook/skip_seconds", self.x_ql_skip.value())
         s.setValue("quicklook/delete", self.x_ql_delete.currentData())
         s.setValue("quicklook/media_arrows", self.x_ql_arrows.currentData())
+        s.setValue("quicklook/space_media", self.x_ql_space.currentData())
         for kind, cb in self.x_ql_open.items():
             s.setValue("quicklook/open_" + kind, cb.currentData())
         for k in ("start_full", "start_full_picture", "start_full_video"):
