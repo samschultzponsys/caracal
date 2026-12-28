@@ -2,6 +2,15 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [11.6] - 2026-12-28
+
+- **Fixed: Caracal crashed when playing a video** in quick look (Space) or on hover, on
+  some Linux computers. It happened when the graphics card decoded the video but its driver
+  couldn't hand the picture back. Such a frame is now skipped instead of closing Caracal.
+- Linux now decodes these videos with the processor, so they play rather than stay blank.
+  To use the graphics card again, tick Preferences → Views and previews → **Decode videos on
+  the graphics card** and restart Caracal. Windows keeps using the graphics card.
+
 ## [11.5] - 2026-12-28
 
 - **Convert to now removes the originals by default:** each original goes to the Trash

@@ -16,6 +16,23 @@ Working notes for the next session. Newest first.
 
 
 
+## 2026-12-28 — v11.6: video playback crash (Sam's Fedora 45 laptop, Intel iHD, Qt 6.12.1)
+
+- Sam: repeatable SEGV in quick look videos on 11.3. Stack: _frame → QVideoFrame.toImage →
+  convertCPU → qt_convert_NV12_to_ARGB32. Diagnosis from the Qt 6.12.1 source + the trace
+  (no GPU here, so not reproduced): QFFmpegVideoBuffer::map() stores an EMPTY m_swFrame when
+  av_hwframe_transfer_data fails and returns {}; toImage's texture path maps first (fails),
+  then falls back to convertCPU, whose second map() finds m_swFrame set and "succeeds" with
+  null planes → crash. Worth reporting to Qt.
+- New explorer/videoframes.py: image(frame) maps once itself and drops the frame if that
+  fails (never toImage() after a failed map); used by quicklook and hoverplay. prepare()
+  sets QT_FFMPEG_DECODING_HW_DEVICE_TYPES="," before the first QMediaPlayer on Linux
+  (software decoding; toImage copied every frame to memory anyway) and drops it from the
+  environment at the first frame so opened apps don't inherit it. A value set by the user
+  wins. Pref explorer/video_hw_decode (default: off on Linux, on on Windows; restart needed).
+- Why the VA-API copy fails on that laptop is unknown. If software decoding is too slow on
+  4K there, look into that.
+
 ## 2026-12-28 — v11.5: convert removes originals by default
 
 - Sam: "have a setting to default converts to remove the original and make that the

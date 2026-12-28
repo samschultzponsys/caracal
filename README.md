@@ -306,7 +306,10 @@ in the tray menu and under Network in Explorer.
   the file, Esc closes it. **Space** closes it too, except in a video or song, where Space
   pauses and resumes and a **double Space** closes (Preferences → Views and previews →
   *Space in a video or song*: also "Space closes" or "Space closes · double Space pauses").
-  Space on the same file again carries on where it stopped. Videos loop; **scroll changes
+  Space on the same file again carries on where it stopped. On Linux videos are decoded by
+  the processor, because some graphics drivers made Qt crash; Preferences → Views and
+  previews → *Decode videos on the graphics card* turns the graphics card back on (after a
+  restart; it's on by default on Windows). Videos loop; **scroll changes
   the volume**, up to 200 % (if the sound card or media backend can't do more than 100 %,
   it says so and stays at 100 % instead of going silent; start volume in Preferences) and **+ / − change the speed** (0.5×, 0.67×, 0.75×, 1×, 1.25×, 1.5×, 2×).
   In a video or song, **double tap ← / →** skips 10 s (configurable), **holding** them

@@ -79,6 +79,8 @@ class HoverPlayer(QObject):
     def _ensure(self):
         if self._player is not None:
             return
+        from caracal.explorer import videoframes
+        videoframes.prepare()
         self._player = QMediaPlayer(self)            # no audio output: muted
         self._sink = QVideoSink(self)
         self._player.setVideoSink(self._sink)
@@ -187,10 +189,11 @@ class HoverPlayer(QObject):
             self._player.setPosition(duration // 10)     # like the thumbnail: skip intros
 
     def _frame(self, frame):
-        if self._playing is None or self._screen is None or not frame.isValid():
+        if self._playing is None or self._screen is None:
             return
-        img = frame.toImage()
-        if img.isNull():
+        from caracal.explorer import videoframes
+        img = videoframes.image(frame)
+        if img is None:
             return
         if not self._screen.isVisible():
             self._screen.show()

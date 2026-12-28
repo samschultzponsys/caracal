@@ -1015,6 +1015,14 @@ class PreferencesDialog(QDialog):
                           % {"picture": "pictures", "video": "videos",
                              "other": "music, documents and other files"}[kind])
             self.x_ql_open[kind] = cb
+        from caracal.explorer import videoframes
+        self.x_video_hw = QCheckBox("Decode videos on the graphics card")
+        self.x_video_hw.setChecked(videoframes.hw_decode(s))
+        self.x_video_hw.setToolTip("For quick look and hover to play. Uses less processor on "
+                                   "large videos, but some graphics drivers can't hand the "
+                                   "picture back and videos stay blank. Off is the safe "
+                                   "choice on Linux.\n\nTakes effect after restarting "
+                                   "Caracal.")
         self.x_ql_wrap = QCheckBox("Arrow keys go round to the first file after the last")
         self.x_ql_wrap.setChecked(_ql.setting("wrap", True, s))
         self.x_ql_ding = QCheckBox("Play a ding when they go round")
@@ -1238,7 +1246,8 @@ class PreferencesDialog(QDialog):
         tabs.add_page("Views and previews", "view-preview", [
             g("Thumbnails and previews", [("Videos on this computer:", self.x_video_local),
                                           ("Videos on network drives:", self.x_video_remote),
-                                          ("Pictures:", self.x_pic_hover)],
+                                          ("Pictures:", self.x_pic_hover),
+                                          (None, self.x_video_hw)],
               "Picture and PDF thumbnails, quick look and the column fill are switched on and "
               "off under Features."),
             g("Quick look (Space)", [("Pictures:", self.x_ql_fit_pic),
@@ -1468,7 +1477,7 @@ class PreferencesDialog(QDialog):
 
     def _save_explorer(self):
         import json as _json
-        from caracal.explorer import fm1
+        from caracal.explorer import fm1, videoframes
         from caracal.explorer import theme as xtheme
         s = self.settings
         s.setValue("explorer_mode", self.x_mode.isChecked())
@@ -1487,6 +1496,8 @@ class PreferencesDialog(QDialog):
         s.setValue("explorer/view_per_folder", self.x_view_folder.isChecked())
         s.setValue("explorer/video_local", self.x_video_local.currentData())
         s.setValue("explorer/video_remote", self.x_video_remote.currentData())
+        if self.x_video_hw.isChecked() != videoframes.hw_decode(s):
+            s.setValue(videoframes.KEY, self.x_video_hw.isChecked())
         s.setValue("explorer/picture_hover", self.x_pic_hover.currentData())
         s.setValue("quicklook/fit_picture", self.x_ql_fit_pic.currentData())
         s.setValue("quicklook/fit_video", self.x_ql_fit_vid.currentData())

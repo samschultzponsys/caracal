@@ -1,3 +1,10 @@
+caracal (11.6) unstable; urgency=medium
+
+  * Fix a crash when playing videos in quick look or on hover; videos are
+    decoded by the processor unless Preferences say otherwise.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Mon, 28 Dec 2026 18:30:00 +0000
+
 caracal (11.5) unstable; urgency=medium
 
   * Convert to moves the originals to the Trash by default (Preferences:

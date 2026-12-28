@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QPlai
 from caracal import paths as pth
 from caracal import features
 from caracal.background import run_async
-from caracal.explorer import theme, thumbs
+from caracal.explorer import theme, thumbs, videoframes
 from caracal.model import format_size
 
 AUDIO_EXTS = {"mp3", "flac", "ogg", "oga", "opus", "wav", "m4a", "aac", "wma", "aiff", "aif",
@@ -739,6 +739,7 @@ class QuickLook(QDialog):
             start = self._resume[1]          # Space closed it by accident: carry on there
         self._resume = None                  # one spot only, for the last video played
         self._playing_path = path
+        videoframes.prepare()
         self._player = QMediaPlayer(self)
         self._audio = QAudioOutput(self)
         if self._volume is None:
@@ -886,8 +887,8 @@ class QuickLook(QDialog):
         self._tap_dir = 0
 
     def _frame(self, frame):
-        img = frame.toImage()
-        if img.isNull():
+        img = videoframes.image(frame)
+        if img is None:
             return
         # the first frame sets the fit; later ones keep the zoom and pan
         self.image.set_image(img, fit_mode("video"), keep=not self._first_frame)
