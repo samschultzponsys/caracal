@@ -252,7 +252,14 @@ class UiTests(Base):
         self.assertTrue(any(t.startswith("JPEG") for t in texts))
         png = [a for a in sub.actions() if a.text().startswith("PNG")][0]
         self.assertFalse(png.isEnabled())          # it's already a PNG
-        self.assertTrue(any(t.startswith("Convert and remove original") for t in texts))
+        self.assertTrue(any(t.startswith("Convert and keep original") for t in texts))
+        self.assertIn("Originals go to the Trash", texts)     # removing is the default
+        QSettings().setValue("convert/default_after", "keep")
+        m2 = QMenu()
+        convertui.fill(Win(), m2, paths)
+        texts2 = [a.text() for a in m2.actions()[0].menu().actions()]
+        self.assertTrue(any(t.startswith("Convert and remove original") for t in texts2))
+        self.assertNotIn("Originals go to the Trash", texts2)
         empty = QMenu()
         convertui.fill(Win(), empty, [os.path.join(self.tmp, "notes.txt")])
         self.assertEqual(empty.actions(), [])
@@ -279,8 +286,24 @@ class UiTests(Base):
         win.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
+    def test_default_removes_to_trash_without_asking(self):
+        from unittest import mock
+        self.assertEqual(convertui.default_after(), "trash")
+        o = convertui.load_options(True)
+        self.assertTrue(o.remove_original and o.remove_to_trash)
+        with mock.patch.object(convertui, "_confirm_remove") as ask, \
+                mock.patch.object(convertui, "ProgressWindow") as pw:
+            convertui.start(Win(), [self.picture("y.png")], T[("image", "jpg")], True)
+            ask.assert_not_called()                  # Trash can be undone
+            self.assertTrue(pw.call_args[0][3].remove_original)
+            QSettings().setValue("convert/default_after", "delete")
+            ask.return_value = False
+            convertui.start(Win(), [self.picture("z.png")], T[("image", "jpg")], True)
+            ask.assert_called_once()                 # deleting for good still asks
+
     def test_options_dialog(self):
         dlg = convertui.OptionsDialog(None, [self.picture("x.png")])
+        self.assertTrue(dlg.trash.isChecked())       # Preferences' default
         self.assertEqual(dlg.target().kind, "image")
         dlg.trash.setChecked(True)
         o = dlg.options()

@@ -759,8 +759,12 @@ when it's done. Ctrl+Z removes them again.
 - **Video:** MP4 (H.264), MP4 (H.265), WebM (VP9), MKV (AV1), MKV with the same streams
   (fast, no quality loss), animated GIF, or **sound only** in any music format.
 
-**Convert and remove original** (same menu) only removes an original once its new file has
-passed every check below. If any check fails or can't be done, the original stays, the new
+**The originals go to the Trash by default (11.5)** once each new file has passed every
+check below. Preferences → Explorer → Right-click menu and tools → **After converting**
+switches this to "Delete for good" (asks first) or "Keep the originals". The menu's
+**Convert and keep originals** submenu (or **Convert and remove originals** when keeping is
+the default) does the other way for one conversion. An original is only removed once its
+new file has passed every check below. If any check fails or can't be done, the original stays, the new
 file is thrown away, and Details says why:
 
 | Kind | Checked before the original is removed |

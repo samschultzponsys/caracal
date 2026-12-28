@@ -1063,6 +1063,12 @@ class PreferencesDialog(QDialog):
         self.x_7zip = _combo((("submenu", "In a “7-Zip” submenu (like Windows)"),
                               ("flat", "Directly in the right-click menu"),
                               ("off", "Don't show")), s.value("explorer/sevenzip_menu", "submenu"))
+        from caracal.explorer import convertui as _cv
+        self.x_convert_after = _combo(_cv.AFTER_CHOICES, _cv.default_after(s))
+        self.x_convert_after.setToolTip(
+            "What right-click → Convert to ▸ does with the files you converted. Each new file "
+            "is opened and checked against its original first; if anything doesn't match, the "
+            "original is kept. The menu's submenu offers the other way.")
         self.x_terminal = QLineEdit(s.value("explorer/terminal", "") or "")
         self.x_terminal.setPlaceholderText("automatic (konsole, gnome-terminal, …)")
         self.x_resume_wait = QSpinBox()
@@ -1223,6 +1229,7 @@ class PreferencesDialog(QDialog):
                                     (None, self.x_counts)]),
             g("Formats", [("Date format:", self.x_date), ("File sizes:", self.x_size)]),
             g("Right-click menu and tools", [("7-Zip commands:", self.x_7zip),
+                                             ("After converting:", self.x_convert_after),
                                              ("Terminal app:", self.x_terminal),
                                              ("Ask before opening archives bigger than:",
                                               self.x_arch_max)]),
@@ -1502,6 +1509,7 @@ class PreferencesDialog(QDialog):
         s.setValue("explorer/restore_windows", self.x_restore.currentData())
         s.setValue("explorer/search_as_you_type", self.x_live_search.isChecked())
         s.setValue("explorer/sevenzip_menu", self.x_7zip.currentData())
+        s.setValue("convert/default_after", self.x_convert_after.currentData())
         s.setValue("explorer/date_format", self.x_date.text().strip() or "M/d/yyyy h:mm AP")
         s.setValue("explorer/size_style", self.x_size.currentData())
         s.setValue("explorer/terminal", self.x_terminal.text().strip())

@@ -41,11 +41,32 @@ def _bool(v, default):
     return v if isinstance(v, bool) else str(v).lower() in ("true", "1")
 
 
+AFTER_CHOICES = (("trash", "Move the originals to the Trash (they're checked first)"),
+                 ("delete", "Delete the originals for good (they're checked first)"),
+                 ("keep", "Keep the originals"))
+
+
+def _prefs():
+    """Caracal's main settings (Preferences), where "After converting" is kept."""
+    from PySide6.QtCore import QCoreApplication
+    return QSettings() if QCoreApplication.organizationName() else QSettings("caracal",
+                                                                             "caracal")
+
+
+def default_after(s=None):
+    """Preferences → Explorer → "After converting": "trash" (the default), "delete" or
+    "keep". Convert to ▸ does this; its submenu offers the other way."""
+    v = str((s or _prefs()).value("convert/default_after", "trash") or "trash")
+    return v if v in ("trash", "delete", "keep") else "trash"
+
+
 def load_options(remove=None):
     s = _settings()
+    after = default_after()
     o = convert.Options(
         quality=str(s.value("convert/quality", "balanced") or "balanced"),
-        remove_to_trash=str(s.value("convert/remove_how", "trash")) != "delete",
+        remove_to_trash=(after != "delete") if after != "keep" else
+        str(s.value("convert/remove_how", "trash")) != "delete",
         keep_dates=_bool(s.value("convert/keep_dates"), True),
         full_check=_bool(s.value("convert/full_check"), True),
         jxl_lossless_jpeg=_bool(s.value("convert/jxl_lossless"), True),
@@ -107,8 +128,11 @@ def _sections(paths, remove=False):
     return out
 
 
-def _fill_targets(win, m, paths, remove):
+def _fill_targets(win, m, paths, remove, act=None):
+    """List the targets for `paths` (only removable ones when `remove`); choosing one
+    converts and removes the originals when `act` (default: `remove`)."""
     secs = _sections(paths, remove)
+    remove = remove if act is None else act
     m.setToolTipsVisible(True)
     for title, targets in secs:
         if len(secs) > 1:
@@ -145,7 +169,12 @@ def fill(win, m, paths):
     if not paths:
         return
     sub = m.addMenu(menu_icon(), "Convert to")
-    _fill_targets(win, sub, paths, remove=False)
+    after = default_after()
+    many = len(paths) > 1
+    if after != "keep" and _sections(paths, remove=True):
+        sub.addSection("Originals go to the Trash" if after == "trash" else
+                       "Originals are deleted")
+    _fill_targets(win, sub, paths, remove=False, act=after != "keep")
     sub.addSeparator()
     pdfable = [p for p in paths if convert.kind_of(p) in ("image", "pdf")]
     if pdfable:
@@ -156,9 +185,12 @@ def fill(win, m, paths):
             a.setEnabled(False)
             a.setToolTip("Needs pdfunite (Poppler).")
     if _sections(paths, remove=True):
-        many = len(paths) > 1
-        rm = sub.addMenu("Convert and remove original%s" % ("s" if many else ""))
-        _fill_targets(win, rm, paths, remove=True)
+        if after != "keep":
+            keep = sub.addMenu("Convert and keep original%s" % ("s" if many else ""))
+            _fill_targets(win, keep, paths, remove=True, act=False)
+        else:
+            rm = sub.addMenu("Convert and remove original%s" % ("s" if many else ""))
+            _fill_targets(win, rm, paths, remove=True)
     sub.addAction("More options…", lambda: options_dialog(win, paths))
 
 
@@ -168,14 +200,15 @@ def start(win, paths, target, remove, opts=None):
     opts = opts or load_options(remove)
     opts.remove_original = remove and target.removable
     todo, skipped = convert.plan(paths, target)
-    if opts.remove_original and target.kind == "audio":
-        skipped += [(p, "a video isn't removed for its sound") for p in todo
-                    if convert.kind_of(p) == "video"]
-        todo = [p for p in todo if convert.kind_of(p) != "video"]
+    if opts.remove_original and target.kind == "audio" and \
+            any(convert.kind_of(p) == "video" for p in todo):
+        opts.remove_original = False      # a video is never removed for its sound
     if not todo:
         QMessageBox.information(win, "Convert", "Nothing here to convert to %s." % target.label)
         return None
-    if opts.remove_original and not _confirm_remove(win, todo, target, opts):
+    # moving to the Trash can be undone: only deleting for good asks first
+    if opts.remove_original and not opts.remove_to_trash and \
+            not _confirm_remove(win, todo, target, opts):
         return None
     dlg = ProgressWindow(win, todo, target, opts, skipped)
     dlg.show()
@@ -522,7 +555,7 @@ class OptionsDialog(QDialog):
         for b in (self.keep, self.trash, self.delete):
             grp.addButton(b)
             lay.addWidget(b)
-        how = str(s.value("convert/after", "keep"))
+        how = default_after()
         {"trash": self.trash, "delete": self.delete}.get(how, self.keep).setChecked(True)
         self.full = QCheckBox("Thorough check before removing: open every frame of the new file")
         self.full.setChecked(_bool(s.value("convert/full_check"), True))

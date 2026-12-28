@@ -2,6 +2,19 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [11.5] - 2026-12-28
+
+- **Convert to now removes the originals by default:** each original goes to the Trash
+  once its new file has been opened and checked. If anything doesn't match, the original
+  is kept. No question first, because the Trash can be undone. To change this, go to
+  Preferences → Explorer → Right-click menu and tools → **After converting**: "Move to the
+  Trash" (default), "Delete for good" (asks first) or "Keep the originals".
+- For a single conversion, the **Convert and keep originals** submenu does the other way
+  (it's **Convert and remove originals** when keeping is your default). More options…
+  starts from the same setting.
+- Taking only the sound from a video always keeps the video.
+- The Unraid NFS fix script now has a description line, so it's labelled in User Scripts.
+
 ## [11.4] - 2026-12-28
 
 - **NFS rule generator and Unraid:** Unraid 7.1 and later (still in 7.3.4) remove the

@@ -115,6 +115,8 @@ def rule(hosts, opts):
 # Rule box is saved, so a rule with two or more computers breaks every export of that
 # share ("exportfs: syntax error: bad option list"). This puts them back.
 UNRAID_FIX = ("#!/bin/bash\n"
+              "#description=Puts back the spaces Unraid removes between NFS rule entries "
+              "(made by Caracal)\n"
               "# Unraid removes the spaces between NFS rule entries: put them back.\n"
               "sed -i -E 's/\\)([^ ,\"])/) \\1/g' /etc/exports\n"
               "exportfs -ra\n")

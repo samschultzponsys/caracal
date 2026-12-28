@@ -16,6 +16,19 @@ Working notes for the next session. Newest first.
 
 
 
+## 2026-12-28 — v11.5: convert removes originals by default
+
+- Sam: "have a setting to default converts to remove the original and make that the
+  default". convertui.default_after() reads convert/default_after (trash|delete|keep,
+  default trash) from the MAIN settings (QSettings("caracal","caracal"); note convertui's
+  other convert/* keys still live in QSettings() = org-less store, pre-existing quirk).
+  fill(): main list acts with remove when != keep (section "Originals go to the Trash"),
+  submenu "Convert and keep originals"; keep → old "Convert and remove originals".
+  start(): confirm only when deleting for good; audio-from-video turns removal off
+  instead of skipping the videos. Preferences → Explorer → "After converting:"
+  (dialogs.x_convert_after). OptionsDialog starts from default_after().
+- nfsrule.UNRAID_FIX gained a `#description=` line for the User Scripts plugin.
+
 ## 2026-12-28 — v11.4: Unraid strips spaces from NFS rules
 
 - Sam's ultratemp share: "access denied" from 10.0.1.131. /etc/exports had
