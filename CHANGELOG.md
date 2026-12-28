@@ -2,6 +2,16 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [11.4] - 2026-12-28
+
+- **NFS rule generator and Unraid:** Unraid 7.1 and later (still in 7.3.4) remove the
+  spaces between entries when you save a rule for two or more computers. The share then
+  isn't exported at all, and every computer gets "access denied" ("exportfs: syntax
+  error: bad option list" on the server). The generator now warns about this when you
+  pick more than one computer. It also gives a ready-to-paste fix for the **User
+  Scripts** plugin (run "At Startup of Array") that puts the spaces back. With one
+  computer per share, nothing is needed.
+
 ## [11.3] - 2026-12-27
 
 - Quick look: volume past 100 % works again (up to 200 %). In 11.1 and 11.2 it stopped at

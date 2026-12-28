@@ -63,6 +63,27 @@ class RuleTest(unittest.TestCase):
 
 @unittest.skipIf(importlib.util.find_spec("PySide6") is None, "PySide6 not installed")
 class DialogTest(unittest.TestCase):
+    @unittest.skipUnless(__import__("shutil").which("bash") and os.name != "nt", "needs bash")
+    def test_unraid_fix_puts_spaces_back(self):
+        import re
+        import subprocess
+        import tempfile
+        self.assertEqual(nfsrule.unraid_fix(["10.0.1.131"]), "")
+        script = nfsrule.unraid_fix(["10.0.1.131", "192.168.1.3"])
+        self.assertIn("exportfs -ra", script)
+        cmd = re.search(r"^sed .*$", script, re.M).group(0)
+        with tempfile.NamedTemporaryFile("w", suffix=".exports", delete=False) as fh:
+            fh.write('"/mnt/user/a (old)" -fsid=1 10.0.1.131(rw,all_squash)192.168.1.3(rw)\n'
+                     '"/mnt/user/b" 10.0.1.8/32(rw,async)\n')
+        try:
+            subprocess.run(["bash", "-c", cmd.replace("/etc/exports", fh.name)], check=True)
+            with open(fh.name) as f:
+                self.assertEqual(f.read(),
+                                 '"/mnt/user/a (old)" -fsid=1 10.0.1.131(rw,all_squash) '
+                                 '192.168.1.3(rw)\n"/mnt/user/b" 10.0.1.8/32(rw,async)\n')
+        finally:
+            os.remove(fh.name)
+
     def test_dialog(self):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PySide6.QtWidgets import QApplication
@@ -83,6 +104,8 @@ class DialogTest(unittest.TestCase):
         self.assertTrue(t["exports"].startswith("/mnt/user/ultratemp 10.0.1.50(ro,"))
         d.copy("rule")
         self.assertEqual(QApplication.clipboard().text(), t["rule"])
+        self.assertIn("exportfs -ra", t["fix"])
+        self.assertIn("Unraid 7.1", d.warn.text())
         d.extra.setText("10.0.1.0/24")
         self.assertIn("every device", d.warn.text())
         d.close()

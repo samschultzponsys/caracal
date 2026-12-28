@@ -111,6 +111,21 @@ def rule(hosts, opts):
     return " ".join("%s(%s)" % (h, opts) for h in hosts)
 
 
+# Unraid 7.1 and later (still in 7.3.4) remove the spaces between host entries when the
+# Rule box is saved, so a rule with two or more computers breaks every export of that
+# share ("exportfs: syntax error: bad option list"). This puts them back.
+UNRAID_FIX = ("#!/bin/bash\n"
+              "# Unraid removes the spaces between NFS rule entries: put them back.\n"
+              "sed -i -E 's/\\)([^ ,\"])/) \\1/g' /etc/exports\n"
+              "exportfs -ra\n")
+
+
+def unraid_fix(hosts):
+    """The User Scripts fix for Unraid's space-stripping bug, or "" for one computer
+    (one entry has no space to lose)."""
+    return UNRAID_FIX if len(hosts) > 1 else ""
+
+
 def exports_line(path, hosts, opts):
     """A line for /etc/exports on a plain Linux server."""
     path = path or "/path/to/share"

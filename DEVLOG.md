@@ -16,6 +16,16 @@ Working notes for the next session. Newest first.
 
 
 
+## 2026-12-28 — v11.4: Unraid strips spaces from NFS rules
+
+- Sam's ultratemp share: "access denied" from 10.0.1.131. /etc/exports had
+  `…all_squash)192.168.1.3(…`; exportfs -ra → "bad option list", share not exported.
+  Unraid 7.1.x–7.3.4 web UI strips the spaces between rule entries on save (known
+  forum bug reports r3831, r4077, r3967, r4114). nfsrule.UNRAID_FIX / unraid_fix(hosts):
+  `sed -i -E 's/\)([^ ,"])/) \1/g' /etc/exports; exportfs -ra` (won't touch quoted
+  paths with brackets). The dialog shows it as a 4th output and a warning when there
+  are 2+ hosts. Test: test_nfsrule.test_unraid_fix_puts_spaces_back.
+
 ## 2026-12-27 — v11.3: volume boost really fixed
 
 - Tested with a PulseAudio null sink in the container (`pulseaudio -D -n --load="module-null-sink

@@ -111,14 +111,17 @@ class NfsRuleDialog(QDialog):
         form.addRow("Users:", sq)
         lay.addLayout(form)
 
-        self.outputs = {}
+        self.outputs, self.out_boxes = {}, {}
         for key, label in (("rule", "Unraid rule (paste into the Rule box)"),
                            ("exports", "/etc/exports line (plain Linux server)"),
-                           ("list", "Addresses, one per line (Synology, TrueNAS, QNAP)")):
+                           ("list", "Addresses, one per line (Synology, TrueNAS, QNAP)"),
+                           ("fix", "Unraid: User Scripts fix, run “At Startup of Array”")):
             box = QGroupBox(label)
+            self.out_boxes[key] = box
             bl = QHBoxLayout(box)
             text = QPlainTextEdit(readOnly=True)
             text.setMaximumHeight(60 if key == "rule" else 84)
+            text.setToolTip("Copy this and paste it where the label says.")
             text.setLineWrapMode(QPlainTextEdit.WidgetWidth)
             copy = QPushButton("Copy")
             copy.clicked.connect(lambda _=False, k=key: self.copy(k))
@@ -158,11 +161,11 @@ class NfsRuleDialog(QDialog):
     def texts(self):
         hosts, _bad = self.hosts()
         if not hosts:
-            return {"rule": "", "exports": "", "list": ""}
+            return {"rule": "", "exports": "", "list": "", "fix": ""}
         return {"rule": nfsrule.rule(hosts, self._opts()),
                 "exports": nfsrule.exports_line(self.path.text().strip(), hosts,
                                                 self._opts(exports_file=True)),
-                "list": "\n".join(hosts)}
+                "list": "\n".join(hosts), "fix": nfsrule.unraid_fix(hosts)}
 
     def _update(self, *_):
         for w in (self.uid, self.gid):
@@ -170,7 +173,13 @@ class NfsRuleDialog(QDialog):
         for k, v in self.texts().items():
             self.outputs[k].setPlainText(v)
         hosts, bad = self.hosts()
+        self.out_boxes["fix"].setVisible(len(hosts) > 1)
         probs = nfsrule.warnings(hosts, "all" if self.sq_all.isChecked() else "root")
+        if len(hosts) > 1:
+            probs.append("Unraid 7.1 and later remove the spaces between these entries when "
+                         "you press Apply, and the share stops working (“access denied”). "
+                         "Use one computer per share, or add the fix below with the User "
+                         "Scripts plugin.")
         if bad:
             probs.insert(0, "Not an address: %s" % ", ".join(bad))
         self.warn.setText("<br>".join("⚠ " + p for p in probs))
