@@ -64,6 +64,7 @@ class ServerCase(unittest.TestCase):
     def code(self, *a, **k):
         try:
             with self.get(*a, **k) as r:
+                r.read()            # hanging up without reading isn't a complete download
                 return r.status
         except urllib.error.HTTPError as exc:
             exc.close()
