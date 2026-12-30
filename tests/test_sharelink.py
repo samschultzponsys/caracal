@@ -487,6 +487,14 @@ class DialogTests(WithServer):
         p.encrypt.setChecked(False)
         p.make.click()
         self.assertIn(p.share.token, p.link.text())
+        if directshare.can_encrypt():                # on and off again while it's shared
+            p.encrypt.click()
+            self.assertTrue(p.link.text().startswith("https://"))
+            self.assertEqual(self.app.clipboard().text(), p.link.text())
+            with self.assertRaises(urllib.error.HTTPError):
+                urllib.request.urlopen(p.share.url("127.0.0.1").replace("https", "http"), timeout=5)
+            p.encrypt.click()
+            self.assertTrue(p.link.text().startswith("http://"))
         self.assertIs(self.dialog([f]).direct.share, p.share)   # opening it again finds it
         with urllib.request.urlopen(p.share.url("127.0.0.1"), timeout=5) as r:
             self.assertEqual(r.read(), b"hello")

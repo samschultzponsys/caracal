@@ -2,6 +2,12 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [12.0] - 2026-12-30
+
+- **Direct downloads: turn encryption off or on with one click,** also after the link has been
+  made. The link switches between https and http and is copied again. **Encrypt the transfer**
+  is on by default, and Caracal remembers your choice.
+
 ## [11.9] - 2026-12-30
 
 - **Share links that work from anywhere, on your own server** (Linux and Windows). Run the

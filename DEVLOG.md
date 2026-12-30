@@ -16,6 +16,13 @@ Working notes for the next session. Newest first.
 
 
 
+## 2026-12-30 — v12.0: encryption switch on a live direct share
+
+- Sam: encryption as a checkbox, on by default, quick to turn off. directshare.set_encrypted()
+  flips a running share; the token stays, only the matching scheme answers.
+- The container's encryption on disk has no switch: it costs the recipient nothing.
+- Caracal Share runs on Sam's Unraid (see Project Notes). The image was public right away.
+
 ## 2026-12-30 — v11.9: Caracal Share container (links that work from anywhere)
 
 - Sam: likes the direct share; wants a simple companion container for WAN links, turned on by

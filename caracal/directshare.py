@@ -142,6 +142,19 @@ def start(paths, minutes=60, once=True, encrypt=False):
     return share
 
 
+def set_encrypted(share, on):
+    """Switch a running share between HTTPS and HTTP. The address stays the same but for
+    http/https; the old form stops working."""
+    if on and not can_encrypt():
+        raise ShareError("Encryption needs Python's cryptography package.")
+    with _lock:
+        if _shares.get(share.token) is not share:
+            return
+        if on and _server.tls is None:
+            _server.tls = _certificate()
+        share.pin = _server.tls[1] if on else ""
+
+
 def stop(share, event="ended"):
     """End a share; the server closes with the last one. Running downloads finish."""
     global _server
@@ -283,7 +296,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         parts = urllib.parse.urlsplit(self.path).path.strip("/").split("/")
         with _lock:
             s = _shares.get(parts[0])
-        if s is None or s.expired() or (s.pin and not isinstance(self.connection, ssl.SSLSocket)):
+        if s is None or s.expired() or \
+                bool(s.pin) != isinstance(self.connection, ssl.SSLSocket):
             return None
         return s
 

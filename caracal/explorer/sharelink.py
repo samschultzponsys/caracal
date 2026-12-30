@@ -680,8 +680,9 @@ class DirectPage(QWidget):
                                 in ("true", "1"))
         self.encrypt.setVisible(can)
         self.encrypt.setToolTip("Nobody on the network can read or change the file on its way. "
-                                "Off: plain HTTP.")
-        self.encrypt.toggled.connect(lambda _on: self._refresh())
+                                "Off: plain HTTP, and browsers don't show a warning. You "
+                                "can switch it while the link is in use.")
+        self.encrypt.toggled.connect(self._encrypt)
         form.addRow("", self.encrypt)
         self.address = QComboBox()
         for addr, label in local_addresses():
@@ -718,7 +719,9 @@ class DirectPage(QWidget):
         relay().event.connect(self._event, Qt.QueuedConnection)
         if self.share is not None:
             self.once.setChecked(self.share.once)
+            self.encrypt.blockSignals(True)
             self.encrypt.setChecked(bool(self.share.pin))
+            self.encrypt.blockSignals(False)
             self.note.setText(self._state())
         self._refresh()
 
@@ -741,7 +744,6 @@ class DirectPage(QWidget):
             self.note.setText("This computer isn't connected to a network.")
         self.end.setVisible(on)
         self.once.setEnabled(not on)
-        self.encrypt.setEnabled(not on)
         self.safety.setText(
             "Encrypted. The commands check that they're really talking to this computer. A browser "
             "warns about an unknown certificate first: choose Advanced, then continue."
@@ -750,6 +752,16 @@ class DirectPage(QWidget):
         others = len([s for s in directshare.active() if s is not self.share])
         self.end_all.setVisible(others > 0)
         self.end_all.setText("Stop %d other share%s" % (others, "" if others == 1 else "s"))
+
+    def _encrypt(self, on):
+        """Works on a live link too: it changes to https/http and is copied again."""
+        self.settings.setValue("share/encrypt", on)
+        if self.share is None or bool(self.share.pin) == on:
+            self._refresh()
+            return
+        directshare.set_encrypted(self.share, on)
+        self._refresh()
+        self._copy("link")
 
     def _copy(self, kind):
         url = self.link.text()
@@ -761,7 +773,6 @@ class DirectPage(QWidget):
     def _start(self):
         mins = self.length.currentData()
         self.settings.setValue("share/minutes", mins)
-        self.settings.setValue("share/encrypt", self.encrypt.isChecked())
         try:
             self.share = directshare.start(self.paths, mins, self.once.isChecked(),
                                            self.encrypt.isChecked())
