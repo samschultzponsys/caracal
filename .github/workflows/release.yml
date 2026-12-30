@@ -72,8 +72,13 @@ jobs:
 
       - name: Build DEB (Debian)
         run: |
+          # The same official image from three registries: each limits anonymous downloads
+          for IMG in public.ecr.aws/docker/library/debian:trixie mirror.gcr.io/library/debian:trixie \
+                     docker.io/library/debian:trixie; do
+            docker pull -q "$IMG" && break
+          done
           docker run --rm -v "$PWD:/src" -v "$PWD/.cache/apt:/var/cache/apt/archives" -w /src \
-            public.ecr.aws/docker/library/debian:trixie bash packaging/build-deb.sh
+            "$IMG" bash packaging/build-deb.sh
 
       - name: Checksums
         run: |
