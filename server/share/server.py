@@ -28,7 +28,7 @@ import threading
 import time
 import urllib.parse
 
-VERSION = "1.1"
+VERSION = "1.2"
 ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 CLAIM_SECONDS = 15 * 60          # after a start, while no Caracal is connected yet
 MAX_PART = 128 << 20
@@ -54,10 +54,10 @@ class Refused(Exception):
 class Store:
     """Shares in SQLite, their contents in files/<id>."""
 
-    def __init__(self, folder, max_gb=50, max_days=30, key=""):
+    def __init__(self, folder, max_gb=None, max_days=30, key=""):
         self.files = os.path.join(folder, "files")
         os.makedirs(self.files, mode=0o700, exist_ok=True)
-        self.max_bytes, self.max_days = int(max_gb * (1 << 30)), max_days
+        self.fixed_gb, self.max_days = max_gb, max_days    # fixed_gb: set by MAX_GB
         self.fixed_key = key
         self.started = time.monotonic()
         self.lock = threading.RLock()
@@ -71,8 +71,33 @@ class Store:
             self.db.execute("CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT)")
             self.db.execute(
                 "CREATE TABLE IF NOT EXISTS shares (id TEXT PRIMARY KEY, name TEXT, size INTEGER,"
-                " created REAL, touched REAL, expires REAL, once INTEGER, ready INTEGER,"
+                " created REAL, touched REAL, expires REAL, once INTEGER, ready INTEGER,"   # once: the
+                # number of downloads allowed, 0 for no limit (1.0 only knew 1 and 0)
                 " downloads INTEGER, password TEXT, checksum TEXT)")
+
+    # -- space ---------------------------------------------------------------------
+
+    def max_gb(self):
+        if self.fixed_gb is not None:
+            return self.fixed_gb
+        with self.lock:
+            row = self.db.execute("SELECT v FROM settings WHERE k = 'max_gb'").fetchone()
+        return float(row["v"]) if row else 50
+
+    def set_max_gb(self, gb):
+        if self.fixed_gb is not None:
+            raise Refused(409, "The storage limit is set by MAX_GB in the container's settings.")
+        gb = float(gb)
+        if not 1 <= gb <= 1e6:
+            raise Refused(400, "The storage limit has to be at least 1 GB.")
+        with self.lock, self.db:
+            self.db.execute("INSERT OR REPLACE INTO settings VALUES ('max_gb', ?)", (str(gb),))
+
+    def info(self):
+        return {"app": "caracal-share", "version": VERSION, "used": self.used(),
+                "max_gb": self.max_gb(), "max_bytes": int(self.max_gb() * 1e9),
+                "max_gb_locked": self.fixed_gb is not None, "max_days": self.max_days,
+                "free": max(0, shutil.disk_usage(self.files).free - KEEP_FREE)}
 
     # -- the key -------------------------------------------------------------------
 
@@ -133,9 +158,12 @@ class Store:
             if "expires" in d:
                 self.db.execute("UPDATE shares SET expires = ? WHERE id = ?",
                                 (self._until(d["expires"]), sid))
-            if "once" in d:
-                self.db.execute("UPDATE shares SET once = ? WHERE id = ?",
-                                (int(bool(d["once"])), sid))
+            if "once" in d or "limit" in d:
+                limit, had = _limit(d), self.get(sid)["downloads"]
+                if limit and limit <= had:
+                    raise Refused(400, "It has been downloaded %d time%s already. Allow more than "
+                                       "that, or remove the link." % (had, "" if had == 1 else "s"))
+                self.db.execute("UPDATE shares SET once = ? WHERE id = ?", (limit, sid))
             if "password" in d:
                 self.db.execute("UPDATE shares SET password = ? WHERE id = ?",
                                 (_hash(d["password"]), sid))
@@ -157,7 +185,7 @@ class Store:
             self.wrong[s["id"]] = (n + 1 if n < WRONG_MAX else 1, time.time())
         return False
 
-    def create(self, name, expires, once, password="", secret=""):
+    def create(self, name, expires, limit, password="", secret=""):
         name = re.sub(r"[\x00-\x1f\x7f/\\]", "_", str(name)).strip()[:200] or "file"
         if not SECRET.match(secret):
             raise Refused(400, "The link's key is missing.")
@@ -166,7 +194,7 @@ class Store:
         now = time.time()
         with self.lock, self.db:
             self.db.execute("INSERT INTO shares VALUES (?, ?, 0, ?, ?, ?, ?, 0, 0, ?, ?)",
-                            (sid, name, now, now, expires, int(bool(once)), password, _sha("check " + secret)))
+                            (sid, name, now, now, expires, limit, password, _sha("check " + secret)))
         open(self.path(sid), "wb").close()
         return self.get(sid)
 
@@ -187,7 +215,7 @@ class Store:
                 raise Refused(409, "Still busy with this upload.", size=-1)
             if offset != s["size"]:
                 raise Refused(409, "That isn't the next part.", size=s["size"])
-            if self.used() + length > self.max_bytes or \
+            if self.used() + length > self.max_gb() * 1e9 or \
                     shutil.disk_usage(self.files).free - length < KEEP_FREE:
                 raise Refused(507, "The share server is full.")
             self.parts.add(sid)
@@ -233,8 +261,8 @@ class Store:
             s = self.get(sid)
             if s is None or not s["ready"]:
                 return None
-            if s["once"] and self.busy.get(sid):
-                raise Refused(409, "This one-time link is being downloaded right now.")
+            if s["once"] and s["downloads"] + self.busy.get(sid, 0) >= s["once"]:
+                raise Refused(409, "This link's last download is running right now.")
             self.busy[sid] = self.busy.get(sid, 0) + 1
             return s
 
@@ -243,12 +271,13 @@ class Store:
             self.busy[s["id"]] -= 1
             if not self.busy[s["id"]]:
                 del self.busy[s["id"]]
-            if complete and s["once"]:
-                self.delete(s["id"])
-            elif complete:
+            if complete:
                 with self.db:
                     self.db.execute("UPDATE shares SET downloads = downloads + 1 WHERE id = ?",
                                     (s["id"],))
+                now = self.get(s["id"])         # the limit may have been changed meanwhile
+                if now and now["once"] and now["downloads"] >= now["once"]:
+                    self.delete(s["id"])
 
     def tidy(self):
         """Delete what has expired, uploads left unfinished, and files without a record."""
@@ -263,6 +292,14 @@ class Store:
                 p = os.path.join(self.files, f)
                 if f not in known and not self.busy.get(f) and now - os.path.getmtime(p) > 3600:
                     os.unlink(p)
+
+
+def _limit(d):
+    """Downloads allowed, 0 for no limit. Caracal before 12.2 sends only "once"."""
+    n = d["limit"] if "limit" in d else int(bool(d.get("once", True)))
+    if type(n) is not int or not 0 <= n <= 1000000:
+        raise ValueError("limit")
+    return n
 
 
 def _sha(text):
@@ -419,16 +456,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if kind != "Bearer" or not st.key_ok(key.strip()):
             raise Refused(401, "The key isn't right.")
         if (self.command, path) == ("GET", "/api/info"):
-            return self._json(200, {"app": "caracal-share", "version": VERSION,
-                                    "used": st.used(), "max_bytes": st.max_bytes,
-                                    "max_days": st.max_days})
+            return self._json(200, st.info())
+        if (self.command, path) == ("POST", "/api/settings"):
+            try:
+                st.set_max_gb(json.loads(self._read(self._length(1 << 16)))["max_gb"])
+            except (ValueError, KeyError, TypeError):
+                raise Refused(400, "That request doesn't make sense.")
+            return self._json(200, st.info())
         if path == "/api/shares":
             if self.command == "GET":
                 return self._json(200, {"shares": [_public(s) for s in st.all()]})
             if self.command == "POST":
                 try:
                     d = json.loads(self._read(self._length(1 << 16)))
-                    s = st.create(d["name"], d["expires"], d.get("once", True),
+                    s = st.create(d["name"], d["expires"], _limit(d),
                                   d.get("password", ""), str(d.get("key", "")))
                 except (ValueError, KeyError, TypeError):
                     raise Refused(400, "That request doesn't make sense.")
@@ -479,7 +520,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 % (html.escape(title), html.escape(note) if locked else _size(s["size"]),
                    '<input type="password" name="password" aria-label="Password" '
                    'placeholder="Password" autofocus required>' if locked else "")
-                + ("<p>This link works for one download.</p>" if s["once"] else ""))
+                + ("<p>This link works for %s.</p>" % ("one more download" if s["downloads"] else
+                                                       "one download")
+                   if s["once"] - s["downloads"] == 1 else ""))
         self._page(403 if note else 200, title, body,
                    "" if locked else "document.forms[0].submit()")
 
@@ -537,7 +580,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 def _public(s):
     return {"id": s["id"], "path": "/s/" + s["id"], "name": s["name"], "size": s["size"],
-            "created": s["created"], "expires": s["expires"], "once": bool(s["once"]),
+            "created": s["created"], "expires": s["expires"], "once": bool(s["once"]), "limit": s["once"],
             "ready": bool(s["ready"]), "downloads": s["downloads"],
             "password": bool(s["password"])}
 
@@ -580,7 +623,7 @@ def main():
     os.makedirs(folder, exist_ok=True)
     _drop_root(folder)
     os.umask(0o077)
-    store = Store(folder, float(os.environ.get("MAX_GB", 50)),
+    store = Store(folder, float(os.environ["MAX_GB"]) if os.environ.get("MAX_GB") else None,
                   float(os.environ.get("MAX_DAYS", 30)), os.environ.get("SHARE_KEY", ""))
     srv = make_server(store, int(os.environ.get("PORT", 8080)))
 

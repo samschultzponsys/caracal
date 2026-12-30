@@ -162,7 +162,7 @@ class ShareTests(ServerCase):
 
     def test_folder_many_downloads_list_delete(self):
         self.put("Docs/sub/a.txt", b"hi")
-        s = shareserver.upload([os.path.join(self.tmp, "Docs")], once=False)
+        s = shareserver.upload([os.path.join(self.tmp, "Docs")], limit=0)
         self.assertEqual(s["name"], "Docs.zip")
         for _ in range(2):
             with self.get(s["url"]) as r, zipfile.ZipFile(io.BytesIO(r.read())) as z:
@@ -178,7 +178,7 @@ class ShareTests(ServerCase):
                 mock.patch.object(shareserver, "PART", 3 << 20):
             s = shareserver.upload([f])                # 413: goes on in smaller parts
         self.assertEqual(s["size"], 3 << 20)
-        self.store.max_bytes = 4 << 20
+        self.store.fixed_gb = (4 << 20) / 1e9
         with self.assertRaisesRegex(shareserver.ServerError, "full"):
             shareserver.upload([f])
         with self.assertRaisesRegex(shareserver.ServerError, "Stopped"):
@@ -204,6 +204,61 @@ class ShareTests(ServerCase):
         with self.get(s["url"]) as r, open(f, "rb") as fh:
             self.assertEqual(r.read(), fh.read())
 
+    def test_download_limit(self):
+        s = shareserver.upload([self.put("a.txt", b"hello")], limit=2)
+        self.assertEqual((s["limit"], s["once"]), (2, True))
+        self.assertEqual(self.code(s["url"]), 200)
+        self.wait(lambda: shareserver.shares()[0]["downloads"] == 1)
+        with self.assertRaisesRegex(shareserver.ServerError, "1 time already"):
+            shareserver.change(s, limit=1)
+        s = shareserver.change(s, limit=3)
+        for left in (2, 1):
+            self.assertEqual(self.code(s["url"]), 200)
+            if left == 2:
+                self.wait(lambda: shareserver.shares()[0]["downloads"] == 2)
+        self.wait(lambda: not shareserver.shares())
+        self.assertEqual(self.code(s["url"]), 404)
+
+    def test_downloads_at_the_same_time_count(self):
+        s = shareserver.upload([self.put("a.txt", b"hello")], limit=2)
+        a, _b = self.store.begin(s["id"]), self.store.begin(s["id"])
+        with self.assertRaises(server.Refused):
+            self.store.begin(s["id"])
+        self.store.end(a, False)                    # broken off: that one is free again
+        c = self.store.begin(s["id"])
+        self.store.end(c, True)
+        self.store.end(c, True)
+        self.assertIsNone(self.store.get(s["id"]))
+
+    def test_older_server_and_older_caracal(self):
+        real = server._public
+
+        def old(s):
+            d = real(s)
+            del d["limit"]
+            return d
+        f = self.put("a.txt", b"hello")
+        with mock.patch.object(server, "_public", old):
+            with self.assertRaisesRegex(shareserver.ServerError, "too old"):
+                shareserver.upload([f], limit=5)
+            self.assertEqual(self.store.all(), [])
+            s = shareserver.upload([f])
+            self.assertEqual(s["limit"], 1)
+            with self.assertRaisesRegex(shareserver.ServerError, "too old"):
+                shareserver.change(s, limit=5)
+        self.assertEqual((server._limit({"once": True}), server._limit({"once": False})), (1, 0))
+
+    def test_storage_limit(self):
+        self.assertEqual(shareserver.info()["max_gb"], 50)
+        self.assertEqual(shareserver.set_max_gb(200)["max_bytes"], 200 * 10 ** 9)
+        self.assertEqual(shareserver.info()["max_gb"], 200)
+        with self.assertRaises(shareserver.ServerError):
+            shareserver.set_max_gb(0)
+        self.store.fixed_gb = 10.0
+        self.assertTrue(shareserver.info()["max_gb_locked"])
+        with self.assertRaisesRegex(shareserver.ServerError, "MAX_GB"):
+            shareserver.set_max_gb(20)
+
     def test_lost_answer_is_not_sent_twice(self):
         f = self.put("f.bin", b"0123456789")
         real, lost = shareserver._call, []
@@ -222,7 +277,7 @@ class ShareTests(ServerCase):
     def test_encrypted_on_disk(self):
         text = b"top secret " * 200_000
         with mock.patch.object(shareserver, "PART", 1 << 20):
-            s = shareserver.upload([self.put("f.txt", text)], once=False)
+            s = shareserver.upload([self.put("f.txt", text)], limit=0)
         with open(self.store.path(s["id"]), "rb") as fh:
             stored = fh.read()
         self.assertEqual(len(stored), len(text))

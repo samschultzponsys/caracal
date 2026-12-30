@@ -1,3 +1,10 @@
+caracal (12.2) unstable; urgency=medium
+
+  * Share links: any number of downloads, storage limit in Preferences.
+  * HTTPS works behind firewalls that re-sign connections.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Thu, 31 Dec 2026 02:00:00 +0000
+
 caracal (12.1) unstable; urgency=medium
 
   * Uploads for share links go on in smaller parts when a server refuses a

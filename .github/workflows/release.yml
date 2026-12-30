@@ -170,7 +170,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          python -m unittest -v tests.test_windows tests.test_shareserver tests.test_sharelink
+          python -m unittest -v tests.test_windows tests.test_shareserver tests.test_sharelink tests.test_tls
           if ($LASTEXITCODE -ne 0) { exit 1 }
           python -m caracal.win --smoke-test smoke-src.log
           if ($LASTEXITCODE -ne 0) { Get-Content smoke-src.log; exit 1 }

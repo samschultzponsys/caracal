@@ -320,7 +320,21 @@ class DirectTests(unittest.TestCase):
         self.assertTrue(s.active)
 
     def test_many_downloads_and_expiry(self):
-        s = directshare.start([self.file], once=False)
+        s = directshare.start([self.file], limit=2)
+        for _ in range(2):
+            self.assertTrue(s.active)
+            with urllib.request.urlopen(s.url("127.0.0.1"), timeout=5) as r:
+                r.read()
+            for _w in range(200):
+                if not s.busy:
+                    break
+                time.sleep(0.02)
+        for _w in range(200):
+            if not s.active:
+                break
+            time.sleep(0.02)
+        self.assertFalse(s.active)
+        s = directshare.start([self.file], limit=0)
         for _ in range(2):
             self.get(s.url("127.0.0.1")).read()
         self.wait(lambda: s.count == 2)
@@ -362,8 +376,8 @@ class DirectTests(unittest.TestCase):
     @unittest.skipUnless(os.name == "posix" and shutil.which("curl") and directshare.can_encrypt(),
                          "needs curl and cryptography")
     def test_encrypted(self):
-        s = directshare.start([self.file], once=False, encrypt=True)
-        plain = directshare.start([self.file], once=False)     # both kinds on one port
+        s = directshare.start([self.file], limit=0, encrypt=True)
+        plain = directshare.start([self.file], limit=0)     # both kinds on one port
         url = s.url("127.0.0.1")
         self.assertTrue(url.startswith("https://"))
         out = os.path.join(self.tmp, "got")

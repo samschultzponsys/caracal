@@ -13,7 +13,7 @@ from PySide6.QtCore import QDate, QDateTime, QEvent, QObject, QSettings, Qt, QTi
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDateEdit, QDialog, QFormLayout,
                                QHBoxLayout, QLabel, QLineEdit, QMessageBox, QProgressBar,
-                               QPushButton, QStackedWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+                               QPushButton, QSpinBox, QStackedWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from caracal import cloudapi, cloudfiles, directshare, features, shareserver, webaccount
 from caracal.background import run_async
@@ -71,7 +71,7 @@ def relay(notify=None):
             if event == "done":
                 notify("%s was downloaded by %s.%s" % (
                     share.name, share.last_peer,
-                    " The one-time link has stopped working." if share.once else ""))
+                    "" if share.active else " The link has stopped working."))
             elif event == "failed":
                 notify("Sending %s to %s was interrupted (%s).%s" % (
                     share.name, share.last_peer, share.error,
@@ -342,22 +342,53 @@ class CloudPage(QWidget):
         self._run(lambda: cloudapi.Account(loc).delete_link(link), done)
 
 
+class LimitBox(QWidget):
+    """How many downloads a link allows: a number, or no limit (0)."""
+
+    def __init__(self, limit=1):
+        super().__init__()
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.count = QSpinBox()
+        self.count.setRange(1, 9999)
+        self.count.setToolTip("After this many complete downloads the link stops working.")
+        self.any = QCheckBox("No limit")
+        self.any.setToolTip("The link can be used any number of times until it ends.")
+        self.any.toggled.connect(lambda on: self.count.setEnabled(not on))
+        row.addWidget(self.count)
+        row.addWidget(self.any)
+        row.addStretch(1)
+        self.set(limit)
+
+    def value(self):
+        return 0 if self.any.isChecked() else self.count.value()
+
+    def set(self, limit):
+        self.any.setChecked(not limit)
+        self.count.setValue(limit or 1)
+
+
+def _downloads(limit, used=0):
+    """", for 3 downloads", or nothing without a limit."""
+    left = limit - used
+    return "" if not limit else ", for %d%s download%s" % (left, " more" if used else "",
+                                                           "" if left == 1 else "s")
+
+
 SERVER_DURATIONS = ((1, "1 hour"), (24, "1 day"), (7 * 24, "7 days"), (30 * 24, "30 days"),
                     (0, "until a date…"))
 
 
 class LinkOptions(QWidget):
-    """One download, password and expiry of a link on the share server, new or existing."""
+    """Number of downloads, password and expiry of a link on the share server, new or existing."""
 
     def __init__(self, hours=24):
         super().__init__()
         self.share = None
         form = QFormLayout(self)
         form.setContentsMargins(0, 0, 0, 0)
-        self.once = QCheckBox("One download, then the link stops working")
-        self.once.setChecked(True)
-        self.once.setToolTip("Off: the link can be used any number of times until it ends.")
-        form.addRow("", self.once)
+        self.limit = LimitBox()
+        form.addRow("Downloads:", self.limit)
         self.password = QLineEdit()
         self.password.setEchoMode(QLineEdit.PasswordEchoOnEdit)
         self.password.setPlaceholderText("None: anyone with the link can download")
@@ -400,7 +431,7 @@ class LinkOptions(QWidget):
         self.no_password.setVisible(has)
         self.length.removeItem(self.length.findData(-1))
         if share:
-            self.once.setChecked(share["once"])
+            self.limit.set(share["limit"])
             self.length.insertItem(0, "until %s (as now)" % _until(share), -1)
             self.length.setCurrentIndex(0)
 
@@ -413,8 +444,8 @@ class LinkOptions(QWidget):
     def changes(self):
         """What differs from the existing link."""
         out = {}
-        if self.once.isChecked() != self.share["once"]:
-            out["once"] = self.once.isChecked()
+        if self.limit.value() != self.share["limit"]:
+            out["limit"] = self.limit.value()
         if self.no_password.isChecked():
             out["password"] = ""
         elif self.password.text():
@@ -510,7 +541,7 @@ class ServerPage(QWidget):
             url if kind == "link" else directshare.commands(
                 self.share["name"], url, self.share["password"])[kind])
         self.note.setText("Copied to the clipboard. The link works until %s%s%s." % (
-            _until(self.share), ", for one download" if self.share["once"] else "",
+            _until(self.share), _downloads(self.share["limit"], self.share["downloads"]),
             ", with its password" if self.share["password"] else ""))
 
     def _change(self):
@@ -533,7 +564,7 @@ class ServerPage(QWidget):
     def _start(self):
         o = self.options
         self.settings.setValue("share/hours", o.length.currentData())
-        expires, once, password = o.expires(), o.once.isChecked(), o.password.text()
+        expires, limit, password = o.expires(), o.limit.value(), o.password.text()
         self.pct, self.stop = 0, threading.Event()
         stop = self.stop
         self.bar.setValue(0)
@@ -554,7 +585,7 @@ class ServerPage(QWidget):
                 self.note.setText(str(err))
             else:
                 self._copy("link")
-        run_async(self, lambda: shareserver.upload(self.paths, expires, once, password, progress,
+        run_async(self, lambda: shareserver.upload(self.paths, expires, limit, password, progress,
                                                    stop.is_set), done)
 
     def _remove(self):
@@ -598,11 +629,12 @@ class ServerLinksDialog(_ListDialog):
         for s in shares:
             it = QTreeWidgetItem([s["name"], format_size(s["size"]),
                                   _until(s), "yes" if s["password"] else "",
-                                  "still uploading" if not s["ready"] else "one-time, not used yet"
-                                  if s["once"] else str(s["downloads"])])
+                                  "still uploading" if not s["ready"] else "%d of %d" %
+                                  (s["downloads"], s["limit"]) if s["limit"]
+                                  else "%d (no limit)" % s["downloads"]])
             it.setData(0, Qt.UserRole, s)
             self.tree.addTopLevelItem(it)
-        self.info.setText("%d link%s. One-time links disappear once they're used."
+        self.info.setText("%d link%s. Links disappear once their downloads are used up."
                           % (len(shares), "" if len(shares) == 1 else "s"))
         for c in range(5):
             self.tree.resizeColumnToContents(c)
@@ -669,10 +701,8 @@ class DirectPage(QWidget):
             "or a VPN such as Tailscale. Keep Caracal running until it's done."
             % ("a ZIP" if len(paths) > 1 or os.path.isdir(paths[0]) else "the file")))
         form = QFormLayout()
-        self.once = QCheckBox("One download, then the link stops working")
-        self.once.setChecked(True)
-        self.once.setToolTip("Off: the link can be used any number of times until it ends.")
-        form.addRow("", self.once)
+        self.limit = LimitBox()
+        form.addRow("Downloads:", self.limit)
         self.length = QComboBox()
         for mins, label in DURATIONS:
             self.length.addItem(label, mins)
@@ -724,7 +754,7 @@ class DirectPage(QWidget):
         lay.addLayout(row)
         relay().event.connect(self._event, Qt.QueuedConnection)
         if self.share is not None:
-            self.once.setChecked(self.share.once)
+            self.limit.set(self.share.limit)
             self.encrypt.blockSignals(True)
             self.encrypt.setChecked(bool(self.share.pin))
             self.encrypt.blockSignals(False)
@@ -735,7 +765,7 @@ class DirectPage(QWidget):
         s = self.share
         return ("Shared" + (" until %s" % time.strftime("%H:%M", time.localtime(s.expires))
                             if s.expires else " until Caracal closes")
-                + (", for one download." if s.once else ".")
+                + _downloads(s.limit, s.count) + "."
                 + " If the other computer can't open it, this computer's firewall has to allow "
                   "TCP port %d." % s.port)
 
@@ -749,7 +779,7 @@ class DirectPage(QWidget):
         if not self.address.count():
             self.note.setText("This computer isn't connected to a network.")
         self.end.setVisible(on)
-        self.once.setEnabled(not on)
+        self.limit.setEnabled(not on)
         self.safety.setText(
             "Encrypted on the way, with nothing to type; the other person gets a normal file. The "
             "commands check that they're really talking to this computer. A browser "
@@ -781,7 +811,7 @@ class DirectPage(QWidget):
         mins = self.length.currentData()
         self.settings.setValue("share/minutes", mins)
         try:
-            self.share = directshare.start(self.paths, mins, self.once.isChecked(),
+            self.share = directshare.start(self.paths, mins, self.limit.value(),
                                            self.encrypt.isChecked())
         except directshare.ShareError as exc:
             self.note.setText(str(exc))
@@ -807,7 +837,8 @@ class DirectPage(QWidget):
                     share.last_peer, share.error, self._state()))
             elif event == "done":
                 self.note.setText("Downloaded by %s.%s" % (
-                    share.last_peer, " The link has stopped working." if share.once else ""))
+                    share.last_peer, " " + self._state() if share.active else
+                    " The link has stopped working."))
             else:
                 self.note.setText("The link has stopped working.")
             if not share.active:

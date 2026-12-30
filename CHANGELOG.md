@@ -2,6 +2,19 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [12.2] - 2026-12-31
+
+- **Share links can allow more than one download:** enter a number, or tick **No limit**. It
+  works for links on your share server and for direct downloads. **My links** shows how many have
+  been used. Links that exist already can be changed. Numbers above 1 need the updated
+  caracal-share container.
+- **Storage limit of your share server** in Preferences → Sharing → **Storage limit…**, together
+  with how much is free on its disk. It was fixed at 50 GB unless you edited the container
+  (and showed as 53.7 GB, because it was counted in different units).
+- **Fixed: "certificate verify failed: Missing Authority Key Identifier"** on networks or
+  computers where a firewall or antivirus program inspects HTTPS. Caracal now accepts the
+  certificates that browsers accept; unknown and wrong ones are still refused.
+
 ## [12.1] - 2026-12-31
 
 - **Fixed: uploads for share links could stop** when the server or its proxy refused a large

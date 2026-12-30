@@ -387,6 +387,9 @@ class SharingPage:
                 ("copy", "Copy code for another computer", self._copy,
                  "Paste it there to connect that computer too. Whoever has it can upload to your "
                  "server, so keep it to yourself."),
+                ("space", "Storage limit…", self._space,
+                 "How much of the server's disk all shared files together may use. New uploads "
+                 "are refused above it."),
                 ("off", "Disconnect", self._disconnect, "Forget the server on this computer. "
                                                         "Links on it keep working."),
                 ("help", "Set up the container…", self._help, "Opens the instructions and the "
@@ -536,6 +539,7 @@ class SharingPage:
         self.buttons["copy"].setVisible(conf is not None)
         self.buttons["off"].setVisible(conf is not None)
         self.buttons["second"].setVisible(conf is None)
+        self.buttons["space"].setVisible(conf is not None)
         self.status.setText(text or ("Connected to %s." % conf["url"] if conf else
                                      "Not connected. Connect within 15 minutes of starting the "
                                      "container."))
@@ -552,7 +556,6 @@ class SharingPage:
         import shiboken6
         from caracal import shareserver
         from caracal.background import run_async
-        from caracal.model import format_size
         address = self.address.text()
         self.buttons["connect"].setEnabled(False)
         self.status.setText("Connecting…")
@@ -564,10 +567,51 @@ class SharingPage:
             if err:
                 self._refresh(str(err))
                 return
-            self._refresh("Connected. Shared files use %s of %s there; links last up to %g days."
-                          % (format_size(info["used"]), format_size(info["max_bytes"]),
-                             info["max_days"]))
+            self._refresh(self._describe(info))
         run_async(self.dialog, lambda: shareserver.connect(address, key), done)
+
+    @staticmethod
+    def _describe(info):
+        from caracal.model import format_size
+        return ("Connected. Shared files use %s of the %s they may use there%s; links last up to "
+                "%g days." % (format_size(info["used"]),
+                              "%g GB" % info["max_gb"] if "max_gb" in info
+                              else format_size(info["max_bytes"]),
+                              " (%s is free on the disk)" % format_size(info["free"])
+                              if "free" in info else "", info["max_days"]))
+
+    def _space(self):
+        """Ask the server for its limit, then let the user change it."""
+        import shiboken6
+        from PySide6.QtWidgets import QInputDialog
+        from caracal import shareserver
+        from caracal.background import run_async
+
+        def saved(info, err):
+            if shiboken6.isValid(self.status):
+                self.status.setText(str(err) if err else self._describe(info))
+
+        def got(info, err):
+            if not shiboken6.isValid(self.status):
+                return
+            if err:
+                self.status.setText(str(err))
+            elif "max_gb" not in info:
+                self.status.setText("Update the caracal-share container to change this here. "
+                                    "It's 50 GB unless MAX_GB is set in its compose file.")
+            elif info["max_gb_locked"]:
+                self.status.setText("🔒 %g GB, set by MAX_GB in the container's compose file. "
+                                    "Remove it there to change it here." % info["max_gb"])
+            else:
+                self.status.setText(self._describe(info))
+                gb, ok = QInputDialog.getInt(
+                    self.dialog, "Storage limit", "GB that all shared files together may use on "
+                    "the server.\n1 GB of the disk is always left free, whatever you enter:",
+                    round(info["max_gb"]), 1, 1000000)
+                if ok:
+                    run_async(self.dialog, lambda: shareserver.set_max_gb(gb), saved)
+        self.status.setText("Asking the server…")
+        run_async(self.dialog, shareserver.info, got)
 
     def _copy(self):
         from PySide6.QtGui import QGuiApplication

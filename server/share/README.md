@@ -1,7 +1,7 @@
 # Caracal Share
 
 A small container for Caracal's right-click → **Share link…**: Caracal uploads a file, you send
-the link, the other person downloads it once, and the copy is deleted. No accounts and no web
+the link, the other person downloads it (once, or as often as you allow), and the copy is deleted. No accounts and no web
 interface.
 
 ## Set up
@@ -61,11 +61,12 @@ behind it. Check that:
 
 ## Settings
 
-None are needed. If you want to change something, add it under `environment:`.
+None are needed. The storage limit is in Caracal: **Preferences → Sharing → Storage limit…**
+(50 GB to start with). For anything else, add it under `environment:`.
 
 | Variable | Default | |
 |---|---|---|
-| `MAX_GB` | 50 | Space for all shared files together. It also always leaves 1 GB of the disk free. |
+| `MAX_GB` | | Fixes the storage limit, so it can't be changed in Caracal. 1 GB of the disk is always left free. |
 | `MAX_DAYS` | 30 | Longest time a link can last |
 | `SHARE_KEY` | | Use this key instead of giving one to the first Caracal. Make it long and random. |
 | `PUID`, `PGID` | the folder's owner | Owner of the files in `/data` (1000 if that's root) |

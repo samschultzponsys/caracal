@@ -6,11 +6,12 @@ asks the user to approve, the server hands back an app password). Standard libra
 Secrets are returned to the caller and never logged."""
 
 import json
-import ssl
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+from caracal import tls
 
 USER_AGENT = "Caracal (Linux file manager)"
 # rclone's WebDAV mode per product. FileRun speaks the Nextcloud and ownCloud protocols, but
@@ -58,7 +59,7 @@ def normalize_server(text):
 def _request(url, data=None, timeout=15):
     req = urllib.request.Request(url, data=data, headers={"User-Agent": USER_AGENT,
                                                          "Accept": "application/json"})
-    ctx = ssl.create_default_context()
+    ctx = tls.context()
     try:
         with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
             return resp.status, resp.read(1024 * 1024)
@@ -150,7 +151,7 @@ def check_login(url, user, password, timeout=15):
         "User-Agent": USER_AGENT, "Depth": "0",
         "Authorization": "Basic " + base64.b64encode(("%s:%s" % (user, password)).encode()).decode()})
     try:
-        with urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context()):
+        with urllib.request.urlopen(req, timeout=timeout, context=tls.context()):
             return True
     except urllib.error.HTTPError as exc:
         if exc.code in (401, 403):

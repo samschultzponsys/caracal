@@ -16,6 +16,15 @@ Working notes for the next session. Newest first.
 
 
 
+## 2026-12-31 — v12.2: download limits, storage limit, certificates
+
+- Share server 1.2: column `once` now holds the number of downloads allowed (0 = no limit), API
+  field `limit`. Old clients still send/read `once`; a new client refuses limits above 1 on an
+  older server instead of making an unlimited link. POST /api/settings {max_gb}; MAX_GB locks it.
+- caracal/tls.py: Python 3.13's VERIFY_X509_STRICT off for all our HTTPS. Sam's PC got "Missing
+  Authority Key Identifier" for caracal.spazcat.com; a Let's Encrypt certificate has that field,
+  so most likely something on that network or PC re-signs HTTPS (not confirmed).
+
 ## 2026-12-31 — v12.1: reading a refusal can fail too
 
 - Sam (screenshots): thought Key was needed for encryption, didn't know if the cloud drive's

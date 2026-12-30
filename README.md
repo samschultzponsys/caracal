@@ -712,6 +712,7 @@ share from.
   you're done. A file that has a link already keeps its address when you change the options.
 - *Your own share server (11.9)*: a link on your domain that works from anywhere, even when this
   computer is off. By default it's for one download within a day; then the copy is deleted.
+  **Downloads** allows more, or any number.
   Passwords and expiry dates can be set and changed later. The server
   stores files encrypted, with the key only in the link. Run
   the [Caracal Share container](server/share/README.md) and enter its domain in Preferences →

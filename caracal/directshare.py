@@ -48,10 +48,10 @@ def download_name(paths):
 
 
 class Share:
-    def __init__(self, paths, minutes, once, pin=""):
+    def __init__(self, paths, minutes, limit, pin=""):
         self.paths = [os.path.abspath(p) for p in paths]
         self.name, self.zip = download_name(self.paths)
-        self.once = once
+        self.limit = limit      # downloads allowed, 0: any number
         self.pin = pin          # encrypted: curl's name for our certificate's key
         self.token = "".join(secrets.choice(ALPHABET) for _ in range(12))   # ~59 bits
         self.expires = time.time() + minutes * 60 if minutes else 0
@@ -118,7 +118,7 @@ def _certificate():
     return ctx, pin
 
 
-def start(paths, minutes=60, once=True, encrypt=False):
+def start(paths, minutes=60, limit=1, encrypt=False):
     """Share files/folders; returns the Share."""
     global _server
     if not paths:
@@ -136,7 +136,7 @@ def start(paths, minutes=60, once=True, encrypt=False):
             threading.Thread(target=_expire_loop, args=(_server,), daemon=True).start()
         if encrypt and _server.tls is None:
             _server.tls = _certificate()
-        share = Share(paths, minutes, once, _server.tls[1] if encrypt else "")
+        share = Share(paths, minutes, limit, _server.tls[1] if encrypt else "")
         share.port = _server.server_address[1]
         _shares[share.token] = share
     return share
@@ -347,11 +347,11 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if share is None:
             return self._refuse(404, "This link has been used or has expired.")
         with _lock:
-            taken = share.once and share.busy
+            taken = share.limit and share.count + share.busy >= share.limit
             if not taken:
                 share.busy += 1
         if taken:
-            return self._refuse(409, "This one-time link is being downloaded right now.")
+            return self._refuse(409, "This link's last download is running right now.")
         done = False
         try:
             self._send(share)
@@ -366,7 +366,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 share.busy -= 1
                 if done:
                     share.count += 1
-            if done and share.once:
+            if done and share.limit and share.count >= share.limit:
                 stop(share, "done")
             else:
                 _emit(share, "done" if done else "failed")

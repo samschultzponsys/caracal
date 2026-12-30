@@ -9,14 +9,13 @@ import base64
 import email.utils
 import json
 import os
-import ssl
 import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-from caracal import compat, user_mounts
+from caracal import compat, tls, user_mounts
 
 USER_AGENT = "Caracal (Linux file manager)"
 NS = {"d": "DAV:", "oc": "http://owncloud.org/ns", "nc": "http://nextcloud.org/ns"}
@@ -70,7 +69,7 @@ class Account:
         req = urllib.request.Request(url, data=body, headers=h, method=method)
         try:
             with urllib.request.urlopen(req, timeout=timeout,
-                                        context=ssl.create_default_context()) as r:
+                                        context=tls.context()) as r:
                 return r.status, r.read(limit)
         except urllib.error.HTTPError as exc:
             if exc.code == 401:

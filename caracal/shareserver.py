@@ -9,14 +9,13 @@ import ipaddress
 import json
 import os
 import secrets
-import ssl
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
 
-from caracal import compat, directshare, user_mounts
+from caracal import compat, directshare, tls, user_mounts
 
 USER_AGENT = "Caracal"
 PART = 32 << 20             # below the 100 MB that Cloudflare lets through
@@ -86,6 +85,8 @@ def _save_keys(keys):
 def _with_url(conf, share, secret=None):
     """The share with its "url", "" when it was made on another computer."""
     secret = secret or _load_keys().get(share["id"])
+    # A server from before 1.2 only knows one download or no limit
+    share = dict(share, limit=share.get("limit", int(share["once"])), old="limit" not in share)
     return dict(share, url="%s%s-%s" % (conf["url"], share["path"], secret) if secret else "")
 
 
@@ -135,7 +136,7 @@ def _call(url, key, method, path, body=None, timeout=30, secret=""):
     elif method in ("POST", "PUT"):
         body = b""
     opener = urllib.request.build_opener(
-        _NoRedirect, urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+        _NoRedirect, urllib.request.HTTPSHandler(context=tls.context()))
     try:
         with opener.open(urllib.request.Request(url + path, body, head, method=method),
                          timeout=timeout) as r:
@@ -276,14 +277,33 @@ class _Upload:
         self.sent(self.offset)
 
 
-def change(share, **options):
-    """Change a link: password ("" removes it), expires (a time), once. The address stays."""
+def _limits(limit):
+    """Downloads allowed (0: no limit) for the server. One from before 1.2 only reads "once"."""
+    return {"limit": limit, "once": bool(limit)}
+
+
+def _check_limit(share, limit):
+    if limit > 1 and share.get("old", "limit" not in share):
+        raise ServerError("Your share server is too old for a limit of %d downloads. Update the "
+                          "caracal-share container, or choose 1 or no limit." % limit)
+
+
+def set_max_gb(gb):
     conf = _conf()
+    return _call(conf["url"], conf["key"], "POST", "/api/settings", {"max_gb": gb})
+
+
+def change(share, **options):
+    """Change a link: password ("" removes it), expires (a time), limit (downloads, 0: any). The address stays."""
+    conf = _conf()
+    if "limit" in options:
+        _check_limit(share, options["limit"])
+        options.update(_limits(options["limit"]))
     new = _call(conf["url"], conf["key"], "POST", "/api/shares/%s/options" % share["id"], options)
     return _with_url(conf, new)
 
 
-def upload(paths, expires=None, once=True, password="", progress=lambda pct: None, cancelled=lambda: False):
+def upload(paths, expires=None, limit=1, password="", progress=lambda pct: None, cancelled=lambda: False):
     """Upload a file (or a ZIP of a folder / several items) and return its share, with "url"."""
     conf = _conf()
     paths = [os.path.abspath(p) for p in paths]
@@ -293,10 +313,11 @@ def upload(paths, expires=None, once=True, password="", progress=lambda pct: Non
         total = sum(os.path.getsize(p) for p, _n in entries if not os.path.isdir(p))
         secret = "".join(secrets.choice(directshare.ALPHABET) for _ in range(26))
         share = _call(conf["url"], conf["key"], "POST", "/api/shares",
-                      {"name": name, "expires": expires or time.time() + 86400, "once": once,
-                       "password": password, "key": secret})
+                      dict(_limits(limit), name=name, expires=expires or time.time() + 86400,
+                           password=password, key=secret))
         sid = share["id"]
         try:
+            _check_limit(share, limit)
             out = _Upload(conf, sid, secret, cancelled,
                           lambda n: progress(min(99, 100 * n // max(total, 1))))
             if as_zip:
