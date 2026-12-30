@@ -152,6 +152,11 @@ FEATURES = (
             "Needs ffmpeg (Caracal offers to install it)."),
     Feature("features/picture_actions", "Files and folders", "Picture actions (rotate, smaller copy, save as)",
             "Right-click pictures → Picture. JPEG photos keep their date taken, camera and GPS details."),
+    Feature("features/direct_share", "Files and folders",
+            "Share straight from this computer (right-click → Share link…)",
+            "Makes a link that downloads the file from this computer once, in any browser on the "
+            "same network or VPN. Nothing is installed on the other side. This computer only "
+            "listens while something is shared."),
     Feature("features/smb_share", "Files and folders", "Give access to… (share a folder on the network)",
             "Right-click a folder you own → Give access to…: asks which computers will open it "
             "and shares it over NFS (Linux), SMB (Windows, Macs, phones) or both. Installs "
@@ -296,7 +301,8 @@ FEATURES = (
     Feature("features/free_up_folder", "Cloud drives", "Free up space on one folder or file",
             "Right-click → Free up space removes this device's copy; it stays on the server."),
     Feature("features/share_links", "Cloud drives", "Share links (right-click → Share link…)",
-            "Nextcloud and FileRun: makes a public link and copies it."),
+            "Nextcloud and FileRun: makes a public link and copies it, or shows the one there is. "
+            "Files from anywhere else on this computer are copied to the drive first."),
     Feature("features/server_versions", "Cloud drives", "Previous versions and the server's recycle bin",
             "Nextcloud and FileRun: restore an earlier version of a file or something deleted on "
             "another device."),

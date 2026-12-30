@@ -16,6 +16,29 @@ Working notes for the next session. Newest first.
 
 
 
+## 2026-12-30 — v11.8: share links that work with FileRun, and from anywhere
+
+- Sam: Share link… on SpazcatDrive with "Expires on" ticked → "Failed to create web link …
+  This file already has a web link!". FileRun allows one web link per item; the old
+  share_link() only looked for an existing link when no option was set.
+- cloudapi: find_link / create_link / update_link (OCS PUT, address stays; re-read and
+  compared, so an ignored password is an error, not a false "protected") / delete_link.
+  FileRun's release notes say the Nextcloud apps manage links through this API. NOT checked
+  against Sam's live FileRun: what GET returns there (fields url, password, expiration, path).
+  If it returns no link, create_link says so. FileRun's own API
+  (/api.php/Drive/files/weblink: updates in place, download_limit) needs an OAuth client
+  made by the superuser, so it isn't used.
+- cloudapi.upload_copy: rclone copyto/copy with the drive's own config, not through the
+  mount (it has arrived when it returns). Goes to "Shared from Caracal" (inside @Home if the
+  root shows that). An identical file is reused, a different one with that name gets " (2)".
+- directshare.py: stdlib HTTP server, port 8765+, one 12-character token per share; only
+  listens while something is shared. One-time = one complete download; an interrupted one
+  keeps the link, HEAD doesn't count. Folders: chunked ZIP, no links leading outside.
+- explorer/sharelink.py is the dialog (moved out of cloudui). share/how is per machine.
+- No third-party upload hosts on purpose. Ideas: HTTPS, download_limit through FileRun's API.
+- Tests: tests/test_sharelink.py (stand-in FileRun + real rclone serve webdav, curl). Direct
+  share not tried by hand on Windows (its firewall asks the first time).
+
 ## 2026-12-30 — v11.7: whole icon rows, results in the folder's view, places remembered
 
 - Sam (seen on Windows, wanted on both): rows cut in half in Extra large; results should

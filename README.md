@@ -182,6 +182,7 @@ pointing at the new version, and starts Caracal again.
 | FTP, cloud drives, files on demand, offline copies | ✓ (rclone) | — |
 | Mount watchdog, stuck mount check, drive health, "switch to faster NFS" | ✓ | — (Windows handles dropped drives itself) |
 | Give access to (share a folder over SMB/NFS) | ✓ | — (use the folder's Properties → Sharing in File Explorer) |
+| Share link… | web link on Nextcloud / FileRun, or direct download from this computer | direct download from this computer |
 | Wake-on-LAN, only on these networks | ✓ | — |
 | Backups and sync jobs | ✓ | — |
 | Replace the default file manager | ✓ (`xdg-mime` + FileManager1) | ✓ for folders, drives and Win+E (opt-in) |
@@ -703,6 +704,20 @@ pending uploads; Disconnect and Exit warn about uploads in progress. It's
 and rclone's remote control on a private socket (or a password-protected localhost port
 on older rclone) for the upload/cache status.
 
+**Share links (11.8)**: right-click any file or folder → **Share link…** and choose where to
+share from.
+
+- *A Nextcloud or FileRun drive* makes a web link that works from anywhere. A file that isn't on
+  the drive is uploaded to its `Shared from Caracal` folder first; delete the copy there when
+  you're done. A file that has a link already keeps its address when you change the options.
+- *This computer (direct download)* starts a small web server inside Caracal and gives a link
+  such as `http://192.168.1.7:8765/k7x2…`. Opening it in a browser, or pasting the Linux or
+  Windows `curl` command, downloads the file; nothing is installed there. By default it stops
+  after one complete download or 1 hour. The other computer must be able to reach this one
+  (same network, or a VPN such as Tailscale), and Caracal must keep running. It's plain HTTP,
+  not encrypted. The port is 8765, or the next free one: allow it if this computer has a
+  firewall that blocks it. Nothing listens while nothing is shared.
+
 **Import rclone mounts** (right-click the navigation pane, or Add network location) finds
 your own systemd user services that run `rclone mount` and takes them over: the remote's
 settings are copied into Caracal, the mount is recreated at the same folder with the same
@@ -717,7 +732,8 @@ to the original rclone setup** undoes it.
   tooltip has a Status line. Right-click the location → **Uploads…** lists what's still waiting.
 - **Free up space** on a file or folder drops the local copy but keeps it online (refused
   while it has changes waiting to upload).
-- **Share link…** makes a public link (optional password, expiry date, allow editing).
+- **Share link…** makes a public link (optional password, expiry date, allow editing), or
+  shows the one the file has already, to copy, change or remove (see "Share links").
   **Previous versions…** lists and restores older versions; **Recycle bin on the server…**
   restores or deletes trashed files. These need Nextcloud or FileRun.
 - Thumbnails of files that aren't downloaded come from the server, and Explorer's search

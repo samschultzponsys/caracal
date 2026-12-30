@@ -119,20 +119,6 @@ class CloudApiTests(unittest.TestCase):
         self.assertEqual(self.acc.server, "https://c.example")
         self.assertEqual(self.acc.dav_user, "sam")
 
-    def test_share_link_reuses_and_creates(self):
-        existing = json.dumps({"ocs": {"meta": {"statuscode": 200}, "data": [
-            {"share_type": 3, "url": "https://c.example/s/abc"}]}}).encode()
-        self.fake([(200, existing)])
-        self.assertEqual(self.acc.share_link("/mnt/Cloud/Docs/a.pdf"), "https://c.example/s/abc")
-        made = json.dumps({"ocs": {"meta": {"statuscode": 200}, "data": {"url": "https://c.example/s/new"}}}).encode()
-        self.fake([(200, made)])
-        self.assertEqual(self.acc.share_link("/mnt/Cloud/Docs/a.pdf", password="p", expire="2030-01-01"),
-                         "https://c.example/s/new")
-        self.assertIn(b"password=p", self.calls[-1][2].encode() if isinstance(self.calls[-1][2], str)
-                      else self.calls[-1][2])
-        with self.assertRaises(cloudapi.ApiError):
-            self.acc.share_link("/elsewhere/a.pdf")
-
     def test_versions_and_restore(self):
         fileid = b"""<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:response>
             <d:href>/remote.php/dav/files/sam/a.txt</d:href><d:propstat><d:prop><oc:fileid>42</oc:fileid>
@@ -205,7 +191,6 @@ class CloudDialogTests(unittest.TestCase):
         fake.versions.return_value = [{"href": "/v/1", "modified": 1700000000, "size": 5}]
         fake.trash.return_value = [{"href": "/t/1", "name": "a", "where": "D/a", "deleted": 1,
                                     "size": 1, "dir": False}]
-        fake.share_link.return_value = "https://c.example/s/x"
 
         def spin():
             import time
@@ -220,16 +205,12 @@ class CloudDialogTests(unittest.TestCase):
             t = cloudui.TrashDialog(None, loc)
             spin()
             self.assertEqual(t.tree.topLevelItemCount(), 1)
-            s = cloudui.ShareLinkDialog(None, loc, "/mnt/Cloud/a.txt")
-            s._create()
-            spin()
-            self.assertEqual(s.link.text(), "https://c.example/s/x")
             u = cloudui.UploadsDialog(None, [loc], paused_fn=lambda: True, resume_fn=lambda: None)
             spin()
             self.assertEqual(u.tree.topLevelItemCount(), 1)
             self.assertIn("paused", u.info.text())
             u.timer.stop()
-            for d in (v, t, s, u):
+            for d in (v, t, u):
                 d.deleteLater()
             spin()
 

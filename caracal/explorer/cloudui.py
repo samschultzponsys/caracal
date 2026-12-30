@@ -1,14 +1,14 @@
 # Copyright 2026 Spazcat Enterprises
 # SPDX-License-Identifier: Apache-2.0
-"""Cloud drive windows: share link, previous versions, the server's recycle bin, uploads."""
+"""Cloud drive windows: previous versions, the server's recycle bin, uploads."""
 
 import os
 import time
 
 import shiboken6
-from PySide6.QtCore import QDate, Qt, QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import (QCheckBox, QDateEdit, QDialog, QDialogButtonBox, QFileDialog,
+from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFileDialog,
                                QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
                                QPushButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
 
@@ -19,69 +19,6 @@ from caracal.model import format_size
 
 def _when(ts):
     return time.strftime("%Y-%m-%d %H:%M", time.localtime(ts)) if ts else "?"
-
-
-class ShareLinkDialog(QDialog):
-    def __init__(self, parent, loc, path):
-        super().__init__(parent)
-        self.loc, self.path = loc, path
-        self.setWindowTitle("Share link — %s" % os.path.basename(path))
-        lay = QVBoxLayout(self)
-        lay.addWidget(QLabel("Anyone with the link can open “%s”." % os.path.basename(path)))
-        form = QFormLayout()
-        self.password = QLineEdit()
-        self.password.setPlaceholderText("No password")
-        self.password.setEchoMode(QLineEdit.PasswordEchoOnEdit)
-        form.addRow("Password:", self.password)
-        row = QHBoxLayout()
-        self.expires = QCheckBox("Expires on")
-        self.date = QDateEdit(QDate.currentDate().addDays(7))
-        self.date.setCalendarPopup(True)
-        self.date.setMinimumDate(QDate.currentDate().addDays(1))
-        self.date.setEnabled(False)
-        self.date.setToolTip("The last day the link works.")
-        self.expires.toggled.connect(self.date.setEnabled)
-        row.addWidget(self.expires)
-        row.addWidget(self.date)
-        row.addStretch(1)
-        form.addRow("", row)
-        self.edit = QCheckBox("Allow changes (upload, edit, delete)")
-        self.edit.setVisible(os.path.isdir(path))
-        form.addRow("", self.edit)
-        lay.addLayout(form)
-        self.link = QLineEdit()
-        self.link.setReadOnly(True)
-        self.link.setPlaceholderText("The link appears here and is copied")
-        lay.addWidget(self.link)
-        self.note = QLabel("")
-        self.note.setWordWrap(True)
-        lay.addWidget(self.note)
-        bb = QDialogButtonBox(QDialogButtonBox.Close)
-        self.make = bb.addButton("Create link", QDialogButtonBox.ActionRole)
-        self.make.clicked.connect(self._create)
-        bb.rejected.connect(self.reject)
-        lay.addWidget(bb)
-        self.resize(480, 0)
-
-    def _create(self):
-        pw = self.password.text()
-        exp = self.date.date().toString("yyyy-MM-dd") if self.expires.isChecked() else ""
-        edit = self.edit.isChecked() and self.edit.isVisible()
-        self.make.setEnabled(False)
-        self.note.setText("Asking the server…")
-
-        def done(url, err):
-            if not shiboken6.isValid(self):
-                return
-            self.make.setEnabled(True)
-            if err:
-                self.note.setText(str(err))
-                return
-            self.link.setText(url)
-            QGuiApplication.clipboard().setText(url)
-            self.note.setText("Copied to the clipboard.")
-        run_async(self, lambda: cloudapi.Account(self.loc).share_link(self.path, pw, exp, edit),
-                  done)
 
 
 class _ListDialog(QDialog):

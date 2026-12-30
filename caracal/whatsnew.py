@@ -52,6 +52,8 @@ SINCE = {
     "features/rename_keep_ext": "6.3", "features/show_new": "6.4",
     "features/scroll_top": "6.6", "features/notepad_own_taskbar": "7.0",
     "explorer/nav_scroll": "7.4", "features/ribbon_color": "7.5",
+    # 11.8
+    "features/direct_share": "11.8",
 }
 
 MAX_NOTES = 10          # versions of notes shown; older ones are in the full changelog

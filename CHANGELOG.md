@@ -2,6 +2,25 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [11.8] - 2026-12-30
+
+- **Fixed: "This file already has a web link!"** FileRun keeps one link per file, and
+  Caracal tried to make a second one. **Share link…** now shows the link a file already has,
+  ready to copy. **Save changes** sets its password, expiry date or edit permission without
+  changing the address, and **Remove link** ends it. This works for Nextcloud as well.
+- **Share link… on any file or folder on this computer,** also in search results. Choose
+  where to share from at the top of the window:
+  - **Your FileRun or Nextcloud drive** (Linux): a copy is uploaded to its "Shared from
+    Caracal" folder, then you get the web link. It works from anywhere.
+  - **This computer (direct download)**, Linux and Windows: a link that downloads the file
+    straight from your computer, once, then stops working. The other computer needs only a
+    browser, or paste the ready-made Linux or Windows command. Folders and multiple files
+    arrive as a ZIP. It works on the same network or over a VPN such as Tailscale, while
+    Caracal is running. It isn't encrypted, so use it on networks you trust. You get a
+    notification when the file has been downloaded.
+  - To turn direct downloads off: Preferences → Features → **Share straight from this
+    computer**.
+
 ## [11.7] - 2026-12-30
 
 Windows and Linux:

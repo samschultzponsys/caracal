@@ -2459,12 +2459,15 @@ class ExplorerWindow(QMainWindow):
                 return None
         return fetch
 
+    def _share_menu(self, m, paths):
+        from caracal.explorer import sharelink
+        if not self.in_trash() and sharelink.available(paths, self.nav.locations):
+            m.addAction("Share link…", lambda: self.share_link(paths))
+
     def _cloud_menu(self, m, l_, one):
         from caracal import cloudapi
         if not cloudapi.supported(l_):
             return
-        if features.on("features/share_links"):
-            m.addAction("Share link…", lambda: self.share_link(l_, one))
         if features.on("features/server_versions") and not fsinfo.isdir(one):
             m.addAction("Previous versions…", lambda: self.previous_versions(l_, one))
 
@@ -2598,9 +2601,12 @@ class ExplorerWindow(QMainWindow):
         if dlg.exec() and dlg.result_text:
             self.status.setText(dlg.result_text)
 
-    def share_link(self, l_, path):
-        from caracal.explorer.cloudui import ShareLinkDialog
-        ShareLinkDialog(self, l_, path).exec()
+    def share_link(self, paths):
+        from caracal.explorer.sharelink import ShareLinkDialog
+        dlg = ShareLinkDialog(self, paths, self.nav.locations, getattr(self.ctl, "notify", None),
+                              self.settings)
+        dlg.exec()
+        dlg.deleteLater()
 
     def previous_versions(self, l_, path):
         from caracal.explorer.cloudui import VersionsDialog
@@ -3919,6 +3925,7 @@ class ExplorerWindow(QMainWindow):
             if features.on("features/free_up_folder"):
                 m.addAction("Free up space", lambda: self.free_up(od, one))
             self._cloud_menu(m, od, one)
+        self._share_menu(m, paths)
         m.addSeparator()
         if self.other_side() is not None:
             m.addAction(t.icon("copy"), "Copy to other side", lambda: self.to_other_side("copy"))
@@ -4391,6 +4398,10 @@ class ExplorerWindow(QMainWindow):
                     C("Cut", lambda: self.copy_selection(cut=True), "File", k("cut")),
                     C("Copy as path", self.copy_path, "File", k("copy_path")),
                     C("Properties", self.properties, "File", k("properties"))]
+            from caracal.explorer import sharelink
+            if not self.in_trash() and sharelink.available(sel, self.nav.locations):
+                out.append(C("Share link…", lambda: self.share_link(self.selected_paths()), "File",
+                             "", "web link send download filerun nextcloud curl"))
             if len(sel) > 1:
                 out.append(C("Rename all selected…", lambda: self.batch_rename(sel), "File", "",
                              "batch bulk"))
@@ -4761,6 +4772,7 @@ class ExplorerWindow(QMainWindow):
         m.addSeparator()
         m.addAction(theme.get().icon("copy"), "Copy", lambda: self.copy_selection())
         m.addAction("Copy as path", self.copy_path)
+        self._share_menu(m, paths)
         m.addAction(theme.get().icon("delete"), "Delete", lambda: self.delete())
         m.addAction(theme.get().icon("properties"), "Properties", self.properties)
         from caracal import seen

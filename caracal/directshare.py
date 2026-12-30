@@ -1,0 +1,369 @@
+# Copyright 2026 Spazcat Enterprises
+# SPDX-License-Identifier: Apache-2.0
+"""Hand a file or folder straight to another computer (no Qt, standard library only): a
+small web server in Caracal answers one secret address per share. Opening the address in any
+browser, or with curl, downloads the file; nothing is installed on the other side. By default
+the address dies after one complete download. The server only runs while something is shared.
+
+Plain HTTP: whoever can watch the network can see the file. The dialog says so."""
+
+import http.server
+import ipaddress
+import os
+import secrets
+import shlex
+import socket
+import stat
+import threading
+import time
+import urllib.parse
+import zipfile
+
+PORT = 8765                 # the first free one from here, so a firewall rule can stay
+ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"      # nothing that's easy to misread
+STALL = 60                  # seconds without progress before a download counts as broken
+_lock = threading.RLock()
+_shares = {}
+_server = None
+listeners = []              # fn(share, event), event: "done" | "failed" | "ended"; any thread
+
+
+class ShareError(Exception):
+    pass
+
+
+class Share:
+    def __init__(self, paths, minutes, once):
+        self.paths = [os.path.abspath(p) for p in paths]
+        self.zip = len(self.paths) > 1 or os.path.isdir(self.paths[0])
+        base = os.path.basename(self.paths[0]) or "files"
+        self.name = (("files" if len(self.paths) > 1 else base) + ".zip") if self.zip else base
+        self.once = once
+        self.token = "".join(secrets.choice(ALPHABET) for _ in range(12))   # ~59 bits
+        self.expires = time.time() + minutes * 60 if minutes else 0
+        self.port = 0
+        self.busy = 0           # downloads running now
+        self.count = 0          # complete downloads
+        self.last_peer = ""
+        self.error = ""
+
+    @property
+    def active(self):
+        return _shares.get(self.token) is self
+
+    def expired(self):
+        return bool(self.expires) and time.time() >= self.expires
+
+    def url(self, address):
+        return "http://%s:%d/%s" % (address, self.port, self.token)
+
+
+def _emit(share, event):
+    for fn in list(listeners):
+        try:
+            fn(share, event)
+        except Exception:       # a listener's problem must not break the transfer
+            pass
+
+
+def start(paths, minutes=60, once=True):
+    """Share files/folders; returns the Share."""
+    global _server
+    if not paths:
+        raise ShareError("Nothing to share.")
+    for p in paths:
+        if not os.access(p, os.R_OK):
+            raise ShareError("“%s” can't be read." % os.path.basename(p))
+    share = Share(paths, minutes, once)
+    with _lock:
+        if _server is None:
+            _server = _listen()
+            threading.Thread(target=_server.serve_forever, name="direct-share",
+                             daemon=True).start()
+            threading.Thread(target=_expire_loop, args=(_server,), daemon=True).start()
+        share.port = _server.server_address[1]
+        _shares[share.token] = share
+    return share
+
+
+def stop(share, event="ended"):
+    """End a share; the server closes with the last one. Running downloads finish."""
+    global _server
+    with _lock:
+        if _shares.get(share.token) is not share:
+            if event == "done":     # it ran out while the download was finishing
+                _emit(share, event)
+            return
+        del _shares[share.token]
+        srv = None
+        if not _shares:
+            srv, _server = _server, None
+    if srv is not None:
+        # in its own thread: shutdown() waits for the serving loop
+        threading.Thread(target=lambda: (srv.shutdown(), srv.server_close()),
+                         daemon=True).start()
+    _emit(share, event)
+
+
+def active():
+    with _lock:
+        return list(_shares.values())
+
+
+def find(paths):
+    want = [os.path.abspath(p) for p in paths]
+    return next((s for s in active() if s.paths == want and not s.expired()), None)
+
+
+def _expire_loop(srv):
+    while _server is srv:
+        time.sleep(1)
+        for s in active():
+            if s.expired():
+                stop(s)
+
+
+class _Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    block_on_close = False
+    # On Windows SO_REUSEADDR would let two programs share one port
+    allow_reuse_address = os.name != "nt"
+
+    def handle_error(self, request, client_address):
+        pass
+
+
+def _listen():
+    for port in list(range(PORT, PORT + 20)) + [0]:
+        try:
+            return _Server(("", port), _Handler)
+        except OSError as exc:
+            err = exc
+    raise ShareError("Couldn't open a network port: %s" % err)
+
+
+class _Chunked:
+    """Writes for a ZIP whose size isn't known yet; a broken one lacks the final chunk, so
+    the other side sees that it's incomplete."""
+
+    def __init__(self, raw):
+        self.raw = raw
+
+    def write(self, data):
+        if data:
+            self.raw.write(b"%x\r\n" % len(data) + bytes(data) + b"\r\n")
+        return len(data)
+
+    def flush(self):
+        pass
+
+    def finish(self):
+        self.raw.write(b"0\r\n\r\n")
+
+
+def zip_entries(paths):
+    """[(file or folder, name in the ZIP)]. Links that lead outside what was shared and
+    special files (sockets, pipes) are left out."""
+    out, used = [], set()
+    for top in paths:
+        name = os.path.basename(top)
+        base, ext = os.path.splitext(name)
+        n = 2
+        while name.lower() in used:
+            name = "%s (%d)%s" % (base, n, ext)
+            n += 1
+        used.add(name.lower())
+        if not os.path.isdir(top):
+            out.append((top, name))
+            continue
+        real = os.path.realpath(top)
+
+        def fail(exc):
+            raise exc
+        for d, dirs, files in os.walk(top, onerror=fail):
+            rel = os.path.relpath(d, top)
+            inside = name if rel == "." else name + "/" + rel.replace(os.sep, "/")
+            dirs.sort()
+            if not dirs and not files:
+                out.append((d, inside))
+            for f in sorted(files):
+                p = os.path.join(d, f)
+                if os.path.islink(p):
+                    target = os.path.realpath(p)
+                    if not target.startswith(real.rstrip(os.sep) + os.sep):
+                        continue
+                try:
+                    if not stat.S_ISREG(os.stat(p).st_mode):
+                        continue
+                except FileNotFoundError:             # dangling link, or just deleted
+                    continue
+                out.append((p, inside + "/" + f))
+    return out
+
+
+class _Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server_version = "Caracal"
+    sys_version = ""
+    timeout = STALL
+
+    def log_message(self, *_a):
+        pass
+
+    def _share(self):
+        parts = urllib.parse.urlsplit(self.path).path.strip("/").split("/")
+        with _lock:
+            s = _shares.get(parts[0])
+        return s if s is not None and not s.expired() else None
+
+    def _refuse(self, code, text):
+        body = (text + "\n").encode("utf-8")
+        self.close_connection = True
+        self.send_response(code)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _headers(self, share, size):
+        plain = "".join(c if 32 <= ord(c) < 127 and c not in '"\\%' else "_" for c in share.name)
+        self.close_connection = True
+        self.send_response(200)
+        # always a download: a shared .html never runs as a page
+        self.send_header("Content-Type", "application/zip" if share.zip
+                         else "application/octet-stream")
+        self.send_header("Content-Disposition", "attachment; filename=\"%s\"; filename*=UTF-8''%s"
+                         % (plain, urllib.parse.quote(share.name, safe="",
+                                                      errors="surrogateescape")))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Accept-Ranges", "none")
+        if size is None:
+            self.send_header("Transfer-Encoding", "chunked")
+        else:
+            self.send_header("Content-Length", str(size))
+        self.send_header("Connection", "close")
+        self.end_headers()
+
+    def do_HEAD(self):          # looking doesn't use the link up
+        share = self._share()
+        if share is None:
+            return self._refuse(404, "This link has been used or has expired.")
+        try:
+            size = None if share.zip else os.path.getsize(share.paths[0])
+        except OSError:
+            return self._refuse(410, "The file isn't there any more.")
+        self._headers(share, size)
+
+    def do_GET(self):
+        share = self._share()
+        if share is None:
+            return self._refuse(404, "This link has been used or has expired.")
+        with _lock:
+            taken = share.once and share.busy
+            if not taken:
+                share.busy += 1
+        if taken:
+            return self._refuse(409, "This one-time link is being downloaded right now.")
+        done = False
+        try:
+            self._send(share)
+            done = True
+            share.error = ""
+        except Exception as exc:
+            share.error = getattr(exc, "strerror", None) or str(exc) or type(exc).__name__
+        finally:
+            share.last_peer = self.client_address[0]
+            self.close_connection = True
+            with _lock:
+                share.busy -= 1
+                if done:
+                    share.count += 1
+            if done and share.once:
+                stop(share, "done")
+            else:
+                _emit(share, "done" if done else "failed")
+
+    def _send(self, share):
+        if share.zip:
+            try:
+                entries = zip_entries(share.paths)
+            except OSError:
+                self._refuse(410, "The files can't be read any more.")
+                raise
+            if self.request_version == "HTTP/1.0":
+                self._refuse(505, "This needs HTTP/1.1.")
+                raise ShareError("the other computer's program is too old")
+            self._headers(share, None)
+            out = _Chunked(self.wfile)
+            with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED, strict_timestamps=False) as z:
+                for path, name in entries:
+                    z.write(path, name)
+            out.finish()
+        else:
+            try:
+                fh = open(share.paths[0], "rb")
+            except OSError:
+                self._refuse(410, "The file can't be read any more.")
+                raise
+            with fh:
+                left = os.fstat(fh.fileno()).st_size
+                self._headers(share, left)
+                while left:
+                    data = fh.read(min(left, 1 << 20))
+                    if not data:
+                        raise ShareError("the file got shorter while it was sent")
+                    self.wfile.write(data)
+                    left -= len(data)
+        # The last bytes are only in this computer's buffer: the other side closing its end
+        # normally means they arrived; a reset means they didn't.
+        self.wfile.flush()
+        self.connection.shutdown(socket.SHUT_WR)
+        while self.connection.recv(4096):
+            pass
+
+
+# --------------------------------------------------------------------------
+# addresses and commands to give to the other computer
+# --------------------------------------------------------------------------
+
+VIRTUAL = ("docker", "br-", "veth", "virbr", "vmnet", "vboxnet", "podman", "cni", "lxc", "lxd",
+           "vethernet", "waydroid")
+
+
+def rank_addresses(found, default=""):
+    """[(address, label)] best first from [(interface name, IPv4 address)]."""
+    out = []
+    for dev, addr in found:
+        try:
+            ip = ipaddress.IPv4Address(addr)
+        except ValueError:
+            continue
+        if ip.is_loopback or ip.is_link_local or ip.is_unspecified or \
+                dev.lower().startswith(VIRTUAL):
+            continue
+        tail = ip in ipaddress.ip_network("100.64.0.0/10")
+        vpn = tail or dev.lower().startswith(("wg", "tun", "tap", "zt", "ppp"))
+        label = "Tailscale" if tail else "VPN" if vpn else "this network"
+        out.append((addr != default, vpn, addr, label))
+    out.sort(key=lambda t: t[:2])
+    return [(a, l) for _d, _v, a, l in out]
+
+
+def default_address():
+    """This computer's address on the way out (nothing is sent)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("192.0.2.1", 9))
+            return s.getsockname()[0]
+        except OSError:
+            return ""
+
+
+def commands(share, url):
+    """{"linux": …, "windows": …}: one line that downloads the share under its own name."""
+    safe = "".join("_" if c in '<>:"/\\|?*`$%&^!\'' or ord(c) < 32 else c for c in share.name)
+    return {"linux": "curl -f -o %s %s" % (shlex.quote(share.name), url),
+            "windows": 'curl.exe -f -o "%s" %s' % (safe, url)}

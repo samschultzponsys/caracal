@@ -21,6 +21,8 @@ from caracal import user_mounts
 USER_AGENT = "Caracal (Linux file manager)"
 NS = {"d": "DAV:", "oc": "http://owncloud.org/ns", "nc": "http://nextcloud.org/ns"}
 
+COPIES = "Shared from Caracal"      # folder on the drive for copies of files from elsewhere
+
 
 class ApiError(Exception):
     pass
@@ -96,15 +98,17 @@ class Account:
         status, data = self.request(method, url + ("&" if "?" in url else "?") + "format=json",
                                     body, {"OCS-APIRequest": "true", "Accept": "application/json",
                                            "Content-Type": "application/x-www-form-urlencoded"})
-        if status == 404:
-            raise ApiError("This server doesn't offer that to apps.")
         try:
             ocs = json.loads(data.decode("utf-8"))["ocs"]
-        except (ValueError, KeyError, UnicodeDecodeError):
+        except (ValueError, KeyError, TypeError, UnicodeDecodeError):
+            if status == 404:
+                raise ApiError("This server doesn't offer that to apps.")
             raise ApiError("The server sent an unexpected answer (HTTP %s)." % status)
-        if not 200 <= int(ocs.get("meta", {}).get("statuscode", 200)) < 300 and \
-                ocs.get("meta", {}).get("statuscode") != 100:
-            raise ApiError(ocs.get("meta", {}).get("message") or "The server said no.")
+        code = _int(ocs.get("meta", {}).get("statuscode", 200))
+        if not 200 <= code < 300 and code != 100:
+            exc = ApiError(ocs.get("meta", {}).get("message") or "The server said no.")
+            exc.status = code
+            raise exc
         return ocs.get("data")
 
     def propfind(self, url, props, depth=1):
@@ -141,24 +145,160 @@ class Account:
 
     # -- share links ---------------------------------------------------------------
 
-    def share_link(self, path, password="", expire="", can_edit=False):
-        """A public link to a file or folder (an existing one is reused). Returns the URL."""
+    SHARES = "apps/files_sharing/api/v1/shares"
+
+    def find_link(self, path):
+        """The public link a file or folder has already, or None: {"id", "url", "password"
+        (bool), "expires" ("yyyy-mm-dd" or ""), "edit"}. With several, a plain one first."""
         rel = "/" + self.rel(path)
-        if not password and not expire and not can_edit:
-            for s in self._ocs("GET", "apps/files_sharing/api/v1/shares",
-                               {"path": rel, "reshares": "false"}) or []:
-                if str(s.get("share_type")) == "3" and s.get("url") and not s.get("password") \
-                        and not s.get("expiration"):
-                    return s["url"]
-        params = {"path": rel, "shareType": 3, "permissions": 15 if can_edit else 1}
+        try:
+            data = self._ocs("GET", self.SHARES, {"path": rel, "reshares": "true"})
+        except ApiError as exc:
+            if getattr(exc, "status", 0) == 404:      # nothing shared (or not uploaded yet)
+                return None
+            raise
+        if isinstance(data, dict):
+            data = [data] if "share_type" in data else list(data.values())
+        name = os.path.basename(rel)
+        links = []
+        for s in data or []:
+            if not isinstance(s, dict) or str(s.get("share_type")) != "3":
+                continue
+            where = str(s.get("path") or "").rstrip("/")
+            if where and os.path.basename(where) != name:
+                continue                              # a server that ignores the path filter
+            link = self._link(s)
+            if link["url"]:
+                links.append(link)
+        links.sort(key=lambda k: (k["password"], bool(k["expires"])))
+        return links[0] if links else None
+
+    def _link(self, s):
+        url = s.get("url") or ""
+        if not url and s.get("token"):
+            tail = "/wl/?id=" if self.loc.spec.get("product") == "filerun" else "/index.php/s/"
+            url = self.server + tail + urllib.parse.quote(str(s["token"]))
+        return {"id": str(s.get("id") or ""), "url": url,
+                "password": bool(s.get("password") or s.get("share_with")),
+                "expires": str(s.get("expiration") or "")[:10],
+                "edit": bool(_int(s.get("permissions")) & 2)}
+
+    def create_link(self, path, password="", expire="", can_edit=False):
+        """Make a public link; returns it like find_link()."""
+        params = {"path": "/" + self.rel(path), "shareType": 3,
+                  "permissions": 15 if can_edit else 1}
         if password:
             params["password"] = password
         if expire:
             params["expireDate"] = expire
-        data = self._ocs("POST", "apps/files_sharing/api/v1/shares", params)
-        if not isinstance(data, dict) or not data.get("url"):
+        try:
+            data = self._ocs("POST", self.SHARES, params)
+        except ApiError as exc:
+            if "already" in str(exc).lower():
+                raise ApiError("This already has a web link, but the server didn't tell Caracal "
+                               "what it is. Open the drive's website to see or remove it.")
+            raise
+        link = self._link(data) if isinstance(data, dict) else {"url": ""}
+        if not link["url"]:
             raise ApiError("The server didn't return a link.")
-        return data["url"]
+        return link
+
+    def update_link(self, path, link, password=None, expire=None, can_edit=None):
+        """Change an existing link; the address stays the same. None leaves a setting alone,
+        "" removes the password or the expiry date. Returns the link as the server has it."""
+        params = {}
+        if password is not None:
+            params["password"] = password
+        if expire is not None:
+            params["expireDate"] = expire
+        if can_edit is not None:
+            params["permissions"] = 15 if can_edit else 1
+        if not params:
+            return link
+        if not link.get("id"):
+            raise ApiError("The server didn't say how to change this link.")
+        self._ocs("PUT", "%s/%s" % (self.SHARES, urllib.parse.quote(link["id"])), params)
+        now = self.find_link(path)
+        if now is None:
+            raise ApiError("The link is gone from the server.")
+        # never let someone believe a link is protected when the server ignored the change
+        if (password is not None and now["password"] != bool(password)) or \
+                (expire is not None and now["expires"] != expire) or \
+                (can_edit is not None and now["edit"] != can_edit):
+            raise ApiError("The server didn't confirm every change. Check the link's settings on "
+                           "its website before you send it.")
+        return now
+
+    def delete_link(self, link):
+        if not link.get("id"):
+            raise ApiError("The server didn't say how to remove this link.")
+        self._ocs("DELETE", "%s/%s" % (self.SHARES, urllib.parse.quote(link["id"])))
+
+    # -- copies of files from elsewhere, to share them ------------------------------------
+
+    def share_folder(self):
+        """The folder on the drive that copies go in. FileRun can show "@Home", "@Shares"…
+        at the top, where nothing can be created: then it's inside @Home."""
+        home = self.propfind(self.file_url("@Home"), ["d:resourcetype"], depth=0) \
+            if self.loc.spec.get("product") == "filerun" else []
+        return ("@Home/" if home else "") + COPIES
+
+    def free_name(self, folder, src):
+        """Where a copy of src goes in `folder` on the drive: its own name, unless something
+        different has that name (an older link would then serve the wrong file)."""
+        name = os.path.basename(src.rstrip("/"))
+        base, ext = (name, "") if os.path.isdir(src) else os.path.splitext(name)
+        st = os.stat(src)
+        for n in range(1, 1000):
+            rel = "%s/%s" % (folder, name if n == 1 else "%s (%d)%s" % (base, n, ext))
+            got = self.propfind(self.file_url(rel), ["d:getcontentlength", "d:getlastmodified",
+                                                     "d:resourcetype"], depth=0)
+            if not got:
+                return rel
+            p = got[0][1]
+            if not os.path.isdir(src) and _int(p.get("getcontentlength")) == st.st_size and \
+                    abs(_http_time(p.get("getlastmodified")) - st.st_mtime) < 2:
+                return rel                            # the same file, shared before
+        raise ApiError("Too many copies of %s are on the drive already." % name)
+
+    def upload_copy(self, src, progress=lambda pct: None, cancelled=lambda: False):
+        """Copy a file or folder from this computer straight to the server (not through the
+        mounted drive, so it has arrived when this returns). Returns its path on the drive."""
+        rel = self.free_name(self.share_folder(), src)
+        cmd = ["rclone", "--config", user_mounts.rclone_conf(self.loc.id),
+               "copy" if os.path.isdir(src) else "copyto", "--stats", "1s", "--use-json-log",
+               "--stats-log-level", "NOTICE", "--retries", "2", "--", src, "loc:" + rel]
+        try:
+            proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.PIPE, text=True, errors="replace")
+        except OSError:
+            raise ApiError("rclone isn't available to upload the file.")
+        error = ""
+        try:
+            for line in proc.stderr:              # at least one line a second (--stats)
+                if cancelled():
+                    raise ApiError("Stopped.")
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(msg, dict):
+                    continue
+                st = msg.get("stats")
+                if isinstance(st, dict) and st.get("totalBytes"):
+                    progress(min(99, int(100 * (st.get("bytes") or 0) / st["totalBytes"])))
+                elif msg.get("level") in ("error", "critical") and msg.get("msg"):
+                    error = str(msg["msg"]).strip()
+        finally:
+            if proc.poll() is None and cancelled():
+                proc.terminate()
+            proc.stderr.close()
+            code = proc.wait()
+        if code != 0:
+            raise ApiError("The upload failed: %s" % (error or "rclone stopped (%d)" % code))
+        path = os.path.join(self.loc.mount_point, rel)
+        refresh(self.loc, path)
+        return path
 
     # -- previous versions ------------------------------------------------------------
 

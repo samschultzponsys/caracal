@@ -30,7 +30,7 @@ GROUPS = (
 _LOCAL = ("explorer/geometry", "explorer/session", "explorer/recent_", "explorer/visits",
           "explorer/previous_fm", "filechooser/geometry", "filechooser/last/", "search/geometry",
           "window/geometry", "notified_version", "tray_hint_shown", "rclone_seen", "index/",
-          "settings/", "update/", "explorer/view_default_reset", "seen/")
+          "settings/", "update/", "share/how", "explorer/view_default_reset", "seen/")
 _SPLIT = ("appearance", "features", "shortcuts", "backups")   # were part of prefs in v1 files
 _APPEARANCE = ("theme", "app_icon", "tray_icon_style")
 _PINS = ("explorer/pinned", "explorer/qat", "explorer/ribbon_pinned", "bookmarks",
