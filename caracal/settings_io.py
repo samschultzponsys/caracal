@@ -35,7 +35,7 @@ _SPLIT = ("appearance", "features", "shortcuts", "backups")   # were part of pre
 _APPEARANCE = ("theme", "app_icon", "tray_icon_style")
 _PINS = ("explorer/pinned", "explorer/qat", "explorer/ribbon_pinned", "bookmarks",
          "explorer/nav_hidden", "explorer/nav")
-_VIEWS = ("explorer/folder_prefs", "explorer/view", "explorer/columns", "search/columns",
+_VIEWS = ("explorer/folder_prefs", "explorer/view", "explorer/icon_size", "explorer/columns", "search/columns",
           "window/columns", "explorer/preview", "explorer/split", "filechooser/preview",
           "filechooser/split")
 _SEARCHES = ("explorer/saved_searches",)

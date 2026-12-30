@@ -899,6 +899,22 @@ class PreferencesDialog(QDialog):
         self.x_live_search.setToolTip("Off: typing in the search box does nothing until you press "
                                       "Enter, so slow network folders aren't searched for every "
                                       "letter. On: results update as you type.")
+        from caracal.explorer import iconfit, resultview
+        self.x_match_view = QCheckBox("Show search results in the same view as the folder")
+        self.x_match_view.setChecked(resultview.match_view(s))
+        self.x_match_view.setToolTip("On: searching in a folder shown as Large icons gives "
+                                     "large icons with thumbnails, a List gives a list, and so "
+                                     "on. Off: results are always a Details list.")
+        self.x_fit_rows = _combo(((2, "At least 2 rows, scaled to fit"),
+                                  (1, "At least 1 row, scaled to fit"),
+                                  (3, "At least 3 rows, scaled to fit"),
+                                  (4, "At least 4 rows, scaled to fit"),
+                                  (0, "Fixed sizes (rows can be cut off)")), iconfit.min_rows(s))
+        self.x_fit_rows.setToolTip("Medium, Large and Extra large icons grow or shrink a little "
+                                   "so whole rows fill the window and no picture or name is cut "
+                                   "in half; scrolling moves row by row. Ctrl+scroll shows more "
+                                   "or fewer rows, down to this many (Features → Ctrl + mouse "
+                                   "wheel changes the icon size).")
         self.x_times = QCheckBox("Show how long network folders take to open (index vs share)")
         self.x_times.setChecked(sv("show_load_times", True))
         self.x_view_folder = QCheckBox("Remember the view (icons, list, details) for each folder")
@@ -1266,6 +1282,8 @@ class PreferencesDialog(QDialog):
                                      (None, self.x_ql_skip_pic), (None, self.x_ql_skip_vid)],
               "Ctrl+scroll zooms, scroll changes the volume of videos and music, + and − "
               "change their speed."),
+            g("Icon views", [("Rows of icons:", self.x_fit_rows)],
+              "Ctrl+scroll makes the icons bigger or smaller."),
             g("Details view", [("Folder sizes in Details:", self.x_folder_sizes)]),
         ])
         self.x_speed = QSpinBox()
@@ -1284,7 +1302,7 @@ class PreferencesDialog(QDialog):
               "and carries on once the drive answers again (Features → Copying and moving)."),
         ])
         tabs.add_page("Search", "edit-find", [
-            g("Search box", [(None, self.x_live_search)]),
+            g("Search box", [(None, self.x_live_search), (None, self.x_match_view)]),
             g("Search index", [(None, self._idx_box)]),
         ])
         self._offline_extras()
@@ -1519,6 +1537,8 @@ class PreferencesDialog(QDialog):
         s.setValue("explorer/folder_sizes", self.x_folder_sizes.currentData())
         s.setValue("explorer/restore_windows", self.x_restore.currentData())
         s.setValue("explorer/search_as_you_type", self.x_live_search.isChecked())
+        s.setValue("explorer/search_match_view", self.x_match_view.isChecked())
+        s.setValue("explorer/icon_fit_rows", self.x_fit_rows.currentData())
         s.setValue("explorer/sevenzip_menu", self.x_7zip.currentData())
         s.setValue("convert/default_after", self.x_convert_after.currentData())
         s.setValue("explorer/date_format", self.x_date.text().strip() or "M/d/yyyy h:mm AP")

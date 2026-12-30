@@ -2,6 +2,27 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [11.7] - 2026-12-30
+
+Windows and Linux:
+
+- **No more pictures cut in half:** Medium, Large and Extra large icons now scale so whole
+  rows fill the window, at least two rows by default. Scrolling glides row by row and always
+  stops on a whole row. **Ctrl+scroll** zooms by showing one row more or fewer, and each
+  folder remembers its size. Preferences → Views and previews → **Rows of icons** sets the
+  fewest rows (1 to 4), or goes back to fixed sizes.
+- **Search results look like the folder you searched from:** large icons with thumbnails if
+  the folder shows large icons, a list if it shows a list, and so on. To always get the
+  Details list, turn off Preferences → Search → **Show search results in the same view as
+  the folder**. Files on online drives show their type icon, so nothing is downloaded.
+- **Space works in search results:** it opens quick look and plays videos, and the arrow
+  keys step through the results. Enter opens the selected result, and results can be dragged
+  out as files.
+- **Back and Forward return to the file you had selected,** scrolled to where you were. Up
+  selects the folder you came out of. Switching tabs keeps the selection too.
+- Search results start sorted by name from A to Z (they were Z to A).
+- On Linux, Caracal's Open/Save dialogs do all of this as well.
+
 ## [11.6] - 2026-12-28
 
 - **Fixed: Caracal crashed when playing a video** in quick look (Space) or on hover, on

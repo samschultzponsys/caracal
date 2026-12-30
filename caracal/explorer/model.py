@@ -208,6 +208,8 @@ class DirModel(QAbstractItemModel):
         self._mime = QMimeDatabase()
         self._types = {}
         self._thumbs = {}
+        self._small_thumbs = {}     # from before zooming in, shown until the bigger ones come
+        self._too_small = set()     # being loaded at the old size when the user zoomed in
         self._pending = set()
         self._lock = threading.Lock()
         self._pool = ThreadPoolExecutor(max_workers=2)
@@ -277,6 +279,7 @@ class DirModel(QAbstractItemModel):
         self.entries, self.groups, self.all_entries = [], [], []
         self._by_path = {}
         self._thumbs.clear()
+        self._small_thumbs.clear()
         self.endResetModel()
         if path:
             self.reload()
@@ -949,27 +952,7 @@ class DirModel(QAbstractItemModel):
                 return None
             return cols.display(col, e, self)
         if role == Qt.DecorationRole and col == NAME:
-            if self.thumb_size and not e.is_dir:
-                ext = e.name.rsplit(".", 1)[-1].lower()
-                pdf = ext == "pdf" and self._pdf_thumbs()
-                pics = ext in THUMB_EXTS and _feature("features/thumbnails", self.settings)
-                other = ext in thumbs.OTHER_EXTS and _feature("features/thumbs_more", self.settings)
-                if pics or ext in thumbs.VIDEO_EXTS or pdf or other:
-                    icon = self._thumbs.get(e.path)
-                    if icon is not None:
-                        return self._badged(icon, e)
-                    self._request_thumb(e, ext in thumbs.VIDEO_EXTS, pdf=pdf, other=other)
-            if pth.WINDOWS:
-                from caracal.win import look
-                target = look.own_icon_target(e.path, e.is_dir) if look.windows_icons_on() \
-                    else None
-                if target:
-                    done, own = look.own_icon_cached(target)
-                    if done and own is not None:
-                        return self._badged(own, e)
-                    if not done:
-                        self._request_own_icon(target)   # the type icon until it's in
-            return self._badged(theme.get().name_icon(e.name, e.is_dir), e)
+            return self.icon_for(e)
         if role == Qt.BackgroundRole and getattr(self, "marks", None) and e.name in self.marks:
             c = QColor(MARK_COLORS[self.marks[e.name]])
             c.setAlpha(60)
@@ -1003,6 +986,34 @@ class DirModel(QAbstractItemModel):
                 ("\nTags: " + ", ".join(e.tags)) if e.tags else "",
                 ("\nStatus: " + self.SYNC_TIPS[st]) if st else "")
         return None
+
+    def icon_for(self, e, thumbs_ok=True):
+        """The thumbnail of an Entry (asked for in the background the first time), or the
+        icon of its type."""
+        if self.thumb_size and thumbs_ok and not e.is_dir:
+            ext = e.name.rsplit(".", 1)[-1].lower()
+            pdf = ext == "pdf" and self._pdf_thumbs()
+            pics = ext in THUMB_EXTS and _feature("features/thumbnails", self.settings)
+            other = ext in thumbs.OTHER_EXTS and _feature("features/thumbs_more", self.settings)
+            if pics or ext in thumbs.VIDEO_EXTS or pdf or other:
+                icon = self._thumbs.get(e.path)
+                if icon is not None:
+                    return self._badged(icon, e)
+                self._request_thumb(e, ext in thumbs.VIDEO_EXTS, pdf=pdf, other=other)
+                icon = self._small_thumbs.get(e.path)
+                if icon is not None:         # zoomed in: the smaller one until it's ready
+                    return self._badged(icon, e)
+        if pth.WINDOWS:
+            from caracal.win import look
+            target = look.own_icon_target(e.path, e.is_dir) if look.windows_icons_on() \
+                else None
+            if target:
+                done, own = look.own_icon_cached(target)
+                if done and own is not None:
+                    return self._badged(own, e)
+                if not done:
+                    self._request_own_icon(target)   # the type icon until it's in
+        return self._badged(theme.get().name_icon(e.name, e.is_dir), e)
 
     def settings_bool(self, key, default=False):
         v = self.settings.value("explorer/" + key, default)
@@ -1210,6 +1221,15 @@ class DirModel(QAbstractItemModel):
     def _thumb_ready(self, path, img):
         with self._lock:
             self._pending.discard(path)
+        if path in self._too_small:
+            self._too_small.discard(path)
+            if not img.isNull():
+                self._small_thumbs[path] = QIcon(QPixmap.fromImage(img))
+            self._thumbs_changed.add(path)      # painted again: asks for the bigger one
+            if not self._thumbs_timer.isActive():
+                self._thumbs_timer.start(80)
+            return
+        self._small_thumbs.pop(path, None)
         # failed: the plain type icon, from the name alone (never touches a slow share)
         self._thumbs[path] = QIcon(QPixmap.fromImage(img)) if not img.isNull() \
             else theme.get().name_icon(os.path.basename(path), False)
@@ -1229,8 +1249,23 @@ class DirModel(QAbstractItemModel):
             if idx.isValid():
                 self.dataChanged.emit(idx, idx, [Qt.DecorationRole])
 
+    THUMB_STEPS = (48, 96, 160, 256, 384, 512, 768, 1024)
+
+    def set_thumb_size(self, size):
+        """Icons are shown at `size` px: load thumbnails at least that big. The ones there
+        stay on screen until the bigger ones are ready, so zooming doesn't blink."""
+        edge = next((s for s in self.THUMB_STEPS if size <= s), self.THUMB_STEPS[-1])
+        if edge > self.thumb_size:
+            with self._lock:
+                self._too_small |= self._pending
+            self._small_thumbs.update(self._thumbs)
+            self._thumbs = {}
+            self.repaint.emit()
+        self.thumb_size = edge
+
     def clear_thumbs(self):
         self._thumbs.clear()
+        self._small_thumbs.clear()
         self.__dict__.pop("_pdf_on", None)
         self.video_modes = thumbs.video_modes(self.settings)
 

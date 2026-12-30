@@ -89,23 +89,45 @@ def view_for(settings, loc):
     return default_view(settings)
 
 
-def save_view(settings, loc, mode):
+def _px(v):
+    try:
+        return max(0, min(2048, int(v or 0)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def icon_size_for(settings, loc):
+    """The icon size Ctrl+scroll left `loc` at (0: the view's own size). It goes with the
+    view: a folder with a view of its own never gets the default's size."""
+    if per_folder_view(settings) and loc and pth.is_fs(loc):
+        p = _all(settings).get(loc, {})
+        if p.get("view"):
+            return _px(p.get("icon_size"))
+    return _px(settings.value("explorer/icon_size", 0))
+
+
+def save_view(settings, loc, mode, icon_size=0):
     """The user picked a view while in `loc` (None/"" = not in a folder). With per-folder
     views on, only that folder remembers it; outside a folder (a search, This PC) nothing is
     saved, so the default for other folders stays as it is."""
     if per_folder_view(settings):
         if loc and pth.is_fs(loc):
             save(settings, loc, "view", mode)
+            if icon_size or "icon_size" in _all(settings).get(loc, {}):
+                save(settings, loc, "icon_size", int(icon_size))
     else:
         settings.setValue("explorer/view", mode)
+        settings.setValue("explorer/icon_size", int(icon_size))
 
 
-def apply_view_to_all(settings, mode):
+def apply_view_to_all(settings, mode, icon_size=0):
     """Make `mode` the view everywhere: the default, and no folder keeps its own."""
     settings.setValue("explorer/view", mode)
+    settings.setValue("explorer/icon_size", int(icon_size))
     settings.setValue(RESET_FLAG, True)
     prefs = _all(settings)
     for p in prefs.values():
         if isinstance(p, dict):
             p.pop("view", None)
+            p.pop("icon_size", None)
     settings.setValue(KEY, json.dumps({k: v for k, v in prefs.items() if v}))

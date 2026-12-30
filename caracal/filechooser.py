@@ -19,7 +19,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QToolButton, QTreeView, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
                                QWidget)
 
-from caracal import fsinfo
+from caracal import fsinfo, user_mounts
+from caracal import paths as pth
 from caracal.background import run_async
 
 OPEN, SAVE, SAVE_FILES = "open", "save", "save_files"
@@ -468,10 +469,42 @@ class FileChooserDialog(QDialog):
         self.results.installEventFilter(self)
         self.results.itemSelectionChanged.connect(self._selection_changed)
 
+        # the same results as icons / a list, when the folder is shown that way
+        from caracal.explorer import iconfit, resultview
+        self._searched = False          # the results are a search's (not Recent or a tag)
+        self._picked = {}               # folder -> file selected when it was left
+        self._icon_size = 0
+        self._zoom_angle = 0
+        self.result_thumbs = resultview.ThumbLoader(self.settings, self)
+        self.result_thumbs.no_thumb = self._online_file
+        self.result_icons = _DragOutList()
+        self.result_icons.setObjectName("FileView")
+        self.result_icons.setModel(self.results.model())
+        self.result_thumbs.repaint.connect(lambda: self.result_icons.viewport().update())
+        self.result_icons.setItemDelegate(
+            resultview.ResultDelegate(self.result_icons, self.result_thumbs))
+        self.result_icons.setSelectionModel(self.results.selectionModel())
+        self.result_icons.setResizeMode(QListView.Adjust)
+        self.result_icons.setWordWrap(True)
+        self.result_icons.setUniformItemSizes(True)
+        self.result_icons.setSpacing(6)
+        self.result_icons.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.result_icons.setSelectionMode(self.results.selectionMode())
+        self.result_icons.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.result_icons.doubleClicked.connect(
+            lambda i: self._result_activated(self.results.itemFromIndex(i.siblingAtColumn(0)), 0))
+        self.result_icons.installEventFilter(self)
+        self.icon_fit = iconfit.IconFit(self.icons, self.settings, self.model.set_thumb_size)
+        self.result_fit = iconfit.IconFit(self.result_icons, self.settings,
+                                          self.result_thumbs.set_thumb_size)
+        for v_ in (self.view, self.icons, self.results, self.result_icons):
+            v_.viewport().installEventFilter(self)
+
         self.content = QStackedWidget()
         self.content.addWidget(self.view)
         self.content.addWidget(self.icons)
         self.content.addWidget(self.results)
+        self.content.addWidget(self.result_icons)
         self.split.addWidget(self.content)
         from caracal.explorer.widgets import PreviewPane
         self.preview = PreviewPane()
@@ -618,7 +651,6 @@ class FileChooserDialog(QDialog):
         except Exception:
             self.nav.drives = []
         try:
-            from caracal import user_mounts
             locs = user_mounts.load_locations()
             user_mounts.refresh_states(locs)
             self.nav.locations = locs
@@ -657,6 +689,7 @@ class FileChooserDialog(QDialog):
         from caracal.explorer import recent, theme
         self.search_gen += 1
         self.results.clear()
+        self._searched = False
         self.content.setCurrentWidget(self.results)
         if self.req.directory or self.req.mode == SAVE_FILES:
             self.status.setText("Recent files: this dialog picks folders.")
@@ -679,6 +712,7 @@ class FileChooserDialog(QDialog):
         from caracal.explorer import tags, theme
         self.search_gen += 1
         self.results.clear()
+        self._searched = False
         self.content.setCurrentWidget(self.results)
         globs = getattr(self, "_glob_cache", None)
         want_dirs = self.req.directory or self.req.mode == SAVE_FILES
@@ -779,6 +813,11 @@ class FileChooserDialog(QDialog):
                 self._pending_select = path
             return
         self.end_search(clear=True)
+        if self.folder and self.model.root == self.folder:
+            self._picked[self.folder] = next(iter(self._selected_paths()), "") or \
+                self.model.filePath(self.view.selectionModel().currentIndex())
+        if not record:                  # Back / Forward: return to what was selected there
+            self._pending_select = self._picked.get(path) or None
         if record:
             del self.history[self.hpos + 1:]
             if not self.history or self.history[-1] != path:
@@ -788,8 +827,9 @@ class FileChooserDialog(QDialog):
         self.address.set_location(path)
         from caracal.explorer import viewprefs
         want = viewprefs.view_for(self.settings, path)
-        if want != getattr(self, "view_mode", None):
-            self.set_view(want, save=False, regroup=False)
+        size = viewprefs.icon_size_for(self.settings, path)
+        if (want, size) != (getattr(self, "view_mode", None), getattr(self, "_icon_size", 0)):
+            self.set_view(want, save=False, regroup=False, icon_size=size)
         self._apply_folder_prefs(path)
         self.model.setRootPath(path)
         self.back_btn.setEnabled(self.hpos > 0)
@@ -878,38 +918,69 @@ class FileChooserDialog(QDialog):
     def current_view_for_mode(self):
         return self.view if getattr(self, "view_mode", "details") == "details" else self.icons
 
+    def _match_results(self):
+        from caracal.explorer import resultview
+        return resultview.match_view(self.settings)
+
+    def _online_file(self, path):
+        """On a files-on-demand drive: a thumbnail would download the file."""
+        return any(l_.mount_point and l_.kind in user_mounts.RCLONE_KINDS and
+                   l_.spec.get("vfs_full", True) and pth.under(path, l_.mount_point)
+                   for l_ in getattr(self.nav, "locations", []))
+
+    def _in_results(self):
+        return self.content.currentWidget() in (self.results, self.result_icons)
+
+    def _results_widget(self):
+        """Search results look like the folder (Preferences → Search)."""
+        from caracal.explorer import resultview
+        icons = getattr(self, "view_mode", "details") != "details" and \
+            resultview.match_view(self.settings)
+        return self.result_icons if icons else self.results
+
+    def _zoom(self, step):
+        from caracal.explorer import iconfit
+        from caracal.explorer.window import VIEW_MODES, ExplorerWindow
+        fitter = self.result_fit if self._in_results() else self.icon_fit
+        steps = ExplorerWindow.ZOOM_STEPS
+        cur = self.view_mode if self.view_mode in steps else "details"
+        if fitter.active and VIEW_MODES[cur][1] > 24:
+            size = fitter.zoom(step)
+            if not size:
+                self.set_view("small")
+            elif size != fitter.nominal:
+                self.set_view(iconfit.mode_for(size), icon_size=size)
+            return
+        i = max(0, min(len(steps) - 1, steps.index(cur) + step))
+        if steps[i] != cur:
+            self.set_view(steps[i])
+
     def current_view(self):
+        if self._in_results():
+            return self.content.currentWidget()
         return self.icons if self.content.currentWidget() is self.icons else self.view
 
-    def set_view(self, mode, save=True, regroup=True):
-        from caracal.explorer import viewprefs
+    def set_view(self, mode, save=True, regroup=True, icon_size=0):
+        from caracal.explorer import iconfit, viewprefs
         from caracal.explorer.window import VIEW_MODES
-        from PySide6.QtWidgets import QListView
         if mode not in VIEW_MODES:
             mode = "details"
-        self.view_mode = mode
+        icon_size = icon_size if VIEW_MODES[mode][1] > 24 else 0
+        was_icons = VIEW_MODES[getattr(self, "view_mode", "details")][1] > 24
+        self.view_mode, self._icon_size = mode, icon_size
         if save:
-            viewprefs.save_view(self.settings, getattr(self, "folder", None), mode)
+            viewprefs.save_view(self.settings, getattr(self, "folder", None), mode, icon_size)
         size = VIEW_MODES[mode][1]
-        if mode == "details":
-            self.model.thumb_size = 0
-        elif mode == "list":
-            self.icons.setViewMode(QListView.ListMode)
-            self.icons.setFlow(QListView.TopToBottom)
-            self.icons.setWrapping(True)
-            self.icons.setIconSize(QSize(16, 16))
-            self.icons.setGridSize(QSize())
-            self.model.thumb_size = 0
-        else:
-            self.icons.setViewMode(QListView.IconMode if size > 24 else QListView.ListMode)
-            self.icons.setFlow(QListView.LeftToRight)
-            self.icons.setWrapping(True)
-            self.icons.setIconSize(QSize(size, size))
-            text_h = self.fontMetrics().height() * 2 + 8
-            self.icons.setGridSize(QSize(max(size + 40, 100), size + text_h + 10) if size > 24
-                                   else QSize(220, 28))
-            self.model.thumb_size = size if size >= 48 else 0
-        self.model.clear_thumbs()
+        if size <= 24:
+            self.model.thumb_size = self.result_thumbs.thumb_size = 0
+        if not (was_icons and size > 24):        # zooming keeps the thumbnails on screen
+            self.model.clear_thumbs()
+            self.result_thumbs.clear_thumbs()
+        if mode != "details":
+            for view, fitter in ((self.icons, self.icon_fit),
+                                 (self.result_icons, self.result_fit)):
+                iconfit.list_mode(view, mode, size)
+                fitter.set_size((icon_size or size) if size > 24 else 0)
         group = self._group_for(self.folder) if mode == "details" else "none"
         if not regroup:
             pass        # entering a folder: _apply_folder_prefs sets grouping for it
@@ -917,7 +988,10 @@ class FileChooserDialog(QDialog):
             self.model.set_group_by(group)
         else:
             self.model.group_by = group
-        if self.content.currentWidget() is not self.results:
+        if self._in_results():
+            if self._searched:
+                self.content.setCurrentWidget(self._results_widget())
+        else:
             self.content.setCurrentWidget(self.view if mode == "details" else self.icons)
 
     def _group_for(self, folder):
@@ -1005,8 +1079,23 @@ class FileChooserDialog(QDialog):
         # folder from the name box or the button. Enter on files still accepts.
         from PySide6.QtCore import QEvent
         from caracal import features
+        if e.type() == QEvent.Wheel and e.modifiers() & Qt.ControlModifier and \
+                features.on("features/ctrl_wheel_zoom") and \
+                obj is self.current_view().viewport():
+            turn = e.angleDelta().y()
+            if turn * self._zoom_angle < 0:
+                self._zoom_angle = 0
+            self._zoom_angle += turn
+            if abs(self._zoom_angle) >= 120:
+                step = 1 if self._zoom_angle > 0 else -1
+                self._zoom_angle = 0
+                if self.current_view() is not self.results or \
+                        self._searched and self._match_results():
+                    self._zoom(step)
+            return True
         if e.type() == QEvent.KeyPress and e.key() == Qt.Key_Space and not e.modifiers() and \
-                obj in (self.view, self.icons) and features.on("features/dialog_quick_look"):
+                obj in (self.view, self.icons, self.results, self.result_icons) and \
+                features.on("features/dialog_quick_look"):
             if getattr(self, "_quick", None) is not None and self._quick.isVisible():
                 self._quick.close()
                 return True
@@ -1021,7 +1110,7 @@ class FileChooserDialog(QDialog):
                 return True
         if e.type() == QEvent.KeyPress and e.key() in (Qt.Key_Return, Qt.Key_Enter) and \
                 not e.modifiers() & (Qt.ControlModifier | Qt.AltModifier) and \
-                obj in (self.view, self.icons, self.results) and \
+                obj in (self.view, self.icons, self.results, self.result_icons) and \
                 features.on("features/dialog_enter_opens"):
             paths = self._selected_paths()
             if len(paths) == 1 and fsinfo.isdir(paths[0]):
@@ -1097,7 +1186,7 @@ class FileChooserDialog(QDialog):
     # -- selection -----------------------------------------------------------------------
 
     def _selected_paths(self):
-        if self.content.currentWidget() is self.results:
+        if self._in_results():
             return [it.data(0, Qt.UserRole) for it in self.results.selectedItems()]
         rows = [i for i in self.view.selectionModel().selectedIndexes() if i.column() == 0]
         return [self.model.filePath(i) for i in rows if self.model.filePath(i)]
@@ -1172,7 +1261,8 @@ class FileChooserDialog(QDialog):
         self.search_gen += 1
         gen, root = self.search_gen, self.folder
         self.results.clear()
-        self.content.setCurrentWidget(self.results)
+        self._searched = True
+        self.content.setCurrentWidget(self._results_widget())
         self.status.setText("Searching…")
         dirs_only = self.req.directory or self.req.mode == SAVE_FILES
         globs = getattr(self, "_glob_cache", None)
@@ -1193,11 +1283,13 @@ class FileChooserDialog(QDialog):
                 return
             hits, source = res
             from caracal.explorer import theme
+            from caracal.explorer.resultview import INFO_ROLE
             for p, is_dir in hits[:SEARCH_LIMIT]:
                 it = QTreeWidgetItem([os.path.basename(p), os.path.dirname(p)])
                 it.setIcon(0, theme.get().icon("folder") if is_dir else
                            theme.file_info_icon(p))
                 it.setData(0, Qt.UserRole, p)
+                it.setData(0, INFO_ROLE, (bool(is_dir), 0, None))
                 it.setToolTip(0, p)
                 self.results.addTopLevelItem(it)
             secs = time.monotonic() - started
@@ -1213,7 +1305,7 @@ class FileChooserDialog(QDialog):
             self.search.blockSignals(True)
             self.search.clear()
             self.search.blockSignals(False)
-        if self.content.currentWidget() is self.results:
+        if self._in_results():
             self.content.setCurrentWidget(self.current_view_for_mode())
             self.status.setText("")
 

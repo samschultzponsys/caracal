@@ -16,6 +16,26 @@ Working notes for the next session. Newest first.
 
 
 
+## 2026-12-30 — v11.7: whole icon rows, results in the folder's view, places remembered
+
+- Sam (seen on Windows, wanted on both): rows cut in half in Extra large; results should
+  match the folder's view; Space didn't work in results; Back/Forward should reselect.
+- explorer/iconfit.py: IconFit per QListView. fit() picks the row count nearest the wanted
+  size (>= explorer/icon_fit_rows, default 2, 0 = off), then derives icon and grid size from
+  height // rows. Uses maximumViewportSize() minus the scroll bar, so it can't oscillate.
+  Scrolls ScrollPerPixel with an animation; everything else settles after 180 ms. When the
+  height doesn't divide evenly, up to rows-1 px of the next row's empty padding remain.
+- Zoom size: folder pref "icon_size" next to "view" (explorer/icon_size without per-folder
+  views). View mode name follows the size (mode_for).
+- DirModel.icon_for() split out of data(); set_thumb_size() steps (THUMB_STEPS) keep the old
+  thumbnails on screen until bigger ones load.
+- explorer/resultview.py: results icon view shares results_model and selection model with
+  the tree; ResultDelegate gets thumbnails from ThumbLoader (a DirModel without a folder).
+  Used by the Explorer window and filechooser. Files-on-demand drives: no thumbnails there.
+- A view picked during a search applies to those results only; the folder's comes back.
+- window._places / _return_to: selection + scroll per folder (300 max, this window only).
+- Tests: tests/test_icon_rows.py. Checked offscreen on Linux only; not by hand on Windows.
+
 ## 2026-12-28 — v11.6: video playback crash (Sam's Fedora 45 laptop, Intel iHD, Qt 6.12.1)
 
 - Sam: repeatable SEGV in quick look videos on 11.3. Stack: _frame → QVideoFrame.toImage →

@@ -296,7 +296,14 @@ in the tray menu and under Network in Explorer.
   right-click → Copy/Move to other side. **Compare the two sides** (View → Show, or the
   ribbon) colours what's only on one side, newer or different, and offers to copy the
   missing and newer files across. It stays on until you turn it off.
-- **Quick look (Space):** a large preview of the selected file (picture, text, or the video
+- **Whole rows of icons:** Medium, Large and Extra large icons scale so whole rows fill the
+  window (at least two; Preferences → Views and previews → *Rows of icons*: 1 to 4, or fixed
+  sizes). Scrolling moves row by row; **Ctrl+scroll** shows one row more or fewer, and each
+  folder remembers it.
+- **Search results in the folder's view:** icons with thumbnails, a list or Details, like the
+  folder the search started in (Preferences → Search turns this off).
+- **Back, Forward and Up return to what was selected**, scrolled to where you were.
+- **Quick look (Space):** also in search results. A large preview of the selected file (picture, text, or the video
   playing with sound). Pictures fill the window's height (or the whole picture / the width,
   Preferences → Views and previews); **Ctrl+scroll zooms** around the pointer, drag to move
   around, double-click or Ctrl+0 goes back. Arrow keys step through the folder and **go round

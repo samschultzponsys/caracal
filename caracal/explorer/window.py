@@ -25,7 +25,8 @@ from PySide6.QtWidgets import (
 from caracal import paths as pth
 from caracal import features, fsinfo, indexdb, user_mounts
 from caracal.background import run_async
-from caracal.explorer import fileops, hoverplay, openwith, places, theme, thumbs
+from caracal.explorer import (fileops, hoverplay, iconfit, openwith, places, resultview, theme,
+                              thumbs)
 from caracal.explorer.dialogs import (_flag, LocationDialog, OpenWithDialog, OperationDialog,
                                         PropertiesDialog)
 from caracal.explorer.columns import CATEGORIES, COLUMNS, COMMON, NAME, index_of
@@ -133,6 +134,7 @@ class ExplorerWindow(QMainWindow):
                 (self.details, "Files", "Files and folders in this folder"),
                 (self.icons, "Files", "Files and folders in this folder"),
                 (self.results, "Search results", ""),
+                (self.result_icons, "Search results", ""),
                 (self.preview, "Preview pane", ""),
                 (self.tabbar, "Tabs", "Drag a tab to another window or out to open it alone")):
             w.setAccessibleName(name)
@@ -325,6 +327,8 @@ class ExplorerWindow(QMainWindow):
         self.model.modelAboutToBeReset.connect(self._save_view_state)
         self.model.modelReset.connect(self._model_reset)
         self._saved_view = None
+        self._places = {}             # folder -> selection and scroll position when left
+        self._return_to = None        # the one to go back to once the folder is listed
         self._collapsed = {}          # folder -> set(group labels the user collapsed)
 
         self.details = _TypeAheadTree(self)
@@ -383,6 +387,9 @@ class ExplorerWindow(QMainWindow):
         self.icons.setUniformItemSizes(True)
         self.icons.setSpacing(6)
         self.icons.setViewportMargins(6, 6, 6, 6)
+        self._icon_size = 0
+        self._zoom_angle = 0
+        self.icon_fit = iconfit.IconFit(self.icons, self.settings, self.model.set_thumb_size)
 
         for view in (self.details, self.icons):
             view.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -413,14 +420,15 @@ class ExplorerWindow(QMainWindow):
             self.empty_labels.append(lab)
             view.viewport().installEventFilter(self)
 
-        self.results_model = QStandardItemModel(self)
+        self.results_model = resultview.ResultsModel(self)
         self.results_model.setHorizontalHeaderLabels(["Name", "Folder", "Date modified", "Size"])
         # sort by real values (bytes, time), not the text ("1.1 GB" < "10.4 MB" as text)
         self.results_model.setSortRole(SORT_ROLE)
-        self.results = QTreeView()
+        self.results = _ResultsTree(self)
         self.results.setObjectName("FileView")
         self.results.setModel(self.results_model)
         self.results.setRootIsDecorated(False)
+        self.results.header().setSortIndicator(0, Qt.AscendingOrder)
         self.results.setSortingEnabled(True)
         self.results.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.results.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -432,14 +440,40 @@ class ExplorerWindow(QMainWindow):
         self.results.setDragEnabled(True)
         self.results.selectionModel().selectionChanged.connect(self._selection_changed)
 
-        self.results.viewport().installEventFilter(self)
+        # the same results as icons / a list, when the folder is shown that way
+        self.result_thumbs = resultview.ThumbLoader(self.settings, self)
+        self.result_thumbs.no_thumb = lambda p: self._on_demand_location(p) is not None
+        self.result_icons = _ResultsList(self)
+        self.result_icons.setObjectName("FileView")
+        self.result_icons.setModel(self.results_model)
+        self.result_thumbs.repaint.connect(
+            lambda: shiboken6.isValid(self.result_icons) and self.result_icons.viewport().update())
+        self.result_icons.setItemDelegate(
+            resultview.ResultDelegate(self.result_icons, self.result_thumbs))
+        self.result_icons.setSelectionModel(self.results.selectionModel())
+        self.result_icons.setResizeMode(QListView.Adjust)
+        self.result_icons.setWordWrap(True)
+        self.result_icons.setUniformItemSizes(True)
+        self.result_icons.setSpacing(6)
+        self.result_icons.setViewportMargins(6, 6, 6, 6)
+        self.result_icons.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.result_icons.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.result_icons.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.result_icons.doubleClicked.connect(self._open_result)
+        self.result_icons.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.result_icons.customContextMenuRequested.connect(self._results_menu)
+        self.result_fit = iconfit.IconFit(self.result_icons, self.settings,
+                                          self.result_thumbs.set_thumb_size)
+        for view in (self.results, self.result_icons):
+            view.installEventFilter(self)
+            view.viewport().installEventFilter(self)
         self.tiles = TilePage()
         self.tiles.activated.connect(self._tile_activated)
         self.tiles.context.connect(self._tile_menu)
 
         self.tiles.viewport().installEventFilter(self)
         self.content = QStackedWidget()
-        for w in (self.details, self.icons, self.results, self.tiles):
+        for w in (self.details, self.icons, self.results, self.result_icons, self.tiles):
             self.content.addWidget(w)
         self.split.addWidget(self.content)
         self.preview = PreviewPane()
@@ -564,7 +598,7 @@ class ExplorerWindow(QMainWindow):
         self._accessible_names()
         # hover to play videos (Preferences → Explorer → Videos on …: play when hovered)
         self.hover = hoverplay.HoverPlayer(self)
-        for view in (self.details, self.icons, self.results):
+        for view in (self.details, self.icons, self.results, self.result_icons):
             self.hover.watch(view.viewport(), lambda pos, v=view: self._hover_hit(v, pos))
             view.verticalScrollBar().valueChanged.connect(self.hover.stop)
         self.hover.watch(self.preview.image, self._preview_hover_hit)
@@ -572,11 +606,12 @@ class ExplorerWindow(QMainWindow):
         from caracal.explorer import pressfx
         pressfx.install(self.nav, full_row=True)
         from caracal.explorer import scrolltop
-        for v_ in (self.nav, self.details, self.icons, self.results):
+        for v_ in (self.nav, self.details, self.icons, self.results, self.result_icons):
             scrolltop.install(v_)
         pressfx.install(self.details, full_row=True)
         pressfx.install(self.results, full_row=True)
         pressfx.install(self.icons)
+        pressfx.install(self.result_icons)
         self.nav.setVisible(explorer_setting(self.settings, "nav", True))
         show_prev = explorer_setting(self.settings, "preview", True)
         self.preview.setVisible(show_prev)
@@ -637,7 +672,7 @@ class ExplorerWindow(QMainWindow):
         self._esc_done = True
         # Esc in the file list stops loading (only there: Esc keeps its usual job in the
         # address bar, search box, rename editor and menus)
-        for view in (self.details, self.icons, self.results):
+        for view in (self.details, self.icons, self.results, self.result_icons):
             a = QAction(view)
             a.setShortcut(QKeySequence("Esc"))
             a.setShortcutContext(Qt.WidgetShortcut)
@@ -696,7 +731,7 @@ class ExplorerWindow(QMainWindow):
     def _jump(self, i):
         t = self._tab()
         t["index"] = i
-        self._show(t["history"][i])
+        self._show(t["history"][i], restore=True)
 
     # -- per-folder view settings (like Explorer remembering each folder) ----------------
 
@@ -774,6 +809,7 @@ class ExplorerWindow(QMainWindow):
             sm.blockSignals(False)
             self.details.verticalScrollBar().setValue(saved["scroll"][0])
             self.icons.verticalScrollBar().setValue(saved["scroll"][1])
+        self._return_to_place()
         self._update_empty_message()
         self._update_status()
 
@@ -807,7 +843,11 @@ class ExplorerWindow(QMainWindow):
         pending = getattr(self, "_pending_select", None)
         if pending:
             self._pending_select = None
+            self._return_to = None
             self.select_paths(pending)
+        elif self._return_to:
+            QTimer.singleShot(0, self, lambda: shiboken6.isValid(self) and
+                              self._return_to_place(final=True))    # after the views' reset
         self._update_status()
         self._selection_changed()
 
@@ -1094,7 +1134,12 @@ class ExplorerWindow(QMainWindow):
             slot = getattr(b, "_slot", None)
             if slot:
                 b.setIcon(t.command_icon(slot))
+        for side in (self, self.other):
+            if side is not None:
+                side.icon_fit.refresh()
+                side.result_fit.refresh()
         self.model.clear_thumbs()
+        self.result_thumbs.clear_thumbs()
         self.preview.video_modes = self.model.video_modes
         self.current_view().viewport().update()
         self._rebuild_nav()
@@ -1148,7 +1193,7 @@ class ExplorerWindow(QMainWindow):
 
     def _tab_changed(self, i):
         if 0 <= i < len(self.tabs_state) and self.tabs_state[i]["loc"]:
-            self._show(self.tabs_state[i]["loc"])
+            self._show(self.tabs_state[i]["loc"], restore=True)
 
     def _tab(self):
         i = self.tabbar.currentIndex()
@@ -1162,13 +1207,13 @@ class ExplorerWindow(QMainWindow):
         t = self._tab()
         if t and t["index"] > 0:
             t["index"] -= 1
-            self._show(t["history"][t["index"]])
+            self._show(t["history"][t["index"]], restore=True)
 
     def forward(self):
         t = self._tab()
         if t and t["index"] < len(t["history"]) - 1:
             t["index"] += 1
-            self._show(t["history"][t["index"]])
+            self._show(t["history"][t["index"]], restore=True)
 
     def up(self):
         loc = self.current_location()
@@ -1177,7 +1222,11 @@ class ExplorerWindow(QMainWindow):
         if pth.is_root(loc):
             self.go("caracal:thispc")
             return
-        self.go(pth.parent(loc))
+        parent = pth.parent(loc)
+        self.go(parent)
+        if self.current_location() == parent:
+            # like Explorer: the folder you came out of is selected
+            self._return_to = {"root": self.model.root, "current": loc, "selected": [loc]}
 
     def refresh(self):
         loc = self.current_location()
@@ -1260,9 +1309,61 @@ class ExplorerWindow(QMainWindow):
         t["index"] = len(t["history"]) - 1
         self._show(loc)
 
-    def _show(self, loc):
+    # -- what was selected in each folder (Back / Forward / Up return to it) -------------
+
+    def _remember_place(self):
+        """Keep the selection and scroll position of the folder being left."""
+        root = self.model.root
+        if not root or not self.model.entries or \
+                (self._return_to or {}).get("root") == root:       # not back in place yet
+            return
+        sm = self.details.selectionModel()
+        cur = sm.currentIndex()
+        self._places.pop(root, None)
+        self._places[root] = {
+            "root": root, "current": self.model.filePath(cur) if cur.isValid() else "",
+            "selected": [p for p in map(self.model.filePath, sm.selectedRows(0)) if p],
+            "scroll": (self.details.verticalScrollBar().value(),
+                       self.icons.verticalScrollBar().value())}
+        while len(self._places) > 300:
+            del self._places[next(iter(self._places))]
+
+    def _return_to_place(self, final=False):
+        """Select what was selected here before and scroll back to it, as soon as it's listed
+        (final: the listing is complete, so do what's possible)."""
+        want = self._return_to
+        if not want or want["root"] != self.model.root or not self.model.entries:
+            if final:
+                self._return_to = None
+            return
+        sm = self.details.selectionModel()
+        if sm.hasSelection():
+            self._return_to = None          # the user already picked something
+            return
+        cur = self.model.index_for_path(want["current"]) if want["current"] else QModelIndex()
+        if not cur.isValid() and not final:
+            return
+        self._return_to = None
+        for p in want["selected"]:
+            idx = self.model.index_for_path(p)
+            if idx.isValid():
+                sm.select(idx, QItemSelectionModel.Select | QItemSelectionModel.Rows)
+        if cur.isValid():
+            sm.setCurrentIndex(cur, QItemSelectionModel.NoUpdate)
+        view = self.icons if self.view_mode != "details" else self.details
+        view.executeDelayedItemsLayout()
+        if want.get("scroll"):
+            view.verticalScrollBar().setValue(want["scroll"][view is self.icons])
+        if cur.isValid():
+            view.scrollTo(cur)
+        self._selection_changed()
+
+    def _show(self, loc, restore=False):
+        """restore: select what was selected in `loc` when it was last left."""
         if hasattr(self, "hover"):
             self.hover.stop()
+        self._remember_place()
+        self._return_to = self._places.get(loc) if restore else None
         t = self._tab()
         t["loc"] = loc
         self._timing_text = ""
@@ -1294,10 +1395,7 @@ class ExplorerWindow(QMainWindow):
             self._show_page(loc)
         else:
             self._record_visit(loc)
-            from caracal.explorer import viewprefs
-            want = viewprefs.view_for(self.settings, loc)
-            if want != self.view_mode:
-                self.set_view(want, save=False, regroup=False)
+            self._show_folder_view(loc)
             self._apply_folder_prefs(loc)
             self.model.setRootPath(loc)
             self.content.setCurrentWidget(self.icons if self.view_mode != "details" else self.details)
@@ -1338,47 +1436,73 @@ class ExplorerWindow(QMainWindow):
     def view_mode(self):
         return getattr(self, "_view_mode", "details")
 
+    def _results_widget(self):
+        """Where search results go: the view of the folder the search started in, or always
+        the Details list (Preferences → Search)."""
+        icons = self.view_mode != "details" and resultview.match_view(self.settings)
+        return self.result_icons if icons else self.results
+
+    def _show_folder_view(self, loc, regroup=False):
+        """Put the folder's own view back (a search may have been switched to another)."""
+        from caracal.explorer import viewprefs
+        want = viewprefs.view_for(self.settings, loc)
+        size = viewprefs.icon_size_for(self.settings, loc)
+        if (want, size) != (self.view_mode, self._icon_size):
+            self.set_view(want, save=False, regroup=regroup, icon_size=size)
+
+    def _in_results(self):
+        return self.content.currentWidget() in (self.results, self.result_icons)
+
+    def _zoom(self, view, step):
+        """Ctrl+wheel: the next bigger or smaller icons."""
+        fitter = self.result_fit if view is self.result_icons else self.icon_fit
+        steps = self.ZOOM_STEPS
+        cur = self.view_mode if self.view_mode in steps else "details"
+        if fitter.active and VIEW_MODES[cur][1] > 24:
+            size = fitter.zoom(step)
+            if not size:
+                self.set_view("small")
+            elif size != fitter.nominal:
+                self.set_view(iconfit.mode_for(size), icon_size=size)
+            return
+        i = max(0, min(len(steps) - 1, steps.index(cur) + step))
+        if steps[i] != cur:
+            self.set_view(steps[i])
+
     def current_view(self):
         w = self.content.currentWidget()
         return w if isinstance(w, (QTreeView, QListView)) else self.details
 
-    def set_view(self, mode, save=True, regroup=True):
+    def set_view(self, mode, save=True, regroup=True, icon_size=0):
+        """icon_size: the size Ctrl+scroll zoomed to (0: the view's own)."""
         if mode not in VIEW_MODES:
             mode = "details"
-        self._view_mode = mode
+        size = VIEW_MODES[mode][1]
+        icon_size = icon_size if size > 24 else 0
+        was_icons = VIEW_MODES[self.view_mode][1] > 24
+        self._view_mode, self._icon_size = mode, icon_size
         if save:
             from caracal.explorer import viewprefs
             loc = self.current_location()
             folder = None if self.searching or loc in PSEUDO else loc
-            viewprefs.save_view(self.settings, folder, mode)
+            viewprefs.save_view(self.settings, folder, mode, icon_size)
             if folder and viewprefs.per_folder_view(self.settings):
                 # the view belongs to the folder: other windows showing it follow along
                 for w in list(getattr(self.ctl, "explorers", []) or []):
                     if w is not self and shiboken6.isValid(w) and not w.searching and \
-                            w.current_location() == folder and w.view_mode != mode:
-                        w.set_view(mode, save=False)
-        size = VIEW_MODES[mode][1]
-        if mode == "details":
-            self.model.thumb_size = 0
-        elif mode == "list":
-            self.icons.setViewMode(QListView.ListMode)
-            self.icons.setFlow(QListView.TopToBottom)
-            self.icons.setWrapping(True)
-            self.icons.setIconSize(QSize(16, 16))
-            self.icons.setGridSize(QSize())
-            self.model.thumb_size = 0
-        else:
-            self.icons.setViewMode(QListView.IconMode if size > 24 else QListView.ListMode)
-            self.icons.setFlow(QListView.LeftToRight)
-            self.icons.setWrapping(True)
-            self.icons.setIconSize(QSize(size, size))
-            text_h = self.fontMetrics().height() * 2 + 8
-            if size > 24:
-                self.icons.setGridSize(QSize(max(size + 40, 100), size + text_h + 24))
-            else:
-                self.icons.setGridSize(QSize(220, 28))
-            self.model.thumb_size = size if size >= 48 else 0
-        self.model.clear_thumbs()
+                            w.current_location() == folder and \
+                            (w.view_mode, w._icon_size) != (mode, icon_size):
+                        w.set_view(mode, save=False, icon_size=icon_size)
+        if size <= 24:
+            self.model.thumb_size = self.result_thumbs.thumb_size = 0
+        if not (was_icons and size > 24):        # zooming keeps the thumbnails on screen
+            self.model.clear_thumbs()
+            self.result_thumbs.clear_thumbs()
+        if mode != "details":
+            for view, fitter in ((self.icons, self.icon_fit),
+                                 (self.result_icons, self.result_fit)):
+                iconfit.list_mode(view, mode, size)
+                fitter.set_size((icon_size or size) if size > 24 else 0)
         want_group = self._folder_pref("group", "none") if mode == "details" else "none"
         if not regroup:
             pass        # entering a folder: _apply_folder_prefs sets grouping for it
@@ -1388,6 +1512,8 @@ class ExplorerWindow(QMainWindow):
             self.model.group_by = want_group
         if self.current_location() and self.current_location() not in PSEUDO and not self.searching:
             self.content.setCurrentWidget(self.details if mode == "details" else self.icons)
+        elif self.searching:
+            self.content.setCurrentWidget(self._results_widget())
         self.sb_details.setChecked(mode == "details")
         self.sb_icons.setChecked(mode in ("large", "xl", "medium"))
 
@@ -1590,7 +1716,7 @@ class ExplorerWindow(QMainWindow):
         """Like Explorer's "Apply to folders": the current view everywhere, and folders
         forget the views they remembered."""
         from caracal.explorer import viewprefs
-        viewprefs.apply_view_to_all(self.settings, self.view_mode)
+        viewprefs.apply_view_to_all(self.settings, self.view_mode, self._icon_size)
         self.status.setText("All folders now open in this view.")
 
     def _fill_view_menu(self):
@@ -2741,7 +2867,7 @@ class ExplorerWindow(QMainWindow):
     # ======================================================================
 
     def selected_paths(self):
-        if self.content.currentWidget() is self.results:
+        if self._in_results():
             rows = {i.row() for i in self.results.selectionModel().selectedRows()}
             return [self.results_model.item(r, 0).data(Qt.UserRole) for r in sorted(rows)]
         if self.content.currentWidget() is self.tiles:
@@ -2762,7 +2888,7 @@ class ExplorerWindow(QMainWindow):
         idx = view.indexAt(pos)
         if not idx.isValid():
             return None
-        if view is self.results:
+        if view in (self.results, self.result_icons):
             item = self.results_model.item(idx.row(), 0)
             path = item.data(Qt.UserRole) if item is not None else ""
         else:
@@ -2775,10 +2901,11 @@ class ExplorerWindow(QMainWindow):
         elif not thumbs.is_picture(path) or not thumbs.picture_hover(self.model.settings, path):
             return None
         rect = None
-        s = self.model.thumb_size
-        if view is self.icons and s >= 48:
+        s = view.iconSize().width()
+        if view in (self.icons, self.result_icons) and \
+                view.viewMode() == QListView.IconMode and s >= iconfit.MIN_ICON:
             r = view.visualRect(idx)          # play right over the thumbnail
-            rect = QRect(r.x() + (r.width() - s) // 2, r.y() + 2, s, s)
+            rect = QRect(r.x() + (r.width() - s) // 2, r.y() + 5, s, s)
         return path, rect
 
     def _preview_hover_hit(self, pos):
@@ -3164,8 +3291,9 @@ class ExplorerWindow(QMainWindow):
             for lab in self.empty_labels:
                 if lab.parentWidget() is obj:
                     lab.setGeometry(obj.rect().adjusted(0, 30, 0, 0))
-        if et == event.Type.MouseButtonPress and obj in viewports + (self.results.viewport(),
-                                                                    self.tiles.viewport()):
+        result_ports = (self.results.viewport(), self.result_icons.viewport())
+        if et == event.Type.MouseButtonPress and \
+                obj in viewports + result_ports + (self.tiles.viewport(),):
             btn = event.button()
             nav_buttons = features.on("features/mouse_back_forward")
             if btn == Qt.BackButton and nav_buttons:
@@ -3183,14 +3311,21 @@ class ExplorerWindow(QMainWindow):
                     self.new_tab(path)               # opens in the background, like Explorer
                     self.tabbar.setCurrentIndex(here)
                     return True
-        if et == event.Type.Wheel and obj in viewports and \
-                event.modifiers() & Qt.ControlModifier and features.on("features/ctrl_wheel_zoom"):
-            steps = self.ZOOM_STEPS
-            cur = self.view_mode if self.view_mode in steps else "details"
-            i = steps.index(cur) + (1 if event.angleDelta().y() > 0 else -1)
-            self.set_view(steps[max(0, min(len(steps) - 1, i))])
+        if et == event.Type.Wheel and event.modifiers() & Qt.ControlModifier and \
+                (obj in viewports or obj in result_ports and
+                 resultview.match_view(self.settings)) and \
+                features.on("features/ctrl_wheel_zoom"):
+            # touchpads send many small turns: one step per wheel notch's worth
+            turn = event.angleDelta().y()
+            if turn * self._zoom_angle < 0:
+                self._zoom_angle = 0
+            self._zoom_angle += turn
+            if abs(self._zoom_angle) >= 120:
+                step = 1 if self._zoom_angle > 0 else -1
+                self._zoom_angle = 0
+                self._zoom(obj.parent(), step)
             return True
-        if obj in (self.details, self.icons) and et == event.Type.KeyPress:
+        if obj in (self.details, self.icons, self.results, self.result_icons) and et == event.Type.KeyPress:
             if event.key() in (Qt.Key_Return, Qt.Key_Enter) and self.current_view().state() != \
                     QAbstractItemView.EditingState:
                 paths = self.selected_paths()
@@ -3518,6 +3653,8 @@ class ExplorerWindow(QMainWindow):
 
     def _shown_is_dir(self, path):
         """Is this item of the current listing a folder? (From the listing: no disk access.)"""
+        if self._in_results():
+            return path in self._result_dirs
         e = self.model.entry(self.model.index_for_path(path))
         return bool(e and e.is_dir)
 
@@ -4424,9 +4561,13 @@ class ExplorerWindow(QMainWindow):
         scope = loc if loc and loc not in PSEUDO else ""
         self.search_gen += 1
         gen = self.search_gen
+        if not self.searching:
+            # results look like the folder the search starts in (Home / This PC: the default)
+            self._show_folder_view(loc if scope else "")
         self.searching = True
         self.results_model.removeRows(0, self.results_model.rowCount())
-        self.content.setCurrentWidget(self.results)
+        self._result_dirs = set()
+        self.content.setCurrentWidget(self._results_widget())
         indexed = self._indexed_scope(scope)
         conn = indexdb.connect(readonly=True) if indexed is not None else None
         if conn is not None:
@@ -4544,6 +4685,10 @@ class ExplorerWindow(QMainWindow):
             name = QStandardItem(t.icon("folder") if is_dir else theme.file_info_icon(path),
                                  os.path.basename(path))
             name.setData(path, Qt.UserRole)
+            name.setData((bool(is_dir), int(size or 0), mtime), resultview.INFO_ROLE)
+            name.setToolTip(path)
+            if is_dir:
+                self._result_dirs.add(path)
             name.setData(("0" if is_dir else "1") + os.path.basename(path).lower(), SORT_ROLE)
             folder = QStandardItem(os.path.dirname(path))
             folder.setData(os.path.dirname(path).lower(), SORT_ROLE)
@@ -4580,7 +4725,7 @@ class ExplorerWindow(QMainWindow):
         if not self.searching and not clear_box:
             return
         self.search_gen += 1
-        self.searching = False
+        was_searching, self.searching = self.searching, False
         self._walk_running = False
         if clear_box and self.search.text():
             self.search.blockSignals(True)
@@ -4588,6 +4733,9 @@ class ExplorerWindow(QMainWindow):
             self.search.blockSignals(False)
         loc = self.current_location()
         if loc and loc not in PSEUDO:
+            if was_searching and self.model.root == loc:
+                # a view picked for the results isn't the folder's
+                self._show_folder_view(loc, regroup=True)
             self.content.setCurrentWidget(self.details if self.view_mode == "details" else self.icons)
         elif loc:
             self.content.setCurrentWidget(self.tiles)
@@ -4617,7 +4765,7 @@ class ExplorerWindow(QMainWindow):
         m.addAction(theme.get().icon("properties"), "Properties", self.properties)
         from caracal import seen
         seen.track_menu(m, "top")
-        m.exec(self.results.viewport().mapToGlobal(pos))
+        m.exec(self.current_view().viewport().mapToGlobal(pos))
 
     # ======================================================================
 
@@ -4747,6 +4895,27 @@ class _TypeAheadList(_TypeAhead, QListView):
 
     def dropEvent(self, e):
         QAbstractItemView.dropEvent(self, e)
+
+
+class _ResultKeys:
+    """Search results: Space is quick look, like in a folder; typing selects by name (Qt's
+    own way: the results aren't the folder's items)."""
+
+    def keyboardSearch(self, text):
+        self._last = time.monotonic()       # a Space right after belongs to the name
+        QAbstractItemView.keyboardSearch(self, text)
+
+
+class _ResultsTree(_ResultKeys, _TypeAheadTree):
+    pass
+
+
+class _ResultsList(_ResultKeys, _TypeAheadList):
+    def setViewMode(self, mode):
+        _TypeAheadList.setViewMode(self, mode)
+        self.setDragDropMode(QAbstractItemView.DragOnly)     # nothing can be dropped on results
+        self.setAcceptDrops(False)
+        self.viewport().setAcceptDrops(False)
 
 
 class FileOpRunner:

@@ -1136,6 +1136,9 @@ class BigIconNamesTest(unittest.TestCase):
         from caracal.explorer.window import ExplorerWindow
         root = tempfile.mkdtemp(dir=_TMP.name)
         os.makedirs(os.path.join(root, "Audio"))
+        fixed = QSettings("caracal", "caracal")      # fixed sizes, not scaled to whole rows
+        fixed.setValue("explorer/icon_fit_rows", 0)
+        self.addCleanup(fixed.remove, "explorer/icon_fit_rows")
         w = ExplorerWindow(_Ctl(), root)
         w.resize(900, 500)
         w.show()
@@ -1171,6 +1174,9 @@ class BigIconNamesTest(unittest.TestCase):
         pm = QPixmap(256, 170)
         pm.fill(QColor("#336699"))
         wide = QIcon(pm)
+        fixed = QSettings("caracal", "caracal")      # fixed sizes, not scaled to whole rows
+        fixed.setValue("explorer/icon_fit_rows", 0)
+        self.addCleanup(fixed.remove, "explorer/icon_fit_rows")
         w = ExplorerWindow(_Ctl(), root)
         w.resize(900, 500)
         w.show()

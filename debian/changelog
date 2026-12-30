@@ -1,3 +1,12 @@
+caracal (11.7) unstable; urgency=medium
+
+  * Icon views show whole rows (at least two), scroll row by row, and
+    Ctrl+scroll zooms by rows; search results use the folder's view.
+  * Space opens quick look in search results; Back, Forward and Up return
+    to the file or folder that was selected.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Wed, 30 Dec 2026 12:00:00 +0000
+
 caracal (11.6) unstable; urgency=medium
 
   * Fix a crash when playing videos in quick look or on hover; videos are

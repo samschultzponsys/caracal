@@ -214,7 +214,8 @@ FEATURES = (
             "The back and forward buttons on the side of your mouse go back and forward in "
             "Explorer."),
     Feature("features/ctrl_wheel_zoom", "Mouse and keyboard", "Ctrl + mouse wheel changes the icon size",
-            "Hold Ctrl and turn the mouse wheel to make icons bigger or smaller."),
+            "Hold Ctrl and turn the mouse wheel to make icons bigger or smaller. How many rows "
+            "stay in view is set in Views and previews → Icon views."),
     Feature("features/type_ahead", "Mouse and keyboard", "Type a name to jump to it",
             "Start typing a name in a folder to jump to the first item that matches."),
     Feature("features/custom_shortcuts", "Mouse and keyboard", "Use my keyboard shortcuts",
