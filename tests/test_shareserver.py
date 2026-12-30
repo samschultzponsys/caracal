@@ -176,6 +176,15 @@ class ShareTests(ServerCase):
             shareserver.upload([f], cancelled=lambda: True)
         self.assertEqual([x["id"] for x in shareserver.shares()], [s["id"]])   # nothing left over
 
+    def test_proxy_that_hangs_up(self):
+        f = self.put("f.bin", os.urandom(8 << 20))
+        with mock.patch.object(server, "MAX_PART", 1 << 20), \
+                mock.patch.object(server.Handler, "_drain", lambda _s: None), \
+                mock.patch.object(shareserver, "PART", 8 << 20):
+            s = shareserver.upload([f])
+        with self.get(s["url"]) as r, open(f, "rb") as fh:
+            self.assertEqual(r.read(), fh.read())
+
     def test_lost_answer_is_not_sent_twice(self):
         f = self.put("f.bin", b"0123456789")
         real, lost = shareserver._call, []

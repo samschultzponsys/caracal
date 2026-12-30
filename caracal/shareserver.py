@@ -26,6 +26,7 @@ SETUP_URL = "https://github.com/samschultzponsys/caracal/blob/main/server/share/
 
 class ServerError(Exception):
     status = 0
+    cut_off = False         # the other side closed the connection on us
     data = {}
 
 
@@ -148,6 +149,9 @@ def _call(url, key, method, path, body=None, timeout=30, secret=""):
                                   exc.headers.get("Location") or "").netloc or "no address"))
     except (urllib.error.URLError, OSError, ValueError) as exc:
         err = ServerError("Couldn't reach %s: %s" % (url, getattr(exc, "reason", exc)))
+        why = getattr(exc, "reason", exc)
+        err.cut_off = isinstance(why, ConnectionError) and \
+            not isinstance(why, ConnectionRefusedError)
         raise err from None
     try:
         got = json.loads(data)
@@ -244,8 +248,10 @@ class _Upload:
                       secret=self.secret)
                 break
             except ServerError as exc:
-                if exc.status == 413 and self.part > MIN_PART:
-                    self.part //= 2         # the reverse proxy's limit (nginx: 1 MB unless set)
+                # The reverse proxy's limit (nginx: 1 MB unless set). Some say 413, some just
+                # hang up in the middle of the part.
+                if (exc.status == 413 or exc.cut_off) and self.part > MIN_PART and n > MIN_PART:
+                    self.part = max(MIN_PART, self.part // 2)
                     continue
                 if exc.status == 409 and exc.data.get("size") == self.offset + n:
                     break                   # it had arrived; only the answer got lost
