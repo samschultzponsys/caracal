@@ -21,8 +21,10 @@ Working notes for the next session. Newest first.
 - Sam (screenshots): thought Key was needed for encryption, didn't know if the cloud drive's
   sign-in counted, and settings search showed orphan notes without their buttons. Search:
   groups with property "whole", or whose "subtle" note matches, are shown whole.
-- caracal.spazcat.com gave 502 from openresty: the proxy can't reach the container. Not solved
-  from here; the error now says what to check.
+- caracal.spazcat.com gave 502 from openresty: nothing answers behind the proxy. Sam's proxy
+  forwards to http://caracal-share:8080 on `customnetex`, which is right. The published image was
+  run in that layout behind nginx (root- and 99:100-owned data folder) and answered, so look at
+  the container's status/log on the server (port 8090 taken?).
 - 12.0's Windows job failed (test_proxy_that_hangs_up, timing): HTTPError 413 arrived, then
   exc.read() raised ConnectionAborted. shareserver._call and cloudapi.request now keep the
   status code. 12.0 has no Windows installer because of it.

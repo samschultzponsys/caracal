@@ -31,10 +31,33 @@ interface.
 For another computer, click **Copy code for another computer** on the first, and **Use a code from
 another computer…** on the second.
 
-**"The reverse proxy can't reach the container" (HTTP 502):** the domain works, but the proxy
-forwards to the wrong place. In Nginx Proxy Manager set *Scheme* `http`, *Forward Hostname / IP*
-to your server's IP address (not `localhost`) and *Forward Port* `8090`. Check that the container
-is running: `http://<server IP>:8090/healthz` shows `ok`.
+**Proxy in Docker too?** Put both on the same network and forward to `http://caracal-share:8080`.
+Then `ports:` isn't needed, and nothing is open on the server itself:
+
+```yaml
+services:
+  caracal-share:
+    image: ghcr.io/samschultzponsys/caracal-share:latest
+    container_name: caracal-share
+    restart: unless-stopped
+    networks:
+      - customnetex
+    volumes:
+      - /mnt/user/appdata/caracal-share:/data
+
+networks:
+  customnetex:
+    external: true
+```
+
+**"The reverse proxy can't reach the container" (HTTP 502):** the domain works, but nothing answers
+behind it. Check that:
+
+- the container is running and its log says `Caracal Share … is running`. If port 8090 is taken by
+  something else, Docker doesn't start it: change the first number or leave out `ports:`;
+- the proxy forwards with `http`, not `https`, to `caracal-share` port `8080` (same Docker
+  network) or to the server's IP address port `8090` (not `localhost`);
+- both containers really are on that network.
 
 ## Settings
 

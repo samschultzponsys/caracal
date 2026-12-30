@@ -168,8 +168,9 @@ def _call(url, key, method, path, body=None, timeout=30, secret=""):
     if got is None and status in (502, 503, 504, 521, 522, 523):
         err = ServerError(
             "%s is set up, but its reverse proxy can't reach the container (HTTP %d). Check that "
-            "the container is running, and that the proxy forwards to http (not https), your "
-            "server's IP address and port 8090." % (url, status))
+            "the container is running, and that the proxy forwards with http (not https): to "
+            "caracal-share port 8080 when both are on the same Docker network, or else to your "
+            "server's IP address port 8090." % (url, status))
         err.status = status
         raise err
     err = ServerError((got or {}).get("error") or (
