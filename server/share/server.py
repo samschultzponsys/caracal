@@ -11,6 +11,7 @@ Nothing has to be configured. Optional (environment): MAX_GB, MAX_DAYS, SHARE_KE
 PORT, DATA_DIR."""
 
 import base64
+import errno
 import hashlib
 import hmac
 import html
@@ -27,7 +28,7 @@ import threading
 import time
 import urllib.parse
 
-VERSION = "1.0"
+VERSION = "1.1"
 ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 CLAIM_SECONDS = 15 * 60          # after a start, while no Caracal is connected yet
 MAX_PART = 128 << 20
@@ -90,8 +91,9 @@ class Store:
     def claim(self):
         with self.lock:
             if self.claimed():
-                raise Refused(409, "This server is already connected to a Caracal. Copy the key "
-                                   "from there.")
+                raise Refused(409, "This server is already connected to a Caracal. On that "
+                                   "computer: Preferences → Sharing → Copy code for another "
+                                   "computer.")
             if time.monotonic() - self.started > CLAIM_SECONDS:
                 raise Refused(403, "Restart the container, then connect within 15 minutes.")
             key = secrets.token_urlsafe(32)
@@ -545,7 +547,8 @@ class Server(http.server.ThreadingHTTPServer):
 
     def handle_error(self, request, client_address):
         exc = sys.exc_info()[1]
-        if not isinstance(exc, (ConnectionError, TimeoutError)):
+        if not isinstance(exc, (ConnectionError, TimeoutError)) and \
+                getattr(exc, "errno", None) != errno.ENOTCONN:      # they hung up
             print("Error: %s: %s" % (type(exc).__name__, exc), flush=True)
 
 

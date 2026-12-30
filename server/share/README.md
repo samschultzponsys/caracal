@@ -25,9 +25,16 @@ interface.
    put a login page in front of it: the links have to open for anyone.
 3. In Caracal: **Preferences → Sharing**, enter `share.example.com`, click **Connect**. Do this
    within 15 minutes of starting the container. The first Caracal to connect gets the key; after
-   that nobody else can connect without it.
+   that nobody else can connect without it. You never have to type it, and encryption doesn't need
+   it.
 
-For another computer, click **Copy key** on the first and paste it on the second.
+For another computer, click **Copy code for another computer** on the first, and **Use a code from
+another computer…** on the second.
+
+**"The reverse proxy can't reach the container" (HTTP 502):** the domain works, but the proxy
+forwards to the wrong place. In Nginx Proxy Manager set *Scheme* `http`, *Forward Hostname / IP*
+to your server's IP address (not `localhost`) and *Forward Port* `8090`. Check that the container
+is running: `http://<server IP>:8090/healthz` shows `ok`.
 
 ## Settings
 

@@ -18,6 +18,11 @@ Working notes for the next session. Newest first.
 
 ## 2026-12-31 — v12.1: reading a refusal can fail too
 
+- Sam (screenshots): thought Key was needed for encryption, didn't know if the cloud drive's
+  sign-in counted, and settings search showed orphan notes without their buttons. Search:
+  groups with property "whole", or whose "subtle" note matches, are shown whole.
+- caracal.spazcat.com gave 502 from openresty: the proxy can't reach the container. Not solved
+  from here; the error now says what to check.
 - 12.0's Windows job failed (test_proxy_that_hangs_up, timing): HTTPError 413 arrived, then
   exc.read() raised ConnectionAborted. shareserver._call and cloudapi.request now keep the
   status code. 12.0 has no Windows installer because of it.

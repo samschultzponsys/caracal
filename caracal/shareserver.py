@@ -165,6 +165,13 @@ def _call(url, key, method, path, body=None, timeout=30, secret=""):
         got = None
     if status == 200 and got is not None:
         return got
+    if got is None and status in (502, 503, 504, 521, 522, 523):
+        err = ServerError(
+            "%s is set up, but its reverse proxy can't reach the container (HTTP %d). Check that "
+            "the container is running, and that the proxy forwards to http (not https), your "
+            "server's IP address and port 8090." % (url, status))
+        err.status = status
+        raise err
     err = ServerError((got or {}).get("error") or (
         "%s doesn't answer like a Caracal share server (HTTP %d)." % (url, status)))
     err.status, err.data = status, got or {}

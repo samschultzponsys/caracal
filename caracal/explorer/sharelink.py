@@ -136,8 +136,10 @@ class CloudPage(QWidget):
         form = QFormLayout()
         self.password = QLineEdit()
         self.password.setEchoMode(QLineEdit.PasswordEchoOnEdit)
+        self.password.setToolTip("Optional. Whoever opens the link has to type this first. Send "
+                                 "it separately from the link.")
         self.password.textChanged.connect(lambda _t: self._buttons())
-        form.addRow("Password:", self.password)
+        form.addRow("Password (optional):", self.password)
         self.no_password = QCheckBox("Remove the password")
         self.no_password.setToolTip("Anyone with the link can open it without a password.")
         self.no_password.toggled.connect(lambda on: self.password.setEnabled(not on))
@@ -246,7 +248,7 @@ class CloudPage(QWidget):
         has = bool(link and link["password"])
         self.no_password.setVisible(has)
         self.password.setPlaceholderText("Has a password (type a new one to change it)" if has
-                                         else "No password")
+                                         else "None: anyone with the link can download")
         exp = QDate.fromString(link["expires"], "yyyy-MM-dd") if link else QDate()
         self.expires.setChecked(exp.isValid())
         if exp.isValid():
@@ -358,10 +360,10 @@ class LinkOptions(QWidget):
         form.addRow("", self.once)
         self.password = QLineEdit()
         self.password.setEchoMode(QLineEdit.PasswordEchoOnEdit)
-        self.password.setPlaceholderText("No password")
+        self.password.setPlaceholderText("None: anyone with the link can download")
         self.password.setToolTip("Whoever opens the link has to type this first. Send it "
                                  "separately from the link.")
-        form.addRow("Password:", self.password)
+        form.addRow("Password (optional):", self.password)
         self.no_password = QCheckBox("Remove the password")
         self.no_password.setToolTip("Anyone with the link can open it without a password.")
         self.no_password.toggled.connect(lambda on: self.password.setEnabled(not on))
@@ -393,7 +395,7 @@ class LinkOptions(QWidget):
         has = bool(share and share["password"])
         self.password.clear()
         self.password.setPlaceholderText("Has a password (type a new one to change it)" if has
-                                         else "No password")
+                                         else "None: anyone with the link can download")
         self.no_password.setChecked(False)
         self.no_password.setVisible(has)
         self.length.removeItem(self.length.findData(-1))
@@ -447,6 +449,10 @@ class ServerPage(QWidget):
             hours = 24
         self.options = LinkOptions(hours)
         lay.addWidget(self.options)
+        lay.addWidget(_note(
+            "Always encrypted, on the way and on the server, with nothing to type. A password is "
+            "extra: the other person has to enter it before the download starts. The file they "
+            "get is a normal file that opens as usual."))
         self.link = _link_box("The link appears here and is copied")
         lay.addWidget(self.link)
         row = QHBoxLayout()
@@ -745,7 +751,8 @@ class DirectPage(QWidget):
         self.end.setVisible(on)
         self.once.setEnabled(not on)
         self.safety.setText(
-            "Encrypted. The commands check that they're really talking to this computer. A browser "
+            "Encrypted on the way, with nothing to type; the other person gets a normal file. The "
+            "commands check that they're really talking to this computer. A browser "
             "warns about an unknown certificate first: choose Advanced, then continue."
             if self.encrypt.isChecked() else "Not encrypted: use it on networks you trust.")
         self.length.setEnabled(not on)

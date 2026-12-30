@@ -7,6 +7,16 @@ All notable user-facing changes to Caracal (called CataMount before 0.7).
 - **Fixed: uploads for share links could stop** when the server or its proxy refused a large
   part and hung up right away. Caracal now continues in smaller parts. This was mostly seen on
   Windows.
+- **Preferences → Sharing is clearer:**
+  - The Key box is gone. Encryption never needed it: it was only for connecting a second
+    computer, which now has its own button.
+  - If you have FileRun or Nextcloud as a cloud drive, it says you're signed in already and
+    there's nothing to do.
+  - "HTTP 502" now explains that your reverse proxy can't reach the container, and what to check.
+- **Share link… says what is encrypted and what a password does:** links are always encrypted
+  with nothing to type, a password is an optional extra, and the other person gets a normal file.
+- **Searching in Preferences** shows complete groups with their buttons, no longer bold
+  explanations on their own.
 - Windows: includes the changes of 12.0, which came out for Linux only.
 
 ## [12.0] - 2026-12-30

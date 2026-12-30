@@ -5,14 +5,14 @@ import importlib.util
 import os
 import tempfile
 import unittest
-import unittest.mock
+from unittest import mock
 
 if importlib.util.find_spec("PySide6") is None:  # CI runner without Qt
     raise unittest.SkipTest("PySide6 not installed")
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QSettings  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 _TMP = tempfile.TemporaryDirectory()
@@ -51,6 +51,29 @@ class PrefsTest(unittest.TestCase):
             self.assertTrue(shortcuts.wanted(self.s)["desktop"]["documents"])
             self.assertTrue(shortcuts.configured(self.s))
             d.close()
+
+    def test_search_shows_whole_sharing_groups(self):
+        d = self._dialog()
+        d.pages.show_page("Sharing")
+        d.pages.search.setText("share")
+        self.assertTrue(d.sharing.buttons["connect"].isVisible())
+        self.assertTrue(d.sharing.status.isVisible())
+        notes = [w for p in d.sharing.parts for w in p.findChildren(QLabel)
+                 if w.property("subtle")]
+        self.assertTrue(notes)
+        self.assertFalse(any(n.font().bold() for n in notes))
+
+    def test_signed_in_cloud_drive_needs_nothing(self):
+        from caracal import user_mounts
+        drive = user_mounts.Location({"id": "1", "name": "SpazcatDrive", "type": "cloud",
+                                      "product": "filerun", "url": "https://d.example/"})
+        with mock.patch.object(user_mounts, "load_locations", return_value=[drive]):
+            d = self._dialog()
+            s = d.sharing
+            self.assertIn("SpazcatDrive: you're signed in", s.cloud_status.text())
+            self.assertTrue(s.cloud_form.isHidden())
+            s.cloud_more.click()
+            self.assertFalse(s.cloud_form.isHidden())
 
     def test_search_filters_pages(self):
         d = self._dialog()

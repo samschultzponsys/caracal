@@ -30,7 +30,7 @@ class ServerCase(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp)
         self.store = server.Store(os.path.join(self.tmp, "data"))
-        self.addCleanup(self.store.db.close)
+        self.addCleanup(self._close)
         self.srv = server.make_server(self.store, 0, "127.0.0.1")
         threading.Thread(target=self.srv.serve_forever, args=(0.05,), daemon=True).start()
         self.addCleanup(self.srv.server_close)
@@ -40,6 +40,15 @@ class ServerCase(unittest.TestCase):
                               return_value=os.path.join(self.tmp, "secrets"))
         p.start()
         self.addCleanup(p.stop)
+
+    def _close(self):
+        """Not under a request that's still ending: SQLite can crash then."""
+        for _ in range(200):
+            if not self.store.busy and not self.store.parts:
+                break
+            time.sleep(0.02)
+        with self.store.lock:
+            self.store.db.close()
 
     def put(self, name, data):
         p = os.path.join(self.tmp, name)
@@ -61,7 +70,7 @@ class ServerCase(unittest.TestCase):
             return exc.code
 
     def wait(self, fn):
-        for _ in range(100):
+        for _ in range(500):
             if fn():
                 return
             time.sleep(0.03)
@@ -282,6 +291,12 @@ class ShareTests(ServerCase):
         self.assertEqual(self.code(self.url + "/s/%s-%s" % (half["id"], "a" * 26)), 404)
         self.store.tidy()
         self.assertEqual(os.listdir(self.store.files), [])
+
+    def test_proxy_without_container(self):
+        with mock.patch.object(server.Handler, "_api",
+                               lambda h, _p: h._send(502, b"<html>Bad Gateway</html>", "text/html")), \
+                self.assertRaisesRegex(shareserver.ServerError, "can't reach the container"):
+            shareserver.connect(self.url, "k")
 
     def test_redirect_never_gets_the_key(self):
         import http.server
