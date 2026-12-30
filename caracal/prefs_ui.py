@@ -375,9 +375,10 @@ class SharingPage:
         self.address.setPlaceholderText("share.example.com")
         self.address.setToolTip("The web address of your Caracal Share container. While it's "
                                 "connected, right-click → Share link… offers it.")
-        row = QWidget()
-        h = QHBoxLayout(row)
-        h.setContentsMargins(0, 0, 0, 0)
+        row = QWidget()         # two lines of buttons: one is too wide for the window
+        both = QVBoxLayout(row)
+        both.setContentsMargins(0, 0, 0, 0)
+        lines = QHBoxLayout(), QHBoxLayout()
         self.buttons = {}
         for name, text, fn, tip in (
                 ("connect", "Connect", self._connect, "Check the server and remember it."),
@@ -398,9 +399,11 @@ class SharingPage:
             b.setAutoDefault(False)
             b.setToolTip(tip)
             b.clicked.connect(lambda _c=False, f=fn: f())
-            h.addWidget(b)
+            lines[name in ("second", "copy", "space")].addWidget(b)
             self.buttons[name] = b
-        h.addStretch(1)
+        for line in lines:
+            line.addStretch(1)
+            both.addLayout(line)
         self.status = QLabel()
         self.status.setWordWrap(True)
         self.parts = [group("Links that work from anywhere", [
