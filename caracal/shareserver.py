@@ -142,7 +142,11 @@ def _call(url, key, method, path, body=None, timeout=30, secret=""):
             status, data = r.status, r.read(1 << 20)
     except urllib.error.HTTPError as exc:
         with exc:
-            status, data = exc.code, exc.read(1 << 16)
+            status = exc.code
+            try:
+                data = exc.read(1 << 16)
+            except OSError:         # it hung up right after refusing: the code is enough
+                data = b""
         if 300 <= status < 400:
             raise ServerError("%s redirects to another page (%s). The share server can't be "
                               "behind a login page." % (url, urllib.parse.urlsplit(

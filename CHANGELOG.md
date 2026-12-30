@@ -2,6 +2,13 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [12.1] - 2026-12-31
+
+- **Fixed: uploads for share links could stop** when the server or its proxy refused a large
+  part and hung up right away. Caracal now continues in smaller parts. This was mostly seen on
+  Windows.
+- Windows: includes the changes of 12.0, which came out for Linux only.
+
 ## [12.0] - 2026-12-30
 
 - **Direct downloads: turn encryption off or on with one click,** also after the link has been

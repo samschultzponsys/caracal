@@ -16,6 +16,12 @@ Working notes for the next session. Newest first.
 
 
 
+## 2026-12-31 — v12.1: reading a refusal can fail too
+
+- 12.0's Windows job failed (test_proxy_that_hangs_up, timing): HTTPError 413 arrived, then
+  exc.read() raised ConnectionAborted. shareserver._call and cloudapi.request now keep the
+  status code. 12.0 has no Windows installer because of it.
+
 ## 2026-12-30 — v12.0: encryption switch on a live direct share
 
 - Sam: encryption as a checkbox, on by default, quick to turn off. directshare.set_encrypted()

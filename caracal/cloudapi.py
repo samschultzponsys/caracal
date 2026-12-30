@@ -77,7 +77,10 @@ class Account:
                 raise ApiError("The server didn't accept %s's sign-in." % self.loc.name)
             if exc.code == 429:
                 raise ApiError("The server is limiting requests right now. Try again in a minute.")
-            return exc.code, exc.read(64 * 1024) if exc.fp else b""
+            try:
+                return exc.code, exc.read(64 * 1024) if exc.fp else b""
+            except OSError:         # it hung up right after refusing: the code is enough
+                return exc.code, b""
         except (urllib.error.URLError, OSError) as exc:
             raise ApiError("Couldn't reach the server: %s" % getattr(exc, "reason", exc))
 

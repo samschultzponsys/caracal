@@ -185,6 +185,16 @@ class ShareTests(ServerCase):
         with self.get(s["url"]) as r, open(f, "rb") as fh:
             self.assertEqual(r.read(), fh.read())
 
+    def test_hang_up_while_reading_the_refusal(self):
+        f = self.put("f.bin", os.urandom(3 << 20))
+        with mock.patch.object(server, "MAX_PART", 1 << 20), \
+                mock.patch.object(shareserver, "PART", 3 << 20), \
+                mock.patch.object(urllib.error.HTTPError, "read", create=True,
+                                  side_effect=ConnectionAbortedError(10053, "aborted")):
+            s = shareserver.upload([f])
+        with self.get(s["url"]) as r, open(f, "rb") as fh:
+            self.assertEqual(r.read(), fh.read())
+
     def test_lost_answer_is_not_sent_twice(self):
         f = self.put("f.bin", b"0123456789")
         real, lost = shareserver._call, []
