@@ -99,6 +99,51 @@ jobs:
           fi
           gh release upload "$TAG" dist/* --clobber
 
+  # Caracal Share (server/share): a small container image for links that work from anywhere.
+  # Built with each release, which also picks up fixes in its Python base image.
+  share-image:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/samschultzponsys/caracal-share
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        run: |
+          V=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' server/share/server.py)
+          echo "V=$V" >> "$GITHUB_ENV"
+          docker build --provenance=false -f server/share/Dockerfile -t "$IMAGE:$V" -t "$IMAGE:latest" .
+          docker image inspect "$IMAGE:$V" --format '{{.Size}}' | numfmt --to=iec
+
+      - name: Try it
+        run: |
+          docker run -d --name share -p 8090:8080 -v "$PWD/share-data:/data" "$IMAGE:$V"
+          for i in $(seq 20); do curl -fs localhost:8090/healthz && break; sleep 0.5; done
+          curl -fs -X POST -H 'Content-Length: 0' localhost:8090/api/claim | grep -q key
+          docker logs share
+
+      - name: Publish
+        if: needs.build.outputs.publish == 'true'
+        run: |
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push -q "$IMAGE:$V"
+          docker push -q "$IMAGE:latest"
+
+      - name: Delete untagged image versions
+        if: needs.build.outputs.publish == 'true'
+        continue-on-error: true
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: caracal-share
+          package-type: container
+          min-versions-to-keep: 0
+          delete-only-untagged-versions: "true"
+
   # Caracal for Windows: PyInstaller folder build wrapped in an Inno Setup installer.
   # Runs after the Linux job so the release exists; no Actions artifacts: the setup .exe
   # goes straight onto the release and its checksum is added to SHA256SUMS there.
@@ -125,7 +170,8 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          python -m unittest -v tests.test_windows
+          python -m unittest -v tests.test_windows tests.test_shareserver tests.test_sharelink
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           python -m caracal.win --smoke-test smoke-src.log
           if ($LASTEXITCODE -ne 0) { Get-Content smoke-src.log; exit 1 }
 

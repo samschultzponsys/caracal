@@ -1,0 +1,9 @@
+services:
+  caracal-share:
+    image: ghcr.io/samschultzponsys/caracal-share:latest
+    container_name: caracal-share
+    restart: unless-stopped
+    ports:
+      - "8090:8080"
+    volumes:
+      - /mnt/user/appdata/caracal-share:/data

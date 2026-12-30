@@ -1,0 +1,60 @@
+# Caracal Share
+
+A small container for Caracal's right-click → **Share link…**: Caracal uploads a file, you send
+the link, the other person downloads it once, and the copy is deleted. No accounts and no web
+interface.
+
+## Set up
+
+1. Start the container. Only the storage path (left of `:/data`) may need changing; it's a plain
+   bind mount, and shared files wait there until they're downloaded or expire.
+
+   ```yaml
+   services:
+     caracal-share:
+       image: ghcr.io/samschultzponsys/caracal-share:latest
+       container_name: caracal-share
+       restart: unless-stopped
+       ports:
+         - "8090:8080"
+       volumes:
+         - /mnt/user/appdata/caracal-share:/data
+   ```
+
+2. Point a domain (say `share.example.com`) at port 8090 through your HTTPS reverse proxy. Don't
+   put a login page in front of it: the links have to open for anyone.
+3. In Caracal: **Preferences → Sharing**, enter `share.example.com`, click **Connect**. Do this
+   within 15 minutes of starting the container. The first Caracal to connect gets the key; after
+   that nobody else can connect without it.
+
+For another computer, click **Copy key** on the first and paste it on the second.
+
+## Settings
+
+None are needed. If you want to change something, add it under `environment:`.
+
+| Variable | Default | |
+|---|---|---|
+| `MAX_GB` | 50 | Space for all shared files together. It also always leaves 1 GB of the disk free. |
+| `MAX_DAYS` | 30 | Longest time a link can last |
+| `SHARE_KEY` | | Use this key instead of giving one to the first Caracal. Make it long and random. |
+| `PUID`, `PGID` | the folder's owner | Owner of the files in `/data` (1000 if that's root) |
+| `PORT` | 8080 | Port inside the container |
+
+## Good to know
+
+- Links can have a password and an expiry date; change both later in Caracal. After 5 wrong
+  passwords a link pauses for a minute. With `curl`, use the command Caracal gives: it asks for
+  the password.
+- Files are stored encrypted (AES-256), and the key is only in the link. A stolen disk or backup
+  can't be read. While a file is uploaded or downloaded the server does see it, and so does a
+  proxy that handles the HTTPS (Cloudflare, for example).
+- Anyone who has a link can download the file, unless you give it a password.
+- A browser gets a page that starts the download by itself. `curl`, `wget` and PowerShell get the
+  file directly. Previews in chat apps don't use up a one-time link.
+- An interrupted download can be tried again. If your proxy buffers downloads (nginx is told not
+  to), the server may count one as complete once the proxy has all of it.
+- Caracal uploads in 32 MB parts, or smaller if the proxy asks for it, so Cloudflare's 100 MB
+  limit and nginx's small default are fine.
+- **Lost the key?** Stop the container, delete `shares.sqlite` in the storage folder and start it
+  again. Links made before stop working.

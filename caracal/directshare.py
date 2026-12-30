@@ -5,15 +5,22 @@ small web server in Caracal answers one secret address per share. Opening the ad
 browser, or with curl, downloads the file; nothing is installed on the other side. By default
 the address dies after one complete download. The server only runs while something is shared.
 
-Plain HTTP: whoever can watch the network can see the file. The dialog says so."""
+With encryption (the default) it's HTTPS with a certificate made on the spot. The curl commands
+pin that certificate's key, so nobody in between can read or replace the file; a browser warns
+that it doesn't know the certificate. Without encryption it's plain HTTP."""
 
+import base64
+import datetime
+import hashlib
 import http.server
 import ipaddress
 import os
 import secrets
 import shlex
 import socket
+import ssl
 import stat
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -32,13 +39,20 @@ class ShareError(Exception):
     pass
 
 
+def download_name(paths):
+    """(file name the other side gets, is it a ZIP)."""
+    base = os.path.basename(paths[0]) or "files"
+    if len(paths) > 1:
+        return "files.zip", True
+    return (base + ".zip", True) if os.path.isdir(paths[0]) else (base, False)
+
+
 class Share:
-    def __init__(self, paths, minutes, once):
+    def __init__(self, paths, minutes, once, pin=""):
         self.paths = [os.path.abspath(p) for p in paths]
-        self.zip = len(self.paths) > 1 or os.path.isdir(self.paths[0])
-        base = os.path.basename(self.paths[0]) or "files"
-        self.name = (("files" if len(self.paths) > 1 else base) + ".zip") if self.zip else base
+        self.name, self.zip = download_name(self.paths)
         self.once = once
+        self.pin = pin          # encrypted: curl's name for our certificate's key
         self.token = "".join(secrets.choice(ALPHABET) for _ in range(12))   # ~59 bits
         self.expires = time.time() + minutes * 60 if minutes else 0
         self.port = 0
@@ -55,7 +69,7 @@ class Share:
         return bool(self.expires) and time.time() >= self.expires
 
     def url(self, address):
-        return "http://%s:%d/%s" % (address, self.port, self.token)
+        return "%s://%s:%d/%s" % ("https" if self.pin else "http", address, self.port, self.token)
 
 
 def _emit(share, event):
@@ -66,7 +80,45 @@ def _emit(share, event):
             pass
 
 
-def start(paths, minutes=60, once=True):
+def can_encrypt():
+    try:
+        from cryptography import x509  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def _certificate():
+    """(SSLContext, pin) with a new key and certificate, kept in memory only."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization as ser
+    from cryptography.hazmat.primitives.asymmetric import ec
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "Caracal direct share")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
+            .public_key(key.public_key()).serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(days=1))
+            .not_valid_after(now + datetime.timedelta(days=30))
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName("caracal.local")]), False)
+            .sign(key, hashes.SHA256()))
+    pub = key.public_key().public_bytes(ser.Encoding.DER, ser.PublicFormat.SubjectPublicKeyInfo)
+    pin = "sha256//" + base64.b64encode(hashlib.sha256(pub).digest()).decode()
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    # ssl only loads from files: a private folder, gone again right away, key encrypted
+    password = secrets.token_hex(16).encode()
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "c.pem")
+        with open(path, "wb") as fh:
+            fh.write(key.private_bytes(ser.Encoding.PEM, ser.PrivateFormat.PKCS8,
+                                       ser.BestAvailableEncryption(password)))
+            fh.write(cert.public_bytes(ser.Encoding.PEM))
+        ctx.load_cert_chain(path, password=password)
+    return ctx, pin
+
+
+def start(paths, minutes=60, once=True, encrypt=False):
     """Share files/folders; returns the Share."""
     global _server
     if not paths:
@@ -74,13 +126,17 @@ def start(paths, minutes=60, once=True):
     for p in paths:
         if not os.access(p, os.R_OK):
             raise ShareError("“%s” can't be read." % os.path.basename(p))
-    share = Share(paths, minutes, once)
+    if encrypt and not can_encrypt():
+        raise ShareError("Encryption needs Python's cryptography package.")
     with _lock:
         if _server is None:
             _server = _listen()
             threading.Thread(target=_server.serve_forever, name="direct-share",
                              daemon=True).start()
             threading.Thread(target=_expire_loop, args=(_server,), daemon=True).start()
+        if encrypt and _server.tls is None:
+            _server.tls = _certificate()
+        share = Share(paths, minutes, once, _server.tls[1] if encrypt else "")
         share.port = _server.server_address[1]
         _shares[share.token] = share
     return share
@@ -126,6 +182,19 @@ def _expire_loop(srv):
 class _Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
     block_on_close = False
+    tls = None                  # (SSLContext, pin) once an encrypted share was made
+
+    def finish_request(self, request, client_address):
+        """HTTPS and HTTP on the same port: a TLS connection starts with byte 22."""
+        request.settimeout(STALL)
+        if self.tls and request.recv(1, socket.MSG_PEEK) == b"\x16":
+            request = self.tls[0].wrap_socket(request, server_side=True)
+            try:
+                super().finish_request(request, client_address)
+            finally:
+                request.close()         # wrapping took the socket over
+        else:
+            super().finish_request(request, client_address)
     # On Windows SO_REUSEADDR would let two programs share one port
     allow_reuse_address = os.name != "nt"
 
@@ -214,7 +283,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         parts = urllib.parse.urlsplit(self.path).path.strip("/").split("/")
         with _lock:
             s = _shares.get(parts[0])
-        return s if s is not None and not s.expired() else None
+        if s is None or s.expired() or (s.pin and not isinstance(self.connection, ssl.SSLSocket)):
+            return None
+        return s
 
     def _refuse(self, code, text):
         body = (text + "\n").encode("utf-8")
@@ -362,8 +433,12 @@ def default_address():
             return ""
 
 
-def commands(share, url):
-    """{"linux": …, "windows": …}: one line that downloads the share under its own name."""
-    safe = "".join("_" if c in '<>:"/\\|?*`$%&^!\'' or ord(c) < 32 else c for c in share.name)
-    return {"linux": "curl -f -o %s %s" % (shlex.quote(share.name), url),
+def commands(name, url, password=False, pin=""):
+    """{"linux": …, "windows": …}: one line that downloads the share under its own name. With
+    a password, curl asks for it (so it isn't in the command)."""
+    if pin:         # our own certificate: curl checks its key instead of who signed it
+        url = "-k --pinnedpubkey %s %s" % (pin, url)
+    url = ("-u x " if password else "") + url
+    safe = "".join("_" if c in '<>:"/\\|?*`$%&^!\'' or ord(c) < 32 else c for c in name)
+    return {"linux": "curl -f -o %s %s" % (shlex.quote(name), url),
             "windows": 'curl.exe -f -o "%s" %s' % (safe, url)}

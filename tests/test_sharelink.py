@@ -202,6 +202,69 @@ class UploadTests(WithServer):
             self.acc.upload_copy(src)
 
 
+class WebAccountTests(UploadTests):
+    """The sign-in used on Windows: same links, uploads without rclone."""
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.object(user_mounts, "secrets_dir",
+                              return_value=os.path.join(self.tmp, "secrets"))
+        p.start()
+        self.addCleanup(p.stop)
+        self.loc.spec["id"] = "webaccount"
+
+    def test_file_and_folder(self):
+        src = self.put("pc/a b's #1.bin", os.urandom(3 << 20))
+        pct = []
+        with mock.patch("subprocess.Popen", side_effect=AssertionError("no rclone here")):
+            got = self.acc.upload_copy(src, pct.append)
+            self.assertEqual(self.acc.upload_copy(src), got) if self._same_time(src) else None
+            self.put("pc/dir/sub/f.txt", b"hi")
+            d = self.acc.upload_copy(os.path.join(self.tmp, "pc/dir"))
+        self.assertEqual(got, "server:Shared from Caracal/a b's #1.bin")
+        self.assertEqual(pct[-1], 99)
+        on_server = os.path.join(self.root, "Shared from Caracal")
+        with open(os.path.join(on_server, "a b's #1.bin"), "rb") as a, open(src, "rb") as b:
+            self.assertEqual(a.read(), b.read())
+        self.assertTrue(os.path.exists(os.path.join(on_server, "dir/sub/f.txt")))
+        self.assertEqual(d, "server:Shared from Caracal/dir")
+        link = self.acc.create_link(got)
+        self.assertEqual(self.acc.find_link(got), link)
+        self.assertEqual(FakeFileRun.links["1"]["path"], "/Shared from Caracal/a b's #1.bin")
+
+    def _same_time(self, src):
+        at = os.path.join(self.root, "Shared from Caracal", os.path.basename(src))
+        return abs(os.path.getmtime(at) - os.path.getmtime(src)) < 2
+
+    def test_home_folder_and_failure(self):
+        with self.assertRaisesRegex(cloudapi.ApiError, "Stopped"):
+            self.acc.upload_copy(self.put("pc/g.txt", b"hi"), cancelled=lambda: True)
+
+    def test_account_and_drive_letter(self):
+        from caracal import cloud, webaccount
+        self.assertIsNone(webaccount.location())
+        with self.assertRaises(cloud.CloudError):
+            webaccount.save("filerun", "http://d.example", "sam", "pw")
+        with mock.patch.object(cloud, "check_login") as check:
+            webaccount.save("filerun", "d.example", "sam@x.com", "pw")
+        url = "https://d.example/remote.php/dav/files/sam@x.com/"
+        check.assert_called_once_with(url, "sam@x.com", "pw")
+        loc = webaccount.location()
+        self.assertEqual((loc.spec["url"], cloudapi.Account(loc).password), (url, "pw"))
+        self.assertEqual(len(webaccount.with_account([])), 1)
+        same = Location({"id": "1", "type": "cloud", "url": url}, "connected")
+        self.assertEqual(webaccount.with_account([same]), [same])
+        m = webaccount.match_drive
+        self.assertEqual(m(url, [("X", r"\\nas\share"), (
+            "S", r"\\d.example@SSL\DavWWWRoot\remote.php\dav\files\sam@x.com")]), "S:\\")
+        self.assertEqual(m(url, [("S", url)]), "S:\\")
+        self.assertEqual(m(url, [("S", r"\\d.example@SSL\DavWWWRoot\other")]), "")
+        with mock.patch.object(cloudapi, "_SEPS", "/\\"), \
+                mock.patch.object(cloudapi.compat, "WINDOWS", True):
+            loc.spec["mount_point"] = "S:\\"
+            self.assertEqual(cloudapi.Account(loc, "pw").rel("S:\\Docs\\a.txt"), "Docs/a.txt")
+
+
 class DirectTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -271,8 +334,10 @@ class DirectTests(unittest.TestCase):
         os.makedirs(os.path.join(d, "sub", "empty"))
         with open(os.path.join(d, "sub", "a.txt"), "w") as fh:
             fh.write("hi")
-        os.symlink(self.file, os.path.join(d, "outside"))
-        os.symlink("sub/a.txt", os.path.join(d, "inside"))
+        links = os.name == "posix"               # Windows wants extra rights for them
+        if links:
+            os.symlink(self.file, os.path.join(d, "outside"))
+            os.symlink("sub/a.txt", os.path.join(d, "inside"))
         if hasattr(os, "mkfifo"):
             os.mkfifo(os.path.join(d, "pipe"))
         s = directshare.start([d])
@@ -280,19 +345,60 @@ class DirectTests(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(self.get(s.url("127.0.0.1")).read())) as z:
             self.assertIsNone(z.testzip())
             self.assertEqual(sorted(z.namelist()),
-                             ["Docs/inside", "Docs/sub/a.txt", "Docs/sub/empty/"])
+                             ["Docs/inside"] * links + ["Docs/sub/a.txt", "Docs/sub/empty/"])
 
-    @unittest.skipUnless(shutil.which("curl"), "needs curl")
+    @unittest.skipUnless(shutil.which("curl") and os.name == "posix", "needs curl on Linux")
     def test_linux_command(self):
         odd = os.path.join(self.tmp, "it's $HOME `x`.bin")
         os.rename(self.file, odd)
         s = directshare.start([odd])
         out = os.path.join(self.tmp, "out")
         os.makedirs(out)
-        cmd = directshare.commands(s, s.url("127.0.0.1"))
+        cmd = directshare.commands(s.name, s.url("127.0.0.1"))
         subprocess.run(cmd["linux"], shell=True, cwd=out, check=True, capture_output=True)
         self.assertEqual(os.listdir(out), [os.path.basename(odd)])
         self.assertIn('-o "it_s _HOME _x_.bin"', cmd["windows"])
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("curl") and directshare.can_encrypt(),
+                         "needs curl and cryptography")
+    def test_encrypted(self):
+        s = directshare.start([self.file], once=False, encrypt=True)
+        plain = directshare.start([self.file], once=False)     # both kinds on one port
+        url = s.url("127.0.0.1")
+        self.assertTrue(url.startswith("https://"))
+        out = os.path.join(self.tmp, "got")
+        cmd = directshare.commands("got", url, pin=s.pin)["linux"]
+        subprocess.run(cmd, shell=True, cwd=self.tmp, check=True, capture_output=True)
+        with open(out, "rb") as fh:
+            self.assertEqual(fh.read(), self.data)
+        self.wait(lambda: s.count == 1)
+        wrong = "sha256//" + "A" * 43 + "="                    # someone in between
+        self.assertNotEqual(subprocess.run(cmd.replace(s.pin, wrong), shell=True, cwd=self.tmp,
+                                           capture_output=True).returncode, 0)
+        with self.assertRaises(urllib.error.HTTPError):         # never in the clear
+            self.get(url.replace("https", "http"))
+        with self.get(plain.url("127.0.0.1")) as r:
+            self.assertEqual(r.read(), self.data)
+        d = os.path.join(self.tmp, "dir")
+        os.makedirs(d)
+        shutil.copy(self.file, d)
+        z = directshare.start([d], encrypt=True)
+        subprocess.run(directshare.commands("d.zip", z.url("127.0.0.1"), pin=z.pin)["linux"],
+                       shell=True, cwd=self.tmp, check=True, capture_output=True)
+        with zipfile.ZipFile(os.path.join(self.tmp, "d.zip")) as f:
+            self.assertIsNone(f.testzip())
+        self.wait(lambda: not z.active)
+
+    @unittest.skipUnless(os.name == "nt" and shutil.which("curl.exe"), "Windows only")
+    def test_windows_command(self):
+        for encrypt in (False, True):
+            s = directshare.start([self.file], encrypt=encrypt)
+            cmd = directshare.commands("got.bin", s.url("127.0.0.1"), pin=s.pin)["windows"]
+            subprocess.run(["powershell", "-NoProfile", "-Command", cmd], cwd=self.tmp,
+                           check=True, capture_output=True)
+            with open(os.path.join(self.tmp, "got.bin"), "rb") as fh:
+                self.assertEqual(fh.read(), self.data)
+            os.unlink(os.path.join(self.tmp, "got.bin"))
 
     def test_addresses(self):
         found = [("lo", "127.0.0.1"), ("docker0", "172.17.0.1"), ("tailscale0", "100.101.1.2"),
@@ -302,7 +408,7 @@ class DirectTests(unittest.TestCase):
                           ("100.101.1.2", "Tailscale")])
 
 
-@unittest.skipUnless(HAVE_QT, "needs PySide6")
+@unittest.skipUnless(HAVE_QT and os.name == "posix", "needs PySide6; Linux paths")
 class DialogTests(WithServer):
     def setUp(self):
         super().setUp()
@@ -378,6 +484,7 @@ class DialogTests(WithServer):
         if not p.address.count():
             p.address.addItem("127.0.0.1", "127.0.0.1")
         p.make.setEnabled(True)
+        p.encrypt.setChecked(False)
         p.make.click()
         self.assertIn(p.share.token, p.link.text())
         self.assertIs(self.dialog([f]).direct.share, p.share)   # opening it again finds it

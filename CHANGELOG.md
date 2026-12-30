@@ -2,6 +2,30 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [11.9] - 2026-12-30
+
+- **Share links that work from anywhere, on your own server** (Linux and Windows). Run the
+  new **Caracal Share** container, enter its domain in **Preferences → Sharing** and click
+  **Connect**. **Share link…** then offers it for any file or folder on this computer:
+  - The file is uploaded, and the link opens from anywhere, even when this computer is off.
+  - By default it works for one download within a day. Then the server deletes its copy.
+  - Links can have a **password** and an **expiry date**. Change either later, there or in My
+    links, without changing the link. The Linux and Windows commands ask for the password.
+  - Browsers start the download by themselves, or paste the Linux or Windows command.
+  - Chat apps and mail scanners that open links for a preview don't use up a one-time link.
+  - Transfers go over HTTPS, and the server stores files encrypted. The key is only in the link,
+    so nobody can read the stored files without it.
+  - **My links…** lists what's on the server, to copy or remove.
+- To use the same server on a second computer: **Copy key** on the first, paste it on the
+  second. Setup and the compose file: **Set up the container…** in Preferences → Sharing.
+
+- **Direct downloads from this computer are encrypted** (HTTPS). The copied Linux and Windows
+  commands check that they're talking to your computer. A browser first warns about an unknown
+  certificate. For plain HTTP, untick **Encrypt the transfer**.
+- **FileRun and Nextcloud web links on Windows:** sign in under Preferences → Sharing, then use
+  **Share link…** on any file. Files on a drive letter mapped to that server are linked where
+  they are; others are uploaded to "Shared from Caracal" first.
+
 ## [11.8] - 2026-12-30
 
 - **Fixed: "This file already has a web link!"** FileRun keeps one link per file, and

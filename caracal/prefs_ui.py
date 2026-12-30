@@ -357,6 +357,197 @@ def save_features(settings, boxes):
 
 # -- Backup & sync ------------------------------------------------------------------------
 
+class SharingPage:
+    """Preferences → Sharing: the address of your own Caracal Share container. Connect and
+    Disconnect work right away, not with Save."""
+
+    def __init__(self, dialog):
+        from PySide6.QtWidgets import QLineEdit
+        from caracal import shareserver
+        self.dialog = dialog
+        conf = shareserver.load() or {}
+        self.address = QLineEdit(conf.get("url", "").replace("https://", ""))
+        self.address.setPlaceholderText("share.example.com")
+        self.address.setToolTip("The web address of your Caracal Share container. While it's "
+                                "connected, right-click → Share link… offers it.")
+        self.key = QLineEdit()
+        self.key.setPlaceholderText("Only for a second computer")
+        self.key.setEchoMode(QLineEdit.PasswordEchoOnEdit)
+        self.key.setToolTip("The first Caracal gets its key by itself. On another computer, "
+                            "paste the key from the first one (Copy key).")
+        row = QWidget()
+        h = QHBoxLayout(row)
+        h.setContentsMargins(0, 0, 0, 0)
+        self.buttons = {}
+        for name, text, fn, tip in (
+                ("connect", "Connect", self._connect, "Check the server and remember it."),
+                ("copy", "Copy key", self._copy, "For Caracal on another computer. Whoever has "
+                                                 "the key can upload to your server."),
+                ("off", "Disconnect", self._disconnect, "Forget the server on this computer. "
+                                                        "Links on it keep working."),
+                ("help", "Set up the container…", self._help, "Opens the instructions and the "
+                                                              "compose file.")):
+            b = QPushButton(text)
+            b.setAutoDefault(False)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _c=False, f=fn: f())
+            h.addWidget(b)
+            self.buttons[name] = b
+        h.addStretch(1)
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        self.parts = [group("Links that work from anywhere", [
+            ("Share server:", self.address), ("Key:", self.key), (None, row),
+            (None, self.status)],
+            "Run the small Caracal Share container on your server and enter its domain here. "
+            "Right-click → Share link… can then make one-time links that open from anywhere, "
+            "even when this computer is off.")]
+        self._account_group()
+        self._refresh()
+
+    # -- FileRun / Nextcloud sign-in for web links ----------------------------------------
+
+    def _account_group(self):
+        from PySide6.QtWidgets import QLineEdit
+        from caracal import compat
+        self.cloud_address = QLineEdit()
+        self.cloud_address.setPlaceholderText("drive.example.com")
+        self.cloud_address.setToolTip("The web address of your FileRun or Nextcloud.")
+        self.cloud_in = QPushButton("Sign in with browser")
+        self.cloud_in.setToolTip("Opens your server's sign-in page, where you approve Caracal. "
+                                 "Caracal gets its own password, which you can take back there.")
+        self.cloud_out = QPushButton("Sign out")
+        self.cloud_out.setToolTip("Forget the sign-in on this computer. Links keep working.")
+        for b, fn in ((self.cloud_in, self._sign_in), (self.cloud_out, self._sign_out)):
+            b.setAutoDefault(False)
+            b.clicked.connect(lambda _c=False, f=fn: f())
+        row = QWidget()
+        h = QHBoxLayout(row)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(self.cloud_in)
+        h.addWidget(self.cloud_out)
+        h.addStretch(1)
+        self.cloud_status = QLabel()
+        self.cloud_status.setWordWrap(True)
+        self._cancelled = [False]
+        self.dialog.finished.connect(lambda _r, c=self._cancelled: c.__setitem__(0, True))
+        self.parts.append(group("FileRun and Nextcloud web links", [
+            ("Server:", self.cloud_address), (None, row), (None, self.cloud_status)],
+            "Sign in to make web links with right-click → Share link…, for any file."
+            + ("" if compat.WINDOWS else " Not needed for servers you've added as a cloud drive: "
+               "those work already.")))
+        self._show_account()
+
+    def _show_account(self, text=None):
+        from caracal import webaccount
+        loc = webaccount.location()
+        self.cloud_out.setVisible(loc is not None)
+        self.cloud_status.setText(text or ("Signed in: %s%s." % (
+            loc.name, ", drive %s" % loc.mount_point[:2] if loc.mount_point else "")
+            if loc else "Not signed in."))
+
+    def _sign_in(self):
+        import shiboken6
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        from caracal import cloud, webaccount
+        from caracal.background import run_async
+        server = cloud.normalize_server(self.cloud_address.text())
+        if not server.startswith("https://"):
+            self.cloud_status.setText("Enter your server's https address first.")
+            return
+        self.cloud_in.setEnabled(False)
+        self.cloud_status.setText("Opening the sign-in page…")
+        stop = self._cancelled
+
+        def start():
+            product, _status = cloud.detect(server)
+            if product not in ("filerun", "nextcloud"):
+                raise cloud.CloudError("That isn't a FileRun or Nextcloud server.")
+            return product, cloud.login_flow_start(server)
+
+        def started(res, err):
+            if not shiboken6.isValid(self.cloud_status):
+                return
+            if err:
+                self.cloud_in.setEnabled(True)
+                self.cloud_status.setText(str(err))
+                return
+            product, flow = res
+            QDesktopServices.openUrl(QUrl(flow["login"]))
+            self.cloud_status.setText("Approve Caracal in your browser, then come back here. "
+                                      "Waiting…")
+
+            def wait():
+                got = cloud.login_flow_poll(flow, should_stop=lambda: stop[0])
+                webaccount.save(product, server, got["user"], got["password"])
+            run_async(self.dialog, wait, finished)
+
+        def finished(_res, err):
+            if shiboken6.isValid(self.cloud_status):
+                self.cloud_in.setEnabled(True)
+                self._show_account(str(err) if err else None)
+        run_async(self.dialog, start, started)
+
+    def _sign_out(self):
+        from caracal import webaccount
+        webaccount.forget()
+        self._show_account()
+
+    def _refresh(self, text=None):
+        from caracal import shareserver
+        conf = shareserver.load()
+        self.buttons["copy"].setVisible(conf is not None)
+        self.buttons["off"].setVisible(conf is not None)
+        self.status.setText(text or ("Connected to %s." % conf["url"] if conf else
+                                     "Not connected. Connect within 15 minutes of starting the "
+                                     "container."))
+
+    def _connect(self):
+        import shiboken6
+        from caracal import shareserver
+        from caracal.background import run_async
+        from caracal.model import format_size
+        address, key = self.address.text(), self.key.text()
+        self.buttons["connect"].setEnabled(False)
+        self.status.setText("Connecting…")
+
+        def done(info, err):
+            if not shiboken6.isValid(self.status):
+                return
+            self.buttons["connect"].setEnabled(True)
+            if err:
+                self._refresh(str(err))
+                return
+            self.key.clear()
+            self._refresh("Connected. Shared files use %s of %s there; links last up to %g days."
+                          % (format_size(info["used"]), format_size(info["max_bytes"]),
+                             info["max_days"]))
+        run_async(self.dialog, lambda: shareserver.connect(address, key), done)
+
+    def _copy(self):
+        from PySide6.QtGui import QGuiApplication
+        from caracal import shareserver
+        QGuiApplication.clipboard().setText((shareserver.load() or {}).get("key", ""))
+        self.status.setText("Key copied.")
+
+    def _disconnect(self):
+        from PySide6.QtWidgets import QMessageBox
+        from caracal import shareserver
+        if QMessageBox.question(self.dialog, "Sharing", "Disconnect this computer from the share "
+                                "server?\n\nIf no other computer has its key, copy the key first: "
+                                "the server won't give out a new one.") != QMessageBox.Yes:
+            return
+        shareserver.forget()
+        self._refresh()
+
+    def _help(self):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        from caracal import shareserver
+        QDesktopServices.openUrl(QUrl(shareserver.SETUP_URL))
+
+
 class BackupPage:
     """Export / import settings to a file, and an optional sync file on a share."""
 

@@ -16,11 +16,13 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-from caracal import user_mounts
+from caracal import compat, user_mounts
 
 USER_AGENT = "Caracal (Linux file manager)"
 NS = {"d": "DAV:", "oc": "http://owncloud.org/ns", "nc": "http://nextcloud.org/ns"}
 
+SERVER_PATH = "server:"
+_SEPS = "/\\" if compat.WINDOWS else "/"
 COPIES = "Shared from Caracal"      # folder on the drive for copies of files from elsewhere
 
 
@@ -80,10 +82,13 @@ class Account:
             raise ApiError("Couldn't reach the server: %s" % getattr(exc, "reason", exc))
 
     def rel(self, path):
-        mp = (self.loc.mount_point or "").rstrip("/")
-        if not (path == mp or path.startswith(mp + "/")):
+        if path.startswith(SERVER_PATH):          # a copy on a server without a drive here
+            return path[len(SERVER_PATH):]
+        mp = (self.loc.mount_point or "").rstrip("/\\")
+        rest = path[len(mp):]
+        if not mp or not path.startswith(mp) or (rest and rest[0] not in _SEPS):
             raise ApiError("That isn't on %s." % self.loc.name)
-        return path[len(mp):].lstrip("/")
+        return (rest.replace("\\", "/") if compat.WINDOWS else rest).lstrip("/")
 
     def file_url(self, rel):
         return self.files_url + urllib.parse.quote(rel)
@@ -265,6 +270,9 @@ class Account:
         """Copy a file or folder from this computer straight to the server (not through the
         mounted drive, so it has arrived when this returns). Returns its path on the drive."""
         rel = self.free_name(self.share_folder(), src)
+        if self.loc.id == "webaccount":
+            self._upload_http(src, rel, progress, cancelled)
+            return SERVER_PATH + rel
         cmd = ["rclone", "--config", user_mounts.rclone_conf(self.loc.id),
                "copy" if os.path.isdir(src) else "copyto", "--stats", "1s", "--use-json-log",
                "--stats-log-level", "NOTICE", "--retries", "2", "--", src, "loc:" + rel]
@@ -299,6 +307,47 @@ class Account:
         path = os.path.join(self.loc.mount_point, rel)
         refresh(self.loc, path)
         return path
+
+    def _upload_http(self, src, rel, progress, cancelled):
+        """upload_copy without rclone (Windows): plain WebDAV."""
+        parts = rel.split("/")
+        for n in range(1, len(parts)):
+            self._mkcol("/".join(parts[:n]))
+        try:
+            if os.path.isdir(src):
+                self._mkcol(rel)
+                files = []
+                for d, _dirs, names in os.walk(src):
+                    sub = os.path.relpath(d, src).replace(os.sep, "/")
+                    to = rel if sub == "." else rel + "/" + sub
+                    if sub != ".":
+                        self._mkcol(to)
+                    files += [(os.path.join(d, f), to + "/" + f) for f in names
+                              if os.path.isfile(os.path.join(d, f))]
+            else:
+                files = [(src, rel)]
+            total, before = max(1, sum(os.path.getsize(p) for p, _t in files)), 0
+            for path, to in files:
+                with open(path, "rb") as fh:
+                    st = os.fstat(fh.fileno())
+                    body = _Body(fh, st.st_size, cancelled, lambda n, b=before: progress(
+                        min(99, 100 * (b + n) // total)))
+                    status, _d = self.request("PUT", self.file_url(to), body, {
+                        "Content-Length": str(st.st_size), "X-OC-Mtime": str(int(st.st_mtime)),
+                        "Content-Type": "application/octet-stream"}, timeout=600)
+                if status not in (200, 201, 204):
+                    raise ApiError("The upload failed: %s" % {
+                        413: "the server doesn't accept files this big.",
+                        507: "the drive is full.", 403: "the server doesn't allow it."}.get(
+                            status, "the server answered HTTP %d." % status))
+                before += st.st_size
+        except OSError as exc:
+            raise ApiError("Couldn't read %s: %s" % (src, exc.strerror or exc))
+
+    def _mkcol(self, rel):
+        status, _d = self.request("MKCOL", self.file_url(rel))
+        if status not in (201, 405):              # 405: it's there already
+            raise ApiError("Couldn't make the folder %s (HTTP %d)." % (rel, status))
 
     # -- previous versions ------------------------------------------------------------
 
@@ -423,6 +472,22 @@ class Account:
             else None
 
 
+class _Body:
+    """A file as a request body, with progress and a way to stop."""
+
+    def __init__(self, fh, size, cancelled, sent):
+        self.fh, self.left, self.cancelled, self.sent, self.done = fh, size, cancelled, sent, 0
+
+    def read(self, n=-1):
+        if self.cancelled():
+            raise ApiError("Stopped.")
+        data = self.fh.read(min(self.left, 1 << 20 if n < 0 else max(n, 1 << 16)))
+        self.left -= len(data)
+        self.done += len(data)
+        self.sent(self.done)
+        return data
+
+
 def _xml(text):
     return (text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
 
@@ -443,6 +508,12 @@ def _http_time(text):
 
 def _password(loc):
     """The location's password from its private rclone config (stored obscured)."""
+    if loc.id == "webaccount":
+        from caracal import webaccount
+        conf = webaccount.load()
+        if conf is None:
+            raise ApiError("You're signed out: see Preferences → Sharing.")
+        return conf["password"]
     try:
         with open(user_mounts.rclone_conf(loc.id), encoding="utf-8") as fh:
             conf = dict(l.split(" = ", 1) for l in fh.read().splitlines() if " = " in l)

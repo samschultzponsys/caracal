@@ -1,22 +1,26 @@
 # Copyright 2026 Spazcat Enterprises
 # SPDX-License-Identifier: Apache-2.0
 """Right-click → Share link…: a web link on a Nextcloud/FileRun drive (a file from anywhere
-else is copied there first), or a one-time download straight from this computer."""
+else is copied there first), a link on your own Caracal share server (server/share), or a one-time
+download straight from this computer."""
 
 import os
 import threading
 import time
 
 import shiboken6
-from PySide6.QtCore import QDate, QEvent, QObject, QSettings, Qt, QTimer, Signal
+from PySide6.QtCore import QDate, QDateTime, QEvent, QObject, QSettings, Qt, QTime, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDateEdit, QDialog, QFormLayout,
                                QHBoxLayout, QLabel, QLineEdit, QMessageBox, QProgressBar,
-                               QPushButton, QStackedWidget, QVBoxLayout, QWidget)
+                               QPushButton, QStackedWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
-from caracal import cloudapi, cloudfiles, directshare, features
+from caracal import cloudapi, cloudfiles, directshare, features, shareserver, webaccount
 from caracal.background import run_async
+from caracal.explorer.cloudui import _ListDialog
+from caracal.model import format_size
 
+SERVER = "server"
 DURATIONS = ((10, "10 minutes"), (60, "1 hour"), (24 * 60, "1 day"), (0, "until Caracal closes"))
 
 
@@ -25,19 +29,25 @@ def clouds(paths, locations):
     the drive itself is in, which would be copied into itself)."""
     if len(paths) != 1 or not features.on("features/share_links"):
         return []
-    inside = paths[0].rstrip("/") + "/"
-    return [l for l in locations if l.state == "connected" and cloudapi.supported(l)
-            and not (l.mount_point.rstrip("/") + "/").startswith(inside)]
+    inside = _slash(paths[0])
+    return [l for l in webaccount.with_account(locations)
+            if l.state == "connected" and cloudapi.supported(l)
+            and not _slash(l.mount_point).startswith(inside)]
+
+
+def _slash(path):
+    return path.rstrip("/" + os.sep) + os.sep
 
 
 def cloud_of(path, locs):
     return next((l for l in locs if l.mount_point and
-                 path.startswith(l.mount_point.rstrip("/") + "/")), None)
+                 path.startswith(_slash(l.mount_point))), None)
 
 
 def available(paths, locations):
     return bool(paths) and (features.on("features/direct_share")
-                            or bool(clouds(paths, locations)))
+                            or bool(clouds(paths, locations))
+                            or shareserver.load() is not None)
 
 
 class _Relay(QObject):
@@ -282,7 +292,7 @@ class CloudPage(QWidget):
 
         def work():
             acc = cloudapi.Account(loc)
-            if remote and cloudfiles.status(loc, remote) == cloudfiles.UPLOADING:
+            if remote and loc.id != webaccount.ID and cloudfiles.status(loc, remote) == cloudfiles.UPLOADING:
                 raise cloudapi.ApiError("This file is still uploading to %s. Try again when it "
                                         "has finished." % loc.name)
             where = remote or acc.upload_copy(path, progress, stop.is_set)
@@ -330,6 +340,314 @@ class CloudPage(QWidget):
         self._run(lambda: cloudapi.Account(loc).delete_link(link), done)
 
 
+SERVER_DURATIONS = ((1, "1 hour"), (24, "1 day"), (7 * 24, "7 days"), (30 * 24, "30 days"),
+                    (0, "until a date…"))
+
+
+class LinkOptions(QWidget):
+    """One download, password and expiry of a link on the share server, new or existing."""
+
+    def __init__(self, hours=24):
+        super().__init__()
+        self.share = None
+        form = QFormLayout(self)
+        form.setContentsMargins(0, 0, 0, 0)
+        self.once = QCheckBox("One download, then the link stops working")
+        self.once.setChecked(True)
+        self.once.setToolTip("Off: the link can be used any number of times until it ends.")
+        form.addRow("", self.once)
+        self.password = QLineEdit()
+        self.password.setEchoMode(QLineEdit.PasswordEchoOnEdit)
+        self.password.setPlaceholderText("No password")
+        self.password.setToolTip("Whoever opens the link has to type this first. Send it "
+                                 "separately from the link.")
+        form.addRow("Password:", self.password)
+        self.no_password = QCheckBox("Remove the password")
+        self.no_password.setToolTip("Anyone with the link can open it without a password.")
+        self.no_password.toggled.connect(lambda on: self.password.setEnabled(not on))
+        self.no_password.setVisible(False)
+        form.addRow("", self.no_password)
+        row = QHBoxLayout()
+        self.length = QComboBox()
+        for h, label in SERVER_DURATIONS:
+            self.length.addItem(label, h)
+        self.length.setCurrentIndex(max(0, self.length.findData(hours)))
+        self.length.setToolTip("The link stops working after this, used or not.")
+        self.date = QDateEdit(QDate.currentDate().addDays(7))
+        self.date.setCalendarPopup(True)
+        self.date.setMinimumDate(QDate.currentDate())
+        self.date.setToolTip("The last day the link works.")
+        self.length.currentIndexChanged.connect(lambda _i: self._date())
+        row.addWidget(self.length)
+        row.addWidget(self.date)
+        row.addStretch(1)
+        form.addRow("Works for:", row)
+        self._date()
+
+    def _date(self):
+        self.date.setVisible(self.length.currentData() == 0)
+
+    def show_share(self, share):
+        """Start from an existing link's settings (None: a new link)."""
+        self.share = share
+        has = bool(share and share["password"])
+        self.password.clear()
+        self.password.setPlaceholderText("Has a password (type a new one to change it)" if has
+                                         else "No password")
+        self.no_password.setChecked(False)
+        self.no_password.setVisible(has)
+        self.length.removeItem(self.length.findData(-1))
+        if share:
+            self.once.setChecked(share["once"])
+            self.length.insertItem(0, "until %s (as now)" % _until(share), -1)
+            self.length.setCurrentIndex(0)
+
+    def expires(self):
+        kind = self.length.currentData()
+        if kind == 0:               # through the end of that day
+            return QDateTime(self.date.date().addDays(1), QTime(0, 0)).toSecsSinceEpoch() - 1
+        return time.time() + kind * 3600
+
+    def changes(self):
+        """What differs from the existing link."""
+        out = {}
+        if self.once.isChecked() != self.share["once"]:
+            out["once"] = self.once.isChecked()
+        if self.no_password.isChecked():
+            out["password"] = ""
+        elif self.password.text():
+            out["password"] = self.password.text()
+        if self.length.currentData() != -1:
+            out["expires"] = self.expires()
+        return out
+
+
+def _until(share):
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(share["expires"]))
+
+
+class ServerPage(QWidget):
+    """A link on your own Caracal share server: works from anywhere, this computer can be off."""
+
+    def __init__(self, paths, settings, host):
+        super().__init__()
+        self.paths, self.settings = paths, settings
+        self.share = None
+        self.pct = 0
+        self.stop = threading.Event()
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(_note(
+            "%s is uploaded to %s. The link works from anywhere, also when this computer is off, "
+            "and the copy is deleted when the link ends."
+            % ("A ZIP" if directshare.download_name(paths)[1] else "The file", host)))
+        try:
+            hours = int(settings.value("share/hours", 24))
+        except (TypeError, ValueError):
+            hours = 24
+        self.options = LinkOptions(hours)
+        lay.addWidget(self.options)
+        self.link = _link_box("The link appears here and is copied")
+        lay.addWidget(self.link)
+        row = QHBoxLayout()
+        self.copies = _copy_buttons(self._copy)
+        for b in self.copies:
+            row.addWidget(b)
+        row.addStretch(1)
+        lay.addLayout(row)
+        self.bar = QProgressBar()
+        self.bar.setVisible(False)
+        lay.addWidget(self.bar)
+        self.note = _note()
+        lay.addWidget(self.note)
+        lay.addStretch(1)
+        row = QHBoxLayout()
+        self.make = _button("Create link", self._start, "Upload, make the link and copy it.")
+        self.save = _button("Save changes", self._change, "Change the password, expiry or number "
+                                                          "of downloads. The link stays the same.")
+        self.cancel = _button("Stop upload", self._cancel, "Stop uploading; nothing is shared.")
+        self.remove = _button("Remove link", self._remove,
+                              "The link stops working and the server's copy is deleted.")
+        self.mine = _button("My links…", self._list, "Every link on the server now, to copy or "
+                                                     "remove.")
+        for b in (self.make, self.save, self.cancel, self.remove, self.mine):
+            row.addWidget(b)
+        row.addStretch(1)
+        lay.addLayout(row)
+        self.timer = QTimer(self)
+        self.timer.setInterval(300)
+        self.timer.timeout.connect(lambda: self.bar.setValue(self.pct))
+        self._refresh()
+
+    def _refresh(self, busy=False):
+        on = self.share is not None
+        self.link.setText(self.share["url"] if on else "")
+        self.link.setCursorPosition(0)
+        for b in self.copies:
+            b.setVisible(on)
+        self.make.setVisible(not on and not busy)
+        self.cancel.setVisible(busy)
+        self.cancel.setEnabled(True)
+        self.remove.setVisible(on)
+        self.save.setVisible(on)
+        self.options.setEnabled(not busy)
+        self.bar.setVisible(busy)
+        self.timer.start() if busy else self.timer.stop()
+
+    def _cancel(self):
+        self.stop.set()
+        self.cancel.setEnabled(False)
+
+    def _copy(self, kind):
+        url = self.share["url"]
+        QGuiApplication.clipboard().setText(
+            url if kind == "link" else directshare.commands(
+                self.share["name"], url, self.share["password"])[kind])
+        self.note.setText("Copied to the clipboard. The link works until %s%s%s." % (
+            _until(self.share), ", for one download" if self.share["once"] else "",
+            ", with its password" if self.share["password"] else ""))
+
+    def _change(self):
+        share, changes = self.share, self.options.changes()
+        self.save.setEnabled(False)
+
+        def done(new, err):
+            if not shiboken6.isValid(self):
+                return
+            self.save.setEnabled(True)
+            if err:
+                self.note.setText(str(err))
+                return
+            self.share = new
+            self.options.show_share(new)
+            self._refresh()
+            self._copy("link")
+        run_async(self, lambda: shareserver.change(share, **changes) if changes else share, done)
+
+    def _start(self):
+        o = self.options
+        self.settings.setValue("share/hours", o.length.currentData())
+        expires, once, password = o.expires(), o.once.isChecked(), o.password.text()
+        self.pct, self.stop = 0, threading.Event()
+        stop = self.stop
+        self.bar.setValue(0)
+        self._refresh(busy=True)
+        self.note.setText("Uploading…")
+
+        def progress(pct):
+            self.pct = pct
+
+        def done(share, err):
+            if not shiboken6.isValid(self):
+                return
+            self.share = None if err else share
+            if share and not err:
+                self.options.show_share(share)
+            self._refresh()
+            if err:
+                self.note.setText(str(err))
+            else:
+                self._copy("link")
+        run_async(self, lambda: shareserver.upload(self.paths, expires, once, password, progress,
+                                                   stop.is_set), done)
+
+    def _remove(self):
+        sid = self.share["id"]
+        self.remove.setEnabled(False)
+
+        def done(_r, err):
+            if not shiboken6.isValid(self):
+                return
+            self.remove.setEnabled(True)
+            if not err:
+                self.share = None
+                self.options.show_share(None)
+                self.options.length.setCurrentIndex(1)
+                self._refresh()
+            self.note.setText(str(err) if err else "The link no longer works.")
+        run_async(self, lambda: shareserver.delete(sid), done)
+
+    def _list(self):
+        ServerLinksDialog(self).exec()
+
+
+class ServerLinksDialog(_ListDialog):
+    headers = ("Name", "Size", "Works until", "Password", "Downloads")
+
+    def __init__(self, parent):
+        super().__init__(parent, "My links")
+        self.button("Copy link", self._copy).setToolTip("Copy the selected link.")
+        self.button("Change…", self._change).setToolTip(
+            "Password, expiry and number of downloads of the selected link.")
+        self.button("Remove", self._remove).setToolTip(
+            "The selected links stop working and the server's copies are deleted.")
+        self.close_button()
+        self.reload()
+
+    def reload(self):
+        self.work(shareserver.shares, self._show, "Asking the server…")
+
+    def _show(self, shares):
+        self.tree.clear()
+        for s in shares:
+            it = QTreeWidgetItem([s["name"], format_size(s["size"]),
+                                  _until(s), "yes" if s["password"] else "",
+                                  "still uploading" if not s["ready"] else "one-time, not used yet"
+                                  if s["once"] else str(s["downloads"])])
+            it.setData(0, Qt.UserRole, s)
+            self.tree.addTopLevelItem(it)
+        self.info.setText("%d link%s. One-time links disappear once they're used."
+                          % (len(shares), "" if len(shares) == 1 else "s"))
+        for c in range(5):
+            self.tree.resizeColumnToContents(c)
+
+    def _copy(self):
+        urls = [s["url"] for s in self.chosen() if s["url"]]
+        if urls:
+            QGuiApplication.clipboard().setText("\n".join(urls))
+            self.info.setText("Copied to the clipboard.")
+        elif self.chosen():
+            self.info.setText("This link was made on another computer, and only that one has the "
+                              "part that decrypts it.")
+
+    def _change(self):
+        sel = self.chosen()[:1]
+        if not sel:
+            return
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Change link — %s" % sel[0]["name"])
+        lay = QVBoxLayout(dlg)
+        opts = LinkOptions()
+        opts.show_share(sel[0])
+        lay.addWidget(opts)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(_button("Save changes", dlg.accept, "The link stays the same."))
+        row.addWidget(_button("Cancel", dlg.reject, "Leave the link as it is."))
+        lay.addLayout(row)
+        if dlg.exec():
+            changes = opts.changes()
+            if changes:
+                self.work(lambda: shareserver.change(sel[0], **changes),
+                          lambda _r: self.reload(), "Saving…")
+        dlg.deleteLater()
+
+    def _remove(self):
+        ids = [s["id"] for s in self.chosen()]
+        if ids:
+            self.work(lambda: [shareserver.delete(i) for i in ids], lambda _r: self.reload(),
+                      "Removing…")
+
+
+def _copy_buttons(fn):
+    return [
+        _button("Copy link", lambda: fn("link"), "Copy the link to the clipboard."),
+        _button("Copy Linux command", lambda: fn("linux"),
+                "A curl command to paste in a terminal on a Linux computer."),
+        _button("Copy Windows command", lambda: fn("windows"),
+                "A command to paste in PowerShell or Command Prompt (Windows 10 or later).")]
+
+
 class DirectPage(QWidget):
     """A download straight from this computer; keeps going after the window closes."""
 
@@ -356,6 +674,15 @@ class DirectPage(QWidget):
             int(settings.value("share/minutes", 60) or 0))))
         self.length.setToolTip("The link stops working after this long, used or not.")
         form.addRow("Works for:", self.length)
+        self.encrypt = QCheckBox("Encrypt the transfer")
+        can = directshare.can_encrypt()
+        self.encrypt.setChecked(can and str(settings.value("share/encrypt", True)).lower()
+                                in ("true", "1"))
+        self.encrypt.setVisible(can)
+        self.encrypt.setToolTip("Nobody on the network can read or change the file on its way. "
+                                "Off: plain HTTP.")
+        self.encrypt.toggled.connect(lambda _on: self._refresh())
+        form.addRow("", self.encrypt)
         self.address = QComboBox()
         for addr, label in local_addresses():
             self.address.addItem("%s (%s)" % (addr, label), addr)
@@ -367,19 +694,18 @@ class DirectPage(QWidget):
         self.link = _link_box("The link appears here and is copied")
         lay.addWidget(self.link)
         row = QHBoxLayout()
-        self.copies = [
-            _button("Copy link", lambda: self._copy("link"), "Copy the link to the clipboard."),
-            _button("Copy Linux command", lambda: self._copy("linux"),
-                    "A curl command to paste in a terminal on a Linux computer."),
-            _button("Copy Windows command", lambda: self._copy("windows"),
-                    "A command to paste in PowerShell or Command Prompt (Windows 10 or later).")]
+        self.copies = _copy_buttons(self._copy)
         for b in self.copies:
             row.addWidget(b)
         row.addStretch(1)
         lay.addLayout(row)
         self.note = _note()
         lay.addWidget(self.note)
-        lay.addWidget(_note("Not encrypted: use it on networks you trust."))
+        self.safety = _note()
+        lay.addWidget(self.safety)
+        if shareserver.load() is None:
+            lay.addWidget(_note("For links that work over the internet, set up the share container "
+                                "(Preferences → Sharing)."))
         lay.addStretch(1)
         row = QHBoxLayout()
         self.make = _button("Create link", self._start, "Start sharing and copy the link.")
@@ -392,6 +718,7 @@ class DirectPage(QWidget):
         relay().event.connect(self._event, Qt.QueuedConnection)
         if self.share is not None:
             self.once.setChecked(self.share.once)
+            self.encrypt.setChecked(bool(self.share.pin))
             self.note.setText(self._state())
         self._refresh()
 
@@ -414,6 +741,11 @@ class DirectPage(QWidget):
             self.note.setText("This computer isn't connected to a network.")
         self.end.setVisible(on)
         self.once.setEnabled(not on)
+        self.encrypt.setEnabled(not on)
+        self.safety.setText(
+            "Encrypted. The commands check that they're really talking to this computer. A browser "
+            "warns about an unknown certificate first: choose Advanced, then continue."
+            if self.encrypt.isChecked() else "Not encrypted: use it on networks you trust.")
         self.length.setEnabled(not on)
         others = len([s for s in directshare.active() if s is not self.share])
         self.end_all.setVisible(others > 0)
@@ -421,15 +753,18 @@ class DirectPage(QWidget):
 
     def _copy(self, kind):
         url = self.link.text()
-        text = url if kind == "link" else directshare.commands(self.share, url)[kind]
+        text = url if kind == "link" else directshare.commands(
+            self.share.name, url, pin=self.share.pin)[kind]
         QGuiApplication.clipboard().setText(text)
         self.note.setText("Copied to the clipboard. " + self._state())
 
     def _start(self):
         mins = self.length.currentData()
         self.settings.setValue("share/minutes", mins)
+        self.settings.setValue("share/encrypt", self.encrypt.isChecked())
         try:
-            self.share = directshare.start(self.paths, mins, self.once.isChecked())
+            self.share = directshare.start(self.paths, mins, self.once.isChecked(),
+                                           self.encrypt.isChecked())
         except directshare.ShareError as exc:
             self.note.setText(str(exc))
             return
@@ -476,6 +811,10 @@ class ShareLinkDialog(QDialog):
                             "computer: the other computer downloads it straight from here.")
         for l in locs:
             self.how.addItem("%s (web link)" % l.name, l)
+        conf = shareserver.load()
+        host = conf["url"].split("://", 1)[1] if conf else ""
+        if conf:
+            self.how.addItem("%s (link works anywhere)" % host, SERVER)
         if features.on("features/direct_share"):
             self.how.addItem("This computer (direct download)", None)
         row = QFormLayout()
@@ -485,7 +824,8 @@ class ShareLinkDialog(QDialog):
         self.cloud = CloudPage(paths[0], locs) if locs else None
         self.direct = DirectPage(paths, self.settings) \
             if features.on("features/direct_share") else None
-        for page in (self.cloud, self.direct):
+        self.server = ServerPage(paths, self.settings, host) if conf else None
+        for page in (self.cloud, self.server, self.direct):
             if page is not None:
                 self.stack.addWidget(page)
         lay.addWidget(self.stack)
@@ -517,20 +857,26 @@ class ShareLinkDialog(QDialog):
         last = str(self.settings.value("share/how", "") or "")
         if last == "direct" or (self.direct and self.direct.share):
             return self.how.count() - 1
+        if self.server is not None and last in ("", SERVER):
+            return len(locs)
         return next((i for i, l in enumerate(locs) if l.id == last), 0)
 
     def _remember(self, _i):
         if self.cloud is None or self.cloud.home is None:
             loc = self.how.currentData()
-            self.settings.setValue("share/how", loc.id if loc is not None else "direct")
+            self.settings.setValue("share/how", "direct" if loc is None else loc if loc == SERVER
+                                   else loc.id)
 
     def _changed(self, _i=0):
         loc = self.how.currentData()
-        self.stack.setCurrentWidget(self.direct if loc is None else self.cloud)
-        if loc is not None:
+        self.stack.setCurrentWidget(self.direct if loc is None else self.server
+                                    if loc == SERVER else self.cloud)
+        if loc is not None and loc != SERVER:
             self.cloud.use(loc)
 
     def reject(self):
         if self.cloud is not None:
             self.cloud.stop.set()
+        if self.server is not None:
+            self.server.stop.set()
         super().reject()

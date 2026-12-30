@@ -16,6 +16,39 @@ Working notes for the next session. Newest first.
 
 
 
+## 2026-12-30 — v11.9: Caracal Share container (links that work from anywhere)
+
+- Sam: likes the direct share; wants a simple companion container for WAN links, turned on by
+  entering its domain in Caracal's settings.
+- server/share/server.py (stdlib, SQLite + files in /data; own VERSION, now 1.0): POST
+  /api/claim gives the key to the first Caracal, only within 15 min of a start while
+  unclaimed; only its SHA-256 is stored. SHARE_KEY env sets it instead. Uploads in parts
+  (PUT ?offset=), /s/<20 characters> is the link. Browsers get a page that POSTs a form by
+  itself, curl/wget/PowerShell get the file directly: previews must not use up the link.
+- caracal/shareserver.py: client; address + key in ~/.config/caracal/secrets/share-server
+  (DPAPI on Windows), not in the synced settings. 32 MB parts (Cloudflare's limit is 100),
+  halved on 413 (nginx). Redirects are refused: they'd leak the key, and mean a login page.
+- Passwords (scrypt; 5 wrong ones pause that link for a minute; the file's name is hidden until
+  it's given) and expiry: POST /api/shares/<id>/options changes them on a live link.
+- Encrypted at rest: AES-256-CTR (py3-cryptography), key = 26 characters in the link that the
+  server sees only during a transfer; it stores a check hash. Not end-to-end on purpose: the
+  server (and a TLS-terminating proxy such as Cloudflare) handles the plain bytes in passing,
+  so curl and any browser work with any size. Caracal keeps the link secrets per computer.
+- directshare: optional TLS on the same port (first byte 22), key pinned in the curl commands.
+- webaccount.py: FileRun/Nextcloud sign-in for web links without a cloud drive (Windows);
+  uploads by plain WebDAV PUT, mapped drive letters matched by address. The Windows CI job runs
+  the share tests too. By hand on Windows: not tried.
+- Compose is kept to image, port and one bind mount; no VOLUME in the Dockerfile. The server
+  runs as the data folder's owner (1000 if root).
+- UI: sharelink.LinkOptions, ServerPage + ServerLinksDialog, prefs_ui.SharingPage.
+- release.yml job share-image builds, tries and pushes ghcr.io/samschultzponsys/caracal-share
+  (latest + server VERSION, amd64). A new GHCR package can start out private: Sam has to make
+  it public once.
+- Known limit: behind a buffering proxy "downloaded" means the proxy has all of it.
+- Tests: tests/test_shareserver.py. Not yet run behind Sam's proxy.
+- 11.8's first release run failed on public.ecr.aws "Data limit exceeded"; the Debian image
+  now falls back to mirror.gcr.io and docker.io.
+
 ## 2026-12-30 — v11.8: share links that work with FileRun, and from anywhere
 
 - Sam: Share link… on SpazcatDrive with "Expires on" ticked → "Failed to create web link …

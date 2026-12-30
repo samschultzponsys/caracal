@@ -1333,6 +1333,8 @@ class PreferencesDialog(QDialog):
             g("Tray and notifications", [(None, self._tray_box)])])
         tabs.add_page("Appearance", "preferences-desktop-theme", [
             g("Explorer look", [(None, appearance)])])
+        self.sharing = prefs_ui.SharingPage(self)
+        tabs.add_page("Sharing", "emblem-shared", self.sharing.parts)
         f_parts, self.feature_boxes = prefs_ui.features_page(self.settings)
         tabs.add_page("Features", "preferences-other", f_parts,
                       "Switch any part of Caracal on or off. Nearly everything is on by "

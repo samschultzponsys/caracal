@@ -182,7 +182,7 @@ pointing at the new version, and starts Caracal again.
 | FTP, cloud drives, files on demand, offline copies | ✓ (rclone) | — |
 | Mount watchdog, stuck mount check, drive health, "switch to faster NFS" | ✓ | — (Windows handles dropped drives itself) |
 | Give access to (share a folder over SMB/NFS) | ✓ | — (use the folder's Properties → Sharing in File Explorer) |
-| Share link… | web link on Nextcloud / FileRun, or direct download from this computer | direct download from this computer |
+| Share link… | web link on FileRun / Nextcloud (cloud drives, or signed in under Preferences → Sharing), your own share server, direct download | the same (sign in under Preferences → Sharing for FileRun / Nextcloud) |
 | Wake-on-LAN, only on these networks | ✓ | — |
 | Backups and sync jobs | ✓ | — |
 | Replace the default file manager | ✓ (`xdg-mime` + FileManager1) | ✓ for folders, drives and Win+E (opt-in) |
@@ -710,12 +710,20 @@ share from.
 - *A Nextcloud or FileRun drive* makes a web link that works from anywhere. A file that isn't on
   the drive is uploaded to its `Shared from Caracal` folder first; delete the copy there when
   you're done. A file that has a link already keeps its address when you change the options.
+- *Your own share server (11.9)*: a link on your domain that works from anywhere, even when this
+  computer is off. By default it's for one download within a day; then the copy is deleted.
+  Passwords and expiry dates can be set and changed later. The server
+  stores files encrypted, with the key only in the link. Run
+  the [Caracal Share container](server/share/README.md) and enter its domain in Preferences →
+  Sharing.
 - *This computer (direct download)* starts a small web server inside Caracal and gives a link
-  such as `http://192.168.1.7:8765/k7x2…`. Opening it in a browser, or pasting the Linux or
+  such as `https://192.168.1.7:8765/k7x2…`. Opening it in a browser, or pasting the Linux or
   Windows `curl` command, downloads the file; nothing is installed there. By default it stops
   after one complete download or 1 hour. The other computer must be able to reach this one
-  (same network, or a VPN such as Tailscale), and Caracal must keep running. It's plain HTTP,
-  not encrypted. The port is 8765, or the next free one: allow it if this computer has a
+  (same network, or a VPN such as Tailscale), and Caracal must keep running. The transfer is
+  encrypted (HTTPS, a certificate made on the spot): the copied commands check that certificate's
+  key, and a browser shows a warning to click through first. Untick **Encrypt the transfer** for
+  plain HTTP. The port is 8765, or the next free one: allow it if this computer has a
   firewall that blocks it. Nothing listens while nothing is shared.
 
 **Import rclone mounts** (right-click the navigation pane, or Add network location) finds
