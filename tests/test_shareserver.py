@@ -137,6 +137,23 @@ class ConnectTests(ServerCase):
         self.assertRegex(out.getvalue(), r"Code: [A-Z0-9]{4}-[A-Z0-9]{4}\n")
         gc.collect()            # its database
 
+    def test_open_on_start(self):
+        shareserver.connect(self.url)
+        first = shareserver.load()["key"]
+        shareserver.forget()
+        self.store.open_on_start = True
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), \
+                mock.patch.object(shareserver.socket, "gethostname", return_value="WIN PC"):
+            shareserver.connect(self.url)               # just Connect
+        self.assertIn("Connected: WIN PC", out.getvalue())
+        second = shareserver.load()["key"]
+        self.assertTrue(first != second and self.store.key_ok(first) and self.store.key_ok(second))
+        shareserver.forget()
+        self.store.started -= server.CODE_SECONDS + 1
+        with self.assertRaisesRegex(shareserver.ServerError, "connected to this server already"):
+            shareserver.connect(self.url)
+
     def ask(self):
         """Connect like a second computer; [number, key or error] fills in as it goes on."""
         got = []

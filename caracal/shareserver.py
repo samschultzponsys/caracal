@@ -250,7 +250,8 @@ def connect(address, key="", waiting=lambda number: None, cancelled=lambda: Fals
         key = old["key"]
     if not key:
         try:
-            key = _call(url, "", "POST", "/api/claim").get("key") or ""
+            key = _call(url, "", "POST", "/api/claim?name=" + urllib.parse.quote(
+                socket.gethostname())).get("key") or ""
         except ServerError as exc:
             if exc.status != 409:
                 raise

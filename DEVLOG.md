@@ -16,6 +16,11 @@ Working notes for the next session. Newest first.
 
 
 
+## 2026-12-31 — v12.4: OPEN_ON_START
+
+- Share server 1.4: with OPEN_ON_START, /api/claim also gives a key while claimed, for 15 minutes
+  after a start (so older Caracals can use it too). Sam has it on; the default stays off.
+
 ## 2026-12-31 — v12.3: more computers on the share server
 
 - Sam wanted a code in the docker log at each restart, plus an Allow button, plus the old code.

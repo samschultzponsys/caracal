@@ -75,6 +75,7 @@ None are needed. The storage limit is in Caracal: **Preferences → Sharing → 
 | `MAX_GB` | | Fixes the storage limit, so it can't be changed in Caracal. 1 GB of the disk is always left free. |
 | `MAX_DAYS` | 30 | Longest time a link can last |
 | `SHARE_KEY` | | Use this key instead of giving one to the first Caracal. Make it long and random. |
+| `OPEN_ON_START` | `false` | `true`: for 15 minutes after every start, any Caracal can connect by just clicking **Connect**, without a code. Anyone who knows the domain can use that time too, also after automatic restarts and updates; the log lists each computer that connects. |
 | `PUID`, `PGID` | the folder's owner | Owner of the files in `/data` (1000 if that's root) |
 | `PORT` | 8080 | Port inside the container |
 

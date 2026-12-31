@@ -2,6 +2,15 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [12.4] - 2026-12-31
+
+- **Share server: connect computers without a code after a restart,** if you want that. Set
+  `OPEN_ON_START: "true"` in the container's compose file, and for 15 minutes after every start
+  **Connect** is enough. Off by default, because anyone who knows the address could use that time
+  too. It needs the updated caracal-share container.
+- The container's log lists each computer that connects.
+- When a code is needed, the message says where to find it.
+
 ## [12.3] - 2026-12-31
 
 - **Connecting a second computer to your share server is easier** (Preferences → Sharing). It

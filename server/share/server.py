@@ -7,7 +7,7 @@ and then it's deleted. Put an HTTPS reverse proxy in front.
 Files are stored encrypted (AES-256). The key is part of the link and is never written down here:
 Caracal sends it along with an upload, a visitor with a download.
 
-Nothing has to be configured. Optional (environment): MAX_GB, MAX_DAYS, SHARE_KEY, PUID, PGID,
+Nothing has to be configured. Optional (environment): MAX_GB, MAX_DAYS, SHARE_KEY, OPEN_ON_START, PUID, PGID,
 PORT, DATA_DIR."""
 
 import base64
@@ -28,7 +28,7 @@ import threading
 import time
 import urllib.parse
 
-VERSION = "1.3"
+VERSION = "1.4"
 ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 CLAIM_SECONDS = 15 * 60          # after a start, while no Caracal is connected yet
 CODE_SECONDS = 15 * 60           # after a start, for the code in the log
@@ -57,11 +57,12 @@ class Refused(Exception):
 class Store:
     """Shares in SQLite, their contents in files/<id>."""
 
-    def __init__(self, folder, max_gb=None, max_days=30, key=""):
+    def __init__(self, folder, max_gb=None, max_days=30, key="", open_on_start=False):
         self.files = os.path.join(folder, "files")
         os.makedirs(self.files, mode=0o700, exist_ok=True)
         self.fixed_gb, self.max_days = max_gb, max_days    # fixed_gb: set by MAX_GB
         self.fixed_key = key
+        self.open_on_start = open_on_start      # no code needed for a while after a start
         self.started = time.monotonic()
         self.lock = threading.RLock()
         code = "".join(secrets.choice(ALPHABET) for _ in range(8)).upper()
@@ -134,6 +135,7 @@ class Store:
     # Another computer: with the code from the log, or allowed on one that's connected
 
     def _new_key(self, name):
+        print("Connected: %s" % name, flush=True)
         if self.fixed_key:
             return self.fixed_key
         key = secrets.token_urlsafe(32)
@@ -172,7 +174,8 @@ class Store:
             if not self._allowing():
                 raise Refused(403, "Another computer is connected to this server already. Click "
                                    "Allow another computer there (Preferences → Sharing) and then "
-                                   "Connect here, or use a code.")
+                                   "Connect here. Or restart the container and click Use a "
+                                   "code: it's in the container's log.")
             if len(self.waiting) >= MAX_WAITING:
                 raise Refused(429, "Too many computers are asking to connect. Try again later.")
             taken = {w["number"] for w in self.waiting.values()}
@@ -213,9 +216,11 @@ class Store:
                 raise Refused(403, "The other computer refused this one.")
             return {"key": self._new_key(w["name"])}
 
-    def claim(self):
+    def claim(self, name=""):
         with self.lock:
             if self.claimed():
+                if self.open_on_start and time.monotonic() - self.started <= CODE_SECONDS:
+                    return self._new_key(_name(name))
                 raise Refused(409, "This server is already connected to a Caracal. Use a code: "
                                    "restart the container and look in its log, or click Copy "
                                    "code on that computer (Preferences → Sharing).")
@@ -224,6 +229,7 @@ class Store:
             key = secrets.token_urlsafe(32)
             with self.db:
                 self.db.execute("INSERT INTO settings VALUES ('key', ?)", (_sha(key),))
+            print("Connected: %s" % _name(name), flush=True)
             return key
 
     # -- shares ----------------------------------------------------------------------
@@ -568,7 +574,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.headers.get("Origin"):       # a web page somewhere, not Caracal
             raise Refused(403, "Only Caracal can use this.")
         if (self.command, path) == ("POST", "/api/claim"):
-            return self._json(200, {"key": st.claim()})
+            q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
+            return self._json(200, {"key": st.claim(q.get("name", ""))})
         if (self.command, path) == ("POST", "/api/pair"):
             d = self._data()
             if "code" in d:
@@ -755,7 +762,8 @@ def main():
     _drop_root(folder)
     os.umask(0o077)
     store = Store(folder, float(os.environ["MAX_GB"]) if os.environ.get("MAX_GB") else None,
-                  float(os.environ.get("MAX_DAYS", 30)), os.environ.get("SHARE_KEY", ""))
+                  float(os.environ.get("MAX_DAYS", 30)), os.environ.get("SHARE_KEY", ""),
+                  os.environ.get("OPEN_ON_START", "").strip().lower() in ("1", "true", "yes", "on"))
     srv = make_server(store, int(os.environ.get("PORT", 8080)))
 
     def tidy():
@@ -769,7 +777,10 @@ def main():
     print("Caracal Share %s is running. %s" % (VERSION, "Connected to Caracal." if store.claimed()
           else "Not connected yet: enter this server's address in Caracal → Preferences → Sharing "
                "within 15 minutes."), flush=True)
-    if store.claimed():
+    if store.claimed() and store.open_on_start:
+        print("Any computer can connect without a code in the next 15 minutes (OPEN_ON_START is "
+              "on): Caracal → Preferences → Sharing → Connect", flush=True)
+    elif store.claimed():
         # Short-lived: logs get kept, copied and shipped elsewhere
         print("To connect another computer in the next 15 minutes: Caracal → Preferences → "
               "Sharing → Use a code\n\n    Code: %s\n\nRestart the container for a new code."
