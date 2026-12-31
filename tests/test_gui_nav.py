@@ -1648,3 +1648,20 @@ class AddressEditTest(unittest.TestCase):
         bar.eventFilter(bar.edit, QFocusEvent(QEvent.FocusOut, Qt.MouseFocusReason))
         self.assertEqual(bar.stack.currentIndex(), 0)           # clicked elsewhere: done
         bar.close()
+
+
+class NavDropOnDriveTest(unittest.TestCase):
+    def test_connected_network_drive_takes_drops(self):
+        """Dropping files on a mapped share in the left bar (e.g. ultratemp) was ignored:
+        the row's location is "net:sys:<id>", not a path."""
+        from PySide6.QtGui import QStandardItem, QStandardItemModel
+        from caracal.explorer.navpane import LAZY, LOC, NavPane
+        m = QStandardItemModel()
+        up, down = QStandardItem("ultratemp"), QStandardItem("offline")
+        up.setData("net:sys:abc", LOC)
+        up.setData(os.path.abspath(os.sep + "mnt"), LAZY)
+        down.setData("net:sys:def", LOC)
+        m.appendRow(up)
+        m.appendRow(down)
+        self.assertEqual(NavPane._drop_loc(m.index(0, 0)), os.path.abspath(os.sep + "mnt"))
+        self.assertEqual(NavPane._drop_loc(m.index(1, 0)), "net:sys:def")    # not connected

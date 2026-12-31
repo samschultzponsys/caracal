@@ -17,6 +17,14 @@ Working notes for the next session. Newest first.
 
 
 
+
+## 2026-12-31 — v12.6: drop onto network drives in the nav pane
+
+Sam: dragging a file from a share folder onto another mapped share (ultratemp) in the left
+bar did nothing. Network drive rows have LOC "net:sys:<id>" / "net:user:<id>", which
+dragMoveEvent/dropEvent rejected (not is_fs). NavPane._drop_loc maps them to their mount
+point (LAZY, set only while connected). Test: test_gui_nav.NavDropOnDriveTest.
+
 ## 2026-12-31 — v12.5: address bar edit closed on Backspace / slash
 
 Sam (Windows, This PC): couldn't type a path; Backspace and "/" left the field.

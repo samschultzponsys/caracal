@@ -2,6 +2,12 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [12.6] - 2026-12-31
+
+- **Fixed: files couldn't be dragged onto a network drive in the left bar** (e.g. a mapped
+  share like ultratemp, Windows and Linux). Dropping on a connected drive now copies (or,
+  with Shift, moves) the files into it, like dropping on any folder there.
+
 ## [12.5] - 2026-12-31
 
 - **Fixed: typing a path in the address bar stopped after Backspace or a slash** (Windows,

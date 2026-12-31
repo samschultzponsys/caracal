@@ -775,6 +775,21 @@ class NavPane(QTreeView):
 
     # -- drops onto folders in the pane -------------------------------------------------
 
+    @staticmethod
+    def _drop_loc(idx):
+        """Folder a drop on this row goes into: its path, or a connected network drive's
+        mount point (drives are "net:sys:…" / "net:user:…" rows)."""
+        if not idx.isValid():
+            return None
+        loc = idx.data(LOC)
+        if loc and pth.is_fs(loc):
+            return loc
+        if loc and loc.startswith(("net:sys:", "net:user:")):
+            mp = idx.data(LAZY)
+            if mp and pth.is_fs(mp):
+                return mp
+        return loc
+
     def dragEnterEvent(self, e):
         if e.mimeData().hasUrls() or e.mimeData().hasFormat(PIN_MIME):
             e.acceptProposedAction()
@@ -782,7 +797,7 @@ class NavPane(QTreeView):
     def dragMoveEvent(self, e):
         pos = e.position().toPoint()
         idx = self.indexAt(pos)
-        loc = idx.data(LOC) if idx.isValid() else None
+        loc = self._drop_loc(idx)
         if e.mimeData().hasFormat(PIN_MIME):
             t = self._pin_target(pos)
             self._set_pin_line(t[2] if t else None)
@@ -815,7 +830,7 @@ class NavPane(QTreeView):
             e.accept()
             return
         idx = self.indexAt(pos)
-        loc = idx.data(LOC) if idx.isValid() else None
+        loc = self._drop_loc(idx)
         if loc == "caracal:home" and self.on_pin and features.on("features/pin_drop"):
             dirs = self._dropped_dirs(e.mimeData())
             if dirs:
