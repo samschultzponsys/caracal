@@ -1630,3 +1630,21 @@ class JobBarTest(unittest.TestCase):
         self.assertTrue(b.cancelled)
         b.finish()
         self.assertTrue(b.isHidden())
+
+
+class AddressEditTest(unittest.TestCase):
+    def test_suggestion_popup_doesnt_end_editing(self):
+        """Windows report: Backspace or / in the address field closed it (the folder
+        suggestions popup took focus)."""
+        from PySide6.QtGui import QFocusEvent
+        from caracal.explorer.widgets import AddressBar
+        bar = AddressBar()
+        bar.set_location("caracal:thispc")
+        bar.show()
+        bar.start_edit()
+        self.assertEqual(bar.stack.currentIndex(), 1)
+        bar.eventFilter(bar.edit, QFocusEvent(QEvent.FocusOut, Qt.PopupFocusReason))
+        self.assertEqual(bar.stack.currentIndex(), 1)           # still typing
+        bar.eventFilter(bar.edit, QFocusEvent(QEvent.FocusOut, Qt.MouseFocusReason))
+        self.assertEqual(bar.stack.currentIndex(), 0)           # clicked elsewhere: done
+        bar.close()

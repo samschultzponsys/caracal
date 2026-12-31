@@ -127,7 +127,7 @@ class AddressBar(QFrame):
         from PySide6.QtWidgets import QCompleter, QFileSystemModel
         self._fs = QFileSystemModel(self)
         self._fs.setFilter(QDir.AllDirs | QDir.NoDotAndDotDot)
-        self._fs.setRootPath("/")
+        self._fs.setRootPath("" if os.name == "nt" else "/")   # Windows: the drives
         comp = QCompleter(self._fs, self)
         comp.setCaseSensitivity(Qt.CaseInsensitive)
         comp.setCompletionMode(QCompleter.PopupCompletion)
@@ -284,8 +284,15 @@ class AddressBar(QFrame):
 
     def eventFilter(self, obj, event):
         if obj is self.edit:
-            if event.type() == event.Type.FocusOut or (
-                    event.type() == event.Type.KeyPress and event.key() == Qt.Key_Escape):
+            if event.type() == event.Type.FocusOut:
+                # the folder suggestions popup takes focus for a moment as you type (after
+                # Backspace or "\", "/"): that isn't leaving the field
+                popup = self.edit.completer().popup() if self.edit.completer() else None
+                if event.reason() == Qt.PopupFocusReason or (popup is not None and
+                                                             popup.isVisible()):
+                    return super().eventFilter(obj, event)
+                self.stack.setCurrentIndex(0)
+            elif event.type() == event.Type.KeyPress and event.key() == Qt.Key_Escape:
                 self.stack.setCurrentIndex(0)
         return super().eventFilter(obj, event)
 

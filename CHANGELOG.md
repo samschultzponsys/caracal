@@ -2,6 +2,13 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [12.5] - 2026-12-31
+
+- **Fixed: typing a path in the address bar stopped after Backspace or a slash** (Windows,
+  e.g. on This PC). The folder suggestions that pop up as you type took the keyboard for a
+  moment, and the address bar took that as you leaving it. On Windows the suggestions now
+  also start from your drives.
+
 ## [12.4] - 2026-12-31
 
 - **Share server: connect computers without a code after a restart,** if you want that. Set

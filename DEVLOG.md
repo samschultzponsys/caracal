@@ -16,6 +16,15 @@ Working notes for the next session. Newest first.
 
 
 
+
+## 2026-12-31 — v12.5: address bar edit closed on Backspace / slash
+
+Sam (Windows, This PC): couldn't type a path; Backspace and "/" left the field.
+AddressBar.eventFilter ended editing on every FocusOut, and the QCompleter popup (folder
+suggestions, shown after Backspace or a separator) takes focus with Qt.PopupFocusReason.
+Now FocusOut with PopupFocusReason or a visible popup is ignored. QFileSystemModel root ""
+on Windows (drives) instead of "/". Test: test_gui_nav.AddressEditTest.
+
 ## 2026-12-31 — v12.4: OPEN_ON_START
 
 - Share server 1.4: with OPEN_ON_START, /api/claim also gives a key while claimed, for 15 minutes
