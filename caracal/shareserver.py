@@ -8,7 +8,9 @@ import base64
 import ipaddress
 import json
 import os
+import re
 import secrets
+import socket
 import time
 import urllib.error
 import urllib.parse
@@ -21,6 +23,10 @@ USER_AGENT = "Caracal"
 PART = 32 << 20             # below the 100 MB that Cloudflare lets through
 MIN_PART = 512 << 10
 SETUP_URL = "https://github.com/samschultzponsys/caracal/blob/main/server/share/README.md"
+
+SHORT_CODE = re.compile(r"^[A-Za-z0-9]{4}[ -]?[A-Za-z0-9]{4}$")     # from the container's log
+POLL = 2.0
+TOO_OLD = "Update the caracal-share container for this, or use Copy code on the connected computer."
 
 
 class ServerError(Exception):
@@ -180,19 +186,81 @@ def _call(url, key, method, path, body=None, timeout=30, secret=""):
     raise err
 
 
-def connect(address, key=""):
+def _pair(url, **data):
+    try:
+        return _call(url, "", "POST", "/api/pair", dict(data, name=socket.gethostname()))
+    except ServerError as exc:
+        if exc.status == 401:       # before 1.3
+            raise ServerError(TOO_OLD) from None
+        raise
+
+
+def _ask(url, waiting, cancelled):
+    """Wait until a connected computer lets this one in; returns its key."""
+    asked = _pair(url)
+    waiting(asked["number"])
+    while True:
+        for _ in range(8):
+            if cancelled():
+                raise ServerError("Stopped.")
+            time.sleep(POLL / 8)
+        try:
+            key = _pair(url, id=asked["id"]).get("key")
+        except ServerError as exc:
+            if exc.status and exc.status < 500:
+                raise
+            continue                # a hiccup on the way; the server ends the wait itself
+        if key:
+            return key
+
+
+def allow(on=True):
+    """Let other computers ask to be connected, for 10 minutes."""
+    return _allow("POST", {"on": on})
+
+
+def asked():
+    """{"open": bool, "waiting": [{"number", "name"}]}"""
+    return _allow("GET")
+
+
+def answer(number, ok):
+    return _allow("POST", {"number": number, "ok": ok})
+
+
+def _allow(method, data=None):
+    conf = _conf()
+    try:
+        return _call(conf["url"], conf["key"], method, "/api/allow", data)
+    except ServerError as exc:
+        if exc.status == 404 and exc.data.get("error") == "No such command.":
+            raise ServerError(TOO_OLD) from None
+        raise
+
+
+def connect(address, key="", waiting=lambda number: None, cancelled=lambda: False):
     """Connect to a server and remember it. Without a key it's claimed, which only works for
-    the first Caracal, soon after the container started. Returns the server's info."""
+    the first Caracal, soon after the container started; later ones have to be allowed on a
+    connected computer: waiting(number) is called with the number shown there. `key` can also be
+    the short code from the container's log. Returns the server's info."""
     url = normalize(address)
     key = key.strip()
     old = load()
     if not key and old and old["url"] == url:
         key = old["key"]
     if not key:
-        key = _call(url, "", "POST", "/api/claim").get("key") or ""
+        try:
+            key = _call(url, "", "POST", "/api/claim").get("key") or ""
+        except ServerError as exc:
+            if exc.status != 409:
+                raise
+            key = _ask(url, waiting, cancelled)
         if not key:
             raise ServerError("The server didn't give a key.")
         save(url, key)          # it's only given once: keep it before anything else can fail
+    elif SHORT_CODE.match(key):
+        key = _pair(url, code=key).get("key") or ""
+        save(url, key)
     info = _call(url, key, "GET", "/api/info")
     if info.get("app") != "caracal-share":
         raise ServerError("%s isn't a Caracal share server." % url)

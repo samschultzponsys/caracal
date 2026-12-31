@@ -16,6 +16,14 @@ Working notes for the next session. Newest first.
 
 
 
+## 2026-12-31 — v12.3: more computers on the share server
+
+- Sam wanted a code in the docker log at each restart, plus an Allow button, plus the old code.
+  Share server 1.3: POST /api/pair ({code} | {} asks | {id} polls), GET/POST /api/allow. The log
+  code is per start and lasts 15 minutes, because logs are kept and copied; it's never the key.
+  Each added computer gets its own key (table `keys`, hashes); with SHARE_KEY they get that one.
+- There's no list of connected computers to remove one from yet (idea).
+
 ## 2026-12-31 — v12.2: download limits, storage limit, certificates
 
 - Share server 1.2: column `once` now holds the number of downloads allowed (0 = no limit), API

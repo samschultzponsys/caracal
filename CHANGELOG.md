@@ -2,6 +2,16 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [12.3] - 2026-12-31
+
+- **Connecting a second computer to your share server is easier** (Preferences → Sharing). It
+  needs the updated caracal-share container:
+  - **A code in the container's log:** every restart shows a new short code that works for 15
+    minutes. Enter it with **Use a code…**. Computers that are connected already stay connected.
+  - **Allow another computer…** on a connected one: click **Connect** on the new computer and
+    **Allow** here. Both show the same number, and there's nothing to type.
+  - **Copy code** still gives a code that always works.
+
 ## [12.2] - 2026-12-31
 
 - **Share links can allow more than one download:** enter a number, or tick **No limit**. It

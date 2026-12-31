@@ -63,6 +63,39 @@ class PrefsTest(unittest.TestCase):
         self.assertTrue(notes)
         self.assertFalse(any(n.font().bold() for n in notes))
 
+    def test_allow_another_computer(self):
+        import time
+        from caracal import shareserver
+        from caracal.prefs_ui import AllowDialog
+        w = {"number": "4821", "name": "WIN-PC"}
+        said = []
+
+        def until(fn):
+            end = time.time() + 5
+            while not fn() and time.time() < end:
+                app.processEvents()
+                time.sleep(0.01)
+            self.assertTrue(fn())
+        with mock.patch.object(shareserver, "allow", side_effect=lambda on=True: said.append(on)), \
+                mock.patch.object(shareserver, "asked",
+                                  return_value={"open": True, "waiting": [w]}), \
+                mock.patch.object(shareserver, "answer", side_effect=lambda n, ok: said.append(
+                    (n, ok)) or {"open": True, "waiting": []}):
+            parent = self._dialog()
+            d = AllowDialog(parent)
+            d.show()
+            self.assertTrue(d.yes.isHidden())
+            until(lambda: not d.busy)
+            d._look()
+            until(lambda: not d.yes.isHidden())
+            self.assertIn("WIN-PC", d.text.text())
+            self.assertIn("4821", d.text.text())
+            d.yes.click()
+            until(lambda: "Allowed" in d.note.text())
+            d.close()
+            until(lambda: len(said) == 3)
+        self.assertEqual(said, [True, ("4821", True), False])
+
     def test_signed_in_cloud_drive_needs_nothing(self):
         from caracal import user_mounts
         drive = user_mounts.Location({"id": "1", "name": "SpazcatDrive", "type": "cloud",

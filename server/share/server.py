@@ -28,9 +28,12 @@ import threading
 import time
 import urllib.parse
 
-VERSION = "1.2"
+VERSION = "1.3"
 ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 CLAIM_SECONDS = 15 * 60          # after a start, while no Caracal is connected yet
+CODE_SECONDS = 15 * 60           # after a start, for the code in the log
+ALLOW_SECONDS = 10 * 60          # after "Allow another computer" was clicked
+MAX_WAITING = 5                  # computers asking at the same time
 MAX_PART = 128 << 20
 ABANDONED = 24 * 3600            # an upload nobody finished
 KEEP_FREE = 1 << 30              # never fill the disk to the last GB
@@ -61,6 +64,10 @@ class Store:
         self.fixed_key = key
         self.started = time.monotonic()
         self.lock = threading.RLock()
+        code = "".join(secrets.choice(ALPHABET) for _ in range(8)).upper()
+        self.code = code[:4] + "-" + code[4:]
+        self.allow_until = 0
+        self.waiting = {}              # secret id -> a computer that asks to be connected
         self.busy = {}                 # id -> downloads running
         self.wrong = {}                # id -> (wrong passwords, time of the last)
         self.scrypt = threading.Lock()
@@ -69,6 +76,9 @@ class Store:
         self.db.row_factory = sqlite3.Row
         with self.lock, self.db:
             self.db.execute("CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT)")
+            # one key for each computer added later; the first one's is in settings
+            self.db.execute("CREATE TABLE IF NOT EXISTS keys (hash TEXT PRIMARY KEY, name TEXT,"
+                            " created REAL)")
             self.db.execute(
                 "CREATE TABLE IF NOT EXISTS shares (id TEXT PRIMARY KEY, name TEXT, size INTEGER,"
                 " created REAL, touched REAL, expires REAL, once INTEGER, ready INTEGER,"   # once: the
@@ -111,14 +121,104 @@ class Store:
 
     def key_ok(self, key):
         want = _sha(self.fixed_key) if self.fixed_key else self._saved()
-        return bool(want) and hmac.compare_digest(want, _sha(key))
+        if not want:
+            return False
+        if hmac.compare_digest(want, _sha(key)):
+            return True
+        if self.fixed_key:
+            return False
+        with self.lock:
+            return self.db.execute("SELECT 1 FROM keys WHERE hash = ?",
+                                   (_sha(key),)).fetchone() is not None
+
+    # Another computer: with the code from the log, or allowed on one that's connected
+
+    def _new_key(self, name):
+        if self.fixed_key:
+            return self.fixed_key
+        key = secrets.token_urlsafe(32)
+        with self.lock, self.db:
+            self.db.execute("INSERT INTO keys VALUES (?, ?, ?)", (_sha(key), name, time.time()))
+        return key
+
+    def use_code(self, code, name):
+        if not self.claimed():
+            raise Refused(409, "No computer is connected yet, so no code is needed: just click "
+                               "Connect.")
+        if time.monotonic() - self.started > CODE_SECONDS:
+            raise Refused(403, "The code in the container's log works for 15 minutes after a "
+                               "start. Restart the container for a new one.")
+        if not hmac.compare_digest(_sha(_plain(code)), _sha(_plain(self.code))):
+            raise Refused(403, "That code isn't right. Every start of the container makes a new "
+                               "one: use the last one in its log.")
+        return self._new_key(_name(name))
+
+    def allow(self, on):
+        with self.lock:
+            self.allow_until = time.monotonic() + ALLOW_SECONDS if on else 0
+            self._allowing()
+        return ALLOW_SECONDS if on else 0
+
+    def _allowing(self):
+        """Is the door open? When it isn't, only those let in already may fetch their key."""
+        now = time.monotonic()
+        on = now < self.allow_until
+        self.waiting = {k: w for k, w in self.waiting.items()
+                        if (now < w["until"] if w["ok"] else on)}
+        return on
+
+    def ask(self, name):
+        with self.lock:
+            if not self._allowing():
+                raise Refused(403, "Another computer is connected to this server already. Click "
+                                   "Allow another computer there (Preferences → Sharing) and then "
+                                   "Connect here, or use a code.")
+            if len(self.waiting) >= MAX_WAITING:
+                raise Refused(429, "Too many computers are asking to connect. Try again later.")
+            taken = {w["number"] for w in self.waiting.values()}
+            number = next(n for n in iter(lambda: str(1000 + secrets.randbelow(9000)), None)
+                          if n not in taken)
+            wid = secrets.token_urlsafe(24)
+            self.waiting[wid] = {"number": number, "name": _name(name), "ok": None, "until": 0}
+            return {"id": wid, "number": number}
+
+    def asked(self):
+        """Who's waiting, for the computer that allows it."""
+        with self.lock:
+            on = self._allowing()
+            return {"open": on, "waiting": [{"number": w["number"], "name": w["name"]}
+                                            for w in self.waiting.values() if w["ok"] is None]}
+
+    def answer(self, number, ok):
+        with self.lock:
+            self._allowing()
+            for w in self.waiting.values():
+                if w["number"] == number and w["ok"] is None:
+                    w["ok"], w["until"] = bool(ok), time.monotonic() + 60
+                    return
+        raise Refused(404, "That computer isn't waiting any more.")
+
+    def answered(self, wid):
+        """For the computer that asked: its key, once, or {} while nobody has answered."""
+        with self.lock:
+            self._allowing()
+            w = self.waiting.get(wid)
+            if w is None:
+                raise Refused(403, "It wasn't allowed in time. Click Allow another computer on "
+                                   "the other one again, then Connect here.")
+            if w["ok"] is None:
+                return {}
+            del self.waiting[wid]
+            if not w["ok"]:
+                raise Refused(403, "The other computer refused this one.")
+            return {"key": self._new_key(w["name"])}
 
     def claim(self):
         with self.lock:
             if self.claimed():
-                raise Refused(409, "This server is already connected to a Caracal. On that "
-                                   "computer: Preferences → Sharing → Copy code for another "
-                                   "computer.")
+                raise Refused(409, "This server is already connected to a Caracal. Use a code: "
+                                   "restart the container and look in its log, or click Copy "
+                                   "code on that computer (Preferences → Sharing).")
             if time.monotonic() - self.started > CLAIM_SECONDS:
                 raise Refused(403, "Restart the container, then connect within 15 minutes.")
             key = secrets.token_urlsafe(32)
@@ -294,6 +394,14 @@ class Store:
                     os.unlink(p)
 
 
+def _plain(code):
+    return re.sub(r"[^A-Z0-9]", "", str(code).upper())
+
+
+def _name(name):
+    return re.sub(r"[^\w .()-]", "", str(name)).strip()[:40] or "A computer"
+
+
 def _limit(d):
     """Downloads allowed, 0 for no limit. Caracal before 12.2 sends only "once"."""
     n = d["limit"] if "limit" in d else int(bool(d.get("once", True)))
@@ -446,17 +554,40 @@ class Handler(http.server.BaseHTTPRequestHandler):
             raise Refused(413, "That's too big.")
         return n
 
+    def _data(self):
+        try:
+            d = json.loads(self._read(self._length(1 << 12)))
+        except ValueError:
+            d = None
+        if not isinstance(d, dict):
+            raise Refused(400, "That request doesn't make sense.")
+        return d
+
     def _api(self, path):
         st = self.store
         if self.headers.get("Origin"):       # a web page somewhere, not Caracal
             raise Refused(403, "Only Caracal can use this.")
         if (self.command, path) == ("POST", "/api/claim"):
             return self._json(200, {"key": st.claim()})
+        if (self.command, path) == ("POST", "/api/pair"):
+            d = self._data()
+            if "code" in d:
+                return self._json(200, {"key": st.use_code(d["code"], d.get("name", ""))})
+            return self._json(200, st.answered(str(d["id"])) if "id" in d
+                              else st.ask(d.get("name", "")))
         kind, _, key = (self.headers.get("Authorization") or "").partition(" ")
         if kind != "Bearer" or not st.key_ok(key.strip()):
             raise Refused(401, "The key isn't right.")
         if (self.command, path) == ("GET", "/api/info"):
             return self._json(200, st.info())
+        if (self.command, path) == ("POST", "/api/allow"):
+            d = self._data()
+            if "number" in d:
+                st.answer(str(d["number"]), d.get("ok") is True)
+                return self._json(200, st.asked())
+            return self._json(200, {"seconds": st.allow(d.get("on") is True)})
+        if (self.command, path) == ("GET", "/api/allow"):
+            return self._json(200, st.asked())
         if (self.command, path) == ("POST", "/api/settings"):
             try:
                 st.set_max_gb(json.loads(self._read(self._length(1 << 16)))["max_gb"])
@@ -638,6 +769,11 @@ def main():
     print("Caracal Share %s is running. %s" % (VERSION, "Connected to Caracal." if store.claimed()
           else "Not connected yet: enter this server's address in Caracal → Preferences → Sharing "
                "within 15 minutes."), flush=True)
+    if store.claimed():
+        # Short-lived: logs get kept, copied and shipped elsewhere
+        print("To connect another computer in the next 15 minutes: Caracal → Preferences → "
+              "Sharing → Use a code\n\n    Code: %s\n\nRestart the container for a new code."
+              % store.code, flush=True)
     srv.serve_forever()
 
 

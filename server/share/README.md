@@ -28,8 +28,14 @@ interface.
    that nobody else can connect without it. You never have to type it, and encryption doesn't need
    it.
 
-For another computer, click **Copy code for another computer** on the first, and **Use a code from
-another computer…** on the second.
+**Another computer** (Windows or Linux), whichever is easier:
+
+- **With the container's log:** restart the container. Its log shows a code such as `K7QP-3M9X`.
+  On the new computer enter the domain, click **Use a code…** and type it. Every start makes a new
+  code that works for 15 minutes; computers that are connected already stay connected.
+- **From a connected computer:** click **Allow another computer…** there, then **Connect** on the
+  new one, and **Allow** when both show the same number. Nothing to type.
+- **Copy code** on a connected computer gives a code that always works. Keep it like a password.
 
 **Proxy in Docker too?** Put both on the same network and forward to `http://caracal-share:8080`.
 Then `ports:` isn't needed, and nothing is open on the server itself:
@@ -87,5 +93,4 @@ None are needed. The storage limit is in Caracal: **Preferences → Sharing → 
   to), the server may count one as complete once the proxy has all of it.
 - Caracal uploads in 32 MB parts, or smaller if the proxy asks for it, so Cloudflare's 100 MB
   limit and nginx's small default are fine.
-- **Lost the key?** Stop the container, delete `shares.sqlite` in the storage folder and start it
-  again. Links made before stop working.
+- **No connected computer left?** Restart the container and use the code from its log.

@@ -1,6 +1,8 @@
 # Copyright 2026 Spazcat Enterprises
 # SPDX-License-Identifier: Apache-2.0
 """Caracal Share (server/share/server.py) and its client, talking over real sockets."""
+import contextlib
+import gc
 import importlib.util
 import io
 import os
@@ -89,7 +91,7 @@ class ConnectTests(ServerCase):
         shareserver.connect(self.url)                 # again: keeps its key
         self.assertEqual(shareserver.load(), conf)
         shareserver.forget()
-        with self.assertRaisesRegex(shareserver.ServerError, "already connected"):
+        with self.assertRaisesRegex(shareserver.ServerError, "connected to this server already"):
             shareserver.connect(self.url)
         with self.assertRaisesRegex(shareserver.ServerError, "key isn't right"):
             shareserver.connect(self.url, "wrong")
@@ -97,6 +99,91 @@ class ConnectTests(ServerCase):
         shareserver.connect(self.url, conf["key"])    # a second computer
         with open(os.path.join(self.tmp, "data", "shares.sqlite"), "rb") as fh:
             self.assertNotIn(conf["key"].encode(), fh.read())
+
+    def test_code_from_the_log(self):
+        with self.assertRaisesRegex(shareserver.ServerError, "no code is needed"):
+            shareserver.connect(self.url, self.store.code)
+        shareserver.connect(self.url)
+        first = shareserver.load()["key"]
+        shareserver.forget()
+        with self.assertRaisesRegex(shareserver.ServerError, "isn't right"):
+            shareserver.connect(self.url, "AAAA-AAAA")
+        self.assertIsNone(shareserver.load())
+        shareserver.connect(self.url, " %s " % self.store.code.lower().replace("-", ""))
+        second = shareserver.load()["key"]
+        self.assertNotEqual(first, second)
+        # A restart: a new code, and both computers stay connected
+        again = server.Store(os.path.join(self.tmp, "data"))
+        self.addCleanup(again.db.close)
+        self.assertNotEqual(again.code, self.store.code)
+        self.assertTrue(again.key_ok(first) and again.key_ok(second))
+        self.assertTrue(again.key_ok(again.use_code(again.code, "PC")))
+        self.assertFalse(again.key_ok(again.code) or again.key_ok(""))
+        again.started -= server.CODE_SECONDS + 1
+        with self.assertRaises(server.Refused):
+            again.use_code(again.code, "PC")
+
+    def test_restart_prints_the_code(self):
+        shareserver.connect(self.url)
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"DATA_DIR": os.path.join(self.tmp, "data"),
+                                          "PORT": "0"}), \
+                mock.patch.object(server, "_drop_root"), mock.patch.object(os, "umask"), \
+                mock.patch.object(server.sys, "argv", ["server.py"]), \
+                mock.patch.object(server.Server, "serve_forever", lambda s: s.server_close()), \
+                mock.patch.object(server.threading, "Thread"), \
+                contextlib.redirect_stdout(out):
+            server.main()
+        self.assertRegex(out.getvalue(), r"Code: [A-Z0-9]{4}-[A-Z0-9]{4}\n")
+        gc.collect()            # its database
+
+    def ask(self):
+        """Connect like a second computer; [number, key or error] fills in as it goes on."""
+        got = []
+
+        def run():
+            try:
+                got.append(shareserver._ask(self.url, got.append, lambda: False))
+            except shareserver.ServerError as exc:
+                got.append(str(exc))
+        t = threading.Thread(target=run)
+        t.start()
+        self.addCleanup(t.join, 10)
+        self.wait(lambda: got)
+        return got
+
+    def test_allow_another_computer(self):
+        shareserver.connect(self.url)
+        with mock.patch.object(shareserver, "POLL", 0.05):
+            shareserver.allow()
+            a, b = self.ask(), self.ask()
+            self.assertEqual({w["number"] for w in shareserver.asked()["waiting"]}, {a[0], b[0]})
+            shareserver.answer(a[0], True)
+            shareserver.allow(False)            # the window is closed right after
+            self.wait(lambda: len(a) == 2 and len(b) == 2)
+        self.assertTrue(self.store.key_ok(a[1]))
+        self.assertIn("wasn't allowed", b[1])
+        self.assertFalse(shareserver.asked()["open"])
+        with mock.patch.object(shareserver, "POLL", 0.05):
+            shareserver.allow()
+            c = self.ask()
+            shareserver.answer(c[0], False)
+            self.wait(lambda: len(c) == 2)
+        self.assertIn("refused", c[1])
+        with self.assertRaisesRegex(shareserver.ServerError, "isn't waiting"):
+            shareserver.answer("0000", True)
+
+    def test_asking_is_limited(self):
+        with self.assertRaises(server.Refused):
+            self.store.ask("PC")
+        self.store.allow(True)
+        for _ in range(server.MAX_WAITING):
+            self.store.ask("<b>\nPC")
+        self.assertEqual(self.store.asked()["waiting"][0]["name"], "bPC")
+        with self.assertRaises(server.Refused):
+            self.store.ask("PC")
+        self.store.allow_until = 0
+        self.assertEqual(self.store.asked(), {"open": False, "waiting": []})
 
     def test_claim_window(self):
         self.store.started -= server.CLAIM_SECONDS + 1
@@ -110,7 +197,7 @@ class ConnectTests(ServerCase):
         shareserver.connect(self.url, "from-the-compose-file")
 
     def test_api_needs_the_key(self):
-        for method, path in (("GET", "/api/info"), ("GET", "/api/shares"),
+        for method, path in (("GET", "/api/info"), ("GET", "/api/allow"), ("POST", "/api/allow"), ("GET", "/api/shares"),
                              ("POST", "/api/shares"), ("DELETE", "/api/shares/" + "a" * 12)):
             self.assertEqual(self.code(self.url + path, method=method), 401, path)
 
@@ -222,7 +309,8 @@ class ShareTests(ServerCase):
 
     def test_downloads_at_the_same_time_count(self):
         s = shareserver.upload([self.put("a.txt", b"hello")], limit=2)
-        a, _b = self.store.begin(s["id"]), self.store.begin(s["id"])
+        a = self.store.begin(s["id"])
+        self.store.begin(s["id"])
         with self.assertRaises(server.Refused):
             self.store.begin(s["id"])
         self.store.end(a, False)                    # broken off: that one is free again

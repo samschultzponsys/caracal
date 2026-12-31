@@ -10,7 +10,7 @@ import os
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
-    QAbstractButton, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame, QGroupBox,
+    QAbstractButton, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QGroupBox,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton,
     QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
@@ -370,6 +370,7 @@ class SharingPage:
         from PySide6.QtWidgets import QLineEdit
         from caracal import shareserver
         self.dialog = dialog
+        self._waiting = None        # {"stop", "number"} while Connect runs
         conf = shareserver.load() or {}
         self.address = QLineEdit(conf.get("url", "").replace("https://", ""))
         self.address.setPlaceholderText("share.example.com")
@@ -382,12 +383,15 @@ class SharingPage:
         self.buttons = {}
         for name, text, fn, tip in (
                 ("connect", "Connect", self._connect, "Check the server and remember it."),
-                ("second", "Use a code from another computer…", self._second,
-                 "Only if another computer of yours is connected to this server already: paste "
-                 "the code from its Copy code button."),
-                ("copy", "Copy code for another computer", self._copy,
-                 "Paste it there to connect that computer too. Whoever has it can upload to your "
-                 "server, so keep it to yourself."),
+                ("second", "Use a code…", self._second,
+                 "If another computer is connected to this server already: the code from the "
+                 "container's log (after a restart), or from Copy code on that computer."),
+                ("allow", "Allow another computer…", self._allow,
+                 "For the next 10 minutes another computer can ask to be connected by clicking "
+                 "Connect. You allow it here; there's no code to type."),
+                ("copy", "Copy code", self._copy,
+                 "Another computer can use it at any time instead of being allowed here. Whoever "
+                 "has it can upload to your server, so keep it to yourself."),
                 ("space", "Storage limit…", self._space,
                  "How much of the server's disk all shared files together may use. New uploads "
                  "are refused above it."),
@@ -399,7 +403,7 @@ class SharingPage:
             b.setAutoDefault(False)
             b.setToolTip(tip)
             b.clicked.connect(lambda _c=False, f=fn: f())
-            lines[name in ("second", "copy", "space")].addWidget(b)
+            lines[name in ("second", "allow", "copy", "space")].addWidget(b)
             self.buttons[name] = b
         for line in lines:
             line.addStretch(1)
@@ -541,6 +545,7 @@ class SharingPage:
         conf = shareserver.load()
         self.buttons["copy"].setVisible(conf is not None)
         self.buttons["off"].setVisible(conf is not None)
+        self.buttons["allow"].setVisible(conf is not None)
         self.buttons["second"].setVisible(conf is None)
         self.buttons["space"].setVisible(conf is not None)
         self.status.setText(text or ("Connected to %s." % conf["url"] if conf else
@@ -550,8 +555,9 @@ class SharingPage:
     def _second(self):
         from PySide6.QtWidgets import QInputDialog
         code, ok = QInputDialog.getText(
-            self.dialog, "Sharing", "On the computer that's connected already, open Preferences → "
-            "Sharing and click\n“Copy code for another computer”. Paste it here:")
+            self.dialog, "Sharing", "Restart the caracal-share container and enter the code from "
+            "its log (it works for 15 minutes),\nor paste the one from Copy code on a computer "
+            "that's connected already:")
         if ok and code.strip():
             self._connect(code)
 
@@ -559,19 +565,43 @@ class SharingPage:
         import shiboken6
         from caracal import shareserver
         from caracal.background import run_async
+        if self._waiting is not None:       # the button says Stop waiting
+            self._waiting["stop"] = True
+            return
         address = self.address.text()
-        self.buttons["connect"].setEnabled(False)
+        state = self._waiting = {"stop": False, "number": ""}
+        button = self.buttons["connect"]
+        button.setEnabled(False)
         self.status.setText("Connecting…")
+        timer = QTimer(self.status)
+
+        def look():
+            if state["number"] and not button.isEnabled():
+                button.setText("Stop waiting")
+                button.setEnabled(True)
+                self.status.setText(
+                    "Waiting for your other computer: choose Allow there. It shows this one "
+                    "with the number %s." % state["number"])
+        timer.timeout.connect(look)
+        timer.start(200)
 
         def done(info, err):
             if not shiboken6.isValid(self.status):
                 return
-            self.buttons["connect"].setEnabled(True)
+            timer.stop()
+            self._waiting = None
+            button.setText("Connect")
+            button.setEnabled(True)
             if err:
                 self._refresh(str(err))
                 return
             self._refresh(self._describe(info))
-        run_async(self.dialog, lambda: shareserver.connect(address, key), done)
+        run_async(self.dialog, lambda: shareserver.connect(
+            address, key, lambda number: state.update(number=number),
+            lambda: state["stop"] or self._cancelled[0]), done)
+
+    def _allow(self):
+        AllowDialog(self.dialog).exec()
 
     @staticmethod
     def _describe(info):
@@ -621,15 +651,14 @@ class SharingPage:
         from caracal import shareserver
         QGuiApplication.clipboard().setText((shareserver.load() or {}).get("key", ""))
         self.status.setText("Copied. Paste it on the other computer: Preferences → Sharing → "
-                            "Use a code from another computer.")
+                            "Use a code.")
 
     def _disconnect(self):
         from PySide6.QtWidgets import QMessageBox
         from caracal import shareserver
         if QMessageBox.question(self.dialog, "Sharing", "Disconnect this computer from the share "
-                                "server?\n\nIf no other computer is connected to it, click Copy code "
-                                "for another computer first and keep the code: you need it to "
-                                "connect again.") != QMessageBox.Yes:
+                                "server?\n\nTo connect it again you need a code (from the "
+                                "container's log after a restart) or another connected computer.") != QMessageBox.Yes:
             return
         shareserver.forget()
         self._refresh()
@@ -639,6 +668,111 @@ class SharingPage:
         from PySide6.QtGui import QDesktopServices
         from caracal import shareserver
         QDesktopServices.openUrl(QUrl(shareserver.SETUP_URL))
+
+
+class AllowDialog(QDialog):
+    """Lets other computers ask to be connected to the share server while it's open."""
+
+    def __init__(self, parent):
+        from caracal import shareserver
+        from caracal.background import run_async
+        super().__init__(parent)
+        self.setWindowTitle("Allow another computer")
+        self.number = ""
+        self.busy = True
+        self.text = QLabel("Asking the server…")
+        self.text.setWordWrap(True)
+        self.text.setMinimumWidth(420)
+        self.note = QLabel()
+        self.note.setWordWrap(True)
+        lay = QVBoxLayout(self)
+        lay.addWidget(self.text)
+        lay.addWidget(self.note)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        self.yes, self.no, self.end = (QPushButton(t) for t in ("Allow", "Refuse", "Close"))
+        for b, fn, tip in (
+                (self.yes, lambda: self._answer(True), "It can then make links on your server, "
+                                                       "and see and remove the ones there."),
+                (self.no, lambda: self._answer(False), "It isn't connected."),
+                (self.end, self.reject, "Nobody can ask any more.")):
+            b.setAutoDefault(False)         # Enter shouldn't let anyone in
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _c=False, f=fn: f())
+            row.addWidget(b)
+        lay.addLayout(row)
+        self.host = (shareserver.load() or {}).get("url", "").replace("https://", "")
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self._look)
+        self.timer.start(2000)
+        self.finished.connect(self._close)
+        self._show({"open": True, "waiting": []})
+        run_async(self, shareserver.allow, self._ready)
+
+    def _ready(self, _r, err):
+        self.busy = False
+        if err:
+            self.timer.stop()
+            self.text.setText(str(err))
+
+    def _look(self):
+        from caracal import shareserver
+        from caracal.background import run_async
+        if not self.busy:
+            self.busy = True
+            run_async(self, shareserver.asked, self._got, busy=False)
+
+    def _got(self, got, err):
+        self.busy = False
+        if err:
+            self.note.setText(str(err))
+        elif self.timer.isActive():
+            self._show(got)
+
+    def _show(self, got):
+        first = next(iter(got["waiting"]), None)
+        self.number = first["number"] if first else ""
+        self.yes.setVisible(first is not None)
+        self.no.setVisible(first is not None)
+        self.text.setTextFormat(Qt.PlainText)           # the name comes from the other side
+        if first:
+            self.text.setText("“%s” wants to connect, with the number %s.\n\nAllow it only if "
+                              "that computer shows the same number." % (first["name"],
+                                                                        first["number"]))
+        elif got["open"]:
+            self.text.setText(
+                "On the other computer, open Preferences → Sharing in Caracal, enter %s and "
+                "click Connect. It then appears here.\n\nThis works for 10 minutes, while this "
+                "window is open." % self.host)
+        else:
+            self.timer.stop()
+            self.text.setText("The 10 minutes are over. Close this and click Allow another "
+                              "computer again if you still need it.")
+
+    def _answer(self, ok):
+        from caracal import shareserver
+        from caracal.background import run_async
+        number = self.number
+        self.busy = True
+        self.yes.setEnabled(False)
+        self.no.setEnabled(False)
+
+        def done(got, err):
+            self.busy = False
+            self.yes.setEnabled(True)
+            self.no.setEnabled(True)
+            self.note.setText(str(err) if err else "Allowed. It connects within a few seconds."
+                              if ok else "Refused.")
+            if not err:
+                self._show(got)
+        run_async(self, lambda: shareserver.answer(number, ok), done)
+
+    def _close(self):
+        """Nobody else can ask; one that was just allowed still gets its key."""
+        from caracal import shareserver
+        from caracal.background import run_async
+        self.timer.stop()
+        run_async(self.parent(), lambda: shareserver.allow(False), lambda _r, _e: None, busy=False)
 
 
 class BackupPage:
