@@ -16,8 +16,8 @@ import urllib.parse
 from PySide6.QtCore import QPointF, QSize, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPolygonF
 
-VIDEO_EXTS = {"mp4", "m4v", "mkv", "webm", "avi", "mov", "wmv", "flv", "mpg", "mpeg", "m2ts",
-              "mts", "ts", "3gp", "ogv", "vob", "divx", "asf", "rm", "rmvb", "f4v"}
+from caracal.mediaprint import HEIF_EXTS, RAW_EXTS, VIDEO_EXTS
+
 # freedesktop cache folders by size (spec 0.9: normal, large, x-large, xx-large)
 BUCKETS = ((128, "normal"), (256, "large"), (512, "x-large"), (1024, "xx-large"))
 TIMEOUT = 30            # seconds for one video (a slow share can take a while to seek)
@@ -221,9 +221,6 @@ def mode_for(modes, path):
 
 # -- more kinds: camera RAW, HEIC/AVIF, 3D models, and any freedesktop thumbnailer ---------
 
-RAW_EXTS = {"cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "dng", "orf", "rw2", "raf",
-            "pef", "srw", "x3f", "3fr", "erf", "kdc", "mrw", "iiq", "rwl"}
-HEIF_EXTS = {"heic", "heif", "avif", "jxl"}
 MODEL_EXTS = {"stl", "obj"}
 OTHER_EXTS = RAW_EXTS | HEIF_EXTS | MODEL_EXTS
 MAX_TRIANGLES = 300_000

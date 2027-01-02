@@ -21,6 +21,12 @@ BITS = 128               # picture fingerprint length
 FRAMES = (0.10, 0.25, 0.40, 0.55, 0.70, 0.85)      # where in a video to look
 SOUND_SECONDS = 120
 LOSSLESS = ("flac", "alac", "ape", "wavpack", "tta", "pcm_", "wmalossless", "mlp", "truehd")
+# file types (here, not in explorer/thumbs.py: listing files must work without Qt)
+VIDEO_EXTS = {"mp4", "m4v", "mkv", "webm", "avi", "mov", "wmv", "flv", "mpg", "mpeg", "m2ts",
+              "mts", "ts", "3gp", "ogv", "vob", "divx", "asf", "rm", "rmvb", "f4v"}
+RAW_EXTS = {"cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "dng", "orf", "rw2", "raf",
+            "pef", "srw", "x3f", "3fr", "erf", "kdc", "mrw", "iiq", "rwl"}
+HEIF_EXTS = {"heic", "heif", "avif", "jxl"}
 
 
 class ToolStopped(Exception):
@@ -429,11 +435,10 @@ def missing_tools(pictures=False, video=False, song=False, sound=False):
 
 def file_kind(name):
     """"pictures", "video", "music" or "other", by extension."""
-    from caracal.explorer import thumbs
     ext = os.path.splitext(name)[1][1:].lower()
-    if ext in PICTURES or ext in thumbs.RAW_EXTS or ext in thumbs.HEIF_EXTS:
+    if ext in PICTURES or ext in RAW_EXTS or ext in HEIF_EXTS:
         return "pictures"
-    if ext in thumbs.VIDEO_EXTS:
+    if ext in VIDEO_EXTS:
         return "video"
     return "music" if ext in MUSIC else "other"
 

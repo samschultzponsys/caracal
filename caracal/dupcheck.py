@@ -1010,11 +1010,10 @@ class Check:
         self._crew(files, one, self._workers(1, cpu))
 
     def _pictures(self, files):
-        from caracal.explorer import thumbs
         self._begin("Comparing pictures")
         if not self.o.raw:
             files = [f for f in files if
-                     f.path.rsplit(".", 1)[-1].lower() not in thumbs.RAW_EXTS]
+                     f.path.rsplit(".", 1)[-1].lower() not in mediaprint.RAW_EXTS]
         limit = mediaprint.allowed_bits(self.o.similarity)
         prints, sure = {}, set()
 
@@ -1038,7 +1037,7 @@ class Check:
             def read():
                 data = self._ram.pop(f.path)
                 if data is None and f.size <= 96 << 20 and \
-                        f.path.rsplit(".", 1)[-1].lower() not in thumbs.RAW_EXTS:
+                        f.path.rsplit(".", 1)[-1].lower() not in mediaprint.RAW_EXTS:
                     with self._open(f) as fh:
                         data = bytes(self._read(fh, f.size))
                 got = mediaprint.decode(f.path, data)
