@@ -144,6 +144,46 @@ def run():
             d.reject()
         step("preferences", prefs)
 
+        def duplicates():
+            """Two copies: found by a background check, one goes to the Recycle Bin."""
+            from unittest import mock
+            from caracal.explorer import dupesui
+            folder = os.path.join(docs, "dupes")
+            os.makedirs(folder)
+            data = os.urandom(400_000)
+            for n in ("a.bin", "a (1).bin"):
+                with open(os.path.join(folder, n), "wb") as fh:
+                    fh.write(data)
+            dlg = dupesui.SetupDialog(w, [folder])
+            dlg.preset.setCurrentIndex(3)
+            dlg._use_preset(3)
+            dlg.min_kb.setValue(1)
+            dlg.start()
+            job = dlg.job
+            for _ in range(100):
+                if job.groups is not None:
+                    break
+                spin(100)
+            if not job.groups or len(job.groups[0].files) != 2:
+                raise AssertionError("not found: %r, %s" % (job.groups, job.task.detail))
+            res = job.window
+            res.tick("shortest")
+            res.verify.setChecked(True)
+            with mock.patch.object(res, "_sure", return_value=True):
+                res.remove_ticked()
+                for _ in range(100):
+                    if res.removal is None:
+                        break
+                    spin(100)
+            left = os.listdir(folder)
+            job.discard()
+            if left != ["a.bin"]:
+                raise AssertionError("left: %r" % left)
+            from caracal import dupcheck
+            if os.listdir(dupcheck.journal_dir()):
+                raise AssertionError("journal left behind")
+        step("find duplicate files", duplicates)
+
         def mapdlg():
             from caracal.win.mapdialog import MapDriveDialog, remote_from
             d = MapDriveDialog(w, r"\\nas\media")

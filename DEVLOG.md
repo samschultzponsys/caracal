@@ -18,6 +18,35 @@ Working notes for the next session. Newest first.
 
 
 
+## 2027-01-02 — v12.7: duplicate finder rebuilt, background task list
+
+Sam asked for it (no GitHub issue): levels from name to hash plus lookalikes, mainly for pictures and
+videos on an SMB share; background, several at once, resumable, no long-term records.
+
+- `dupcheck.py` (engine, no widgets): Options, Check.run() → Groups, Journal, remove(). Listing and
+  reading run on `_crew` threads, limited per drive by `_gate` (SPEEDS: net/ssd/hdd × effort).
+  Content stages per same-size batch: head 64 KB (or all of it up to 256 KB) → four spots → 64 MB
+  segments (1, 2, 4, 8 at a time, files that differ drop out early).
+- `mediaprint.py`: 128-bit picture fingerprint + 4×4 colours; EXIF previews as a first pass (then
+  likely matches are decoded fully); six video frames via ffmpeg, only for videos about equally
+  long; songs by ffprobe tags; sound by ffmpeg's chromaprint muxer or fpcalc. Never use
+  thumbs.video_frame here: it writes to the shared thumbnail cache (a record).
+- Resume: the journal (data_dir/dupchecks/*.jsonl, 0600) holds per-file facts keyed by path, size
+  and date. The folder listing is done again. Deleted on finish and cancel; kept on exit, crash or
+  an unexpected error. Leftovers are offered 4 s after the first Explorer window opens.
+- Dropped share: `Check._net` waits and retries; an unmounted share is noticed by its mount point.
+- Same file through two mounts: mount_sources() (same source listed once), same inode + date on two
+  connections, and same_file() right before removal (changes the date for a moment and looks at the
+  other path; for doubt, a rename test). Covers an Unraid user share vs. disk share.
+- `tasks.py` Hub + `explorer/taskui.py`: TaskButton in the status bar, rows in TransferWindow (now
+  "Background tasks"). MainWindow.set_task feeds it. JobBar is no widget any more.
+- Results aren't saved. An open result or a running check holds back a restart for an update
+  (dupjobs.busy); a paused or waiting check doesn't, since it can be resumed.
+- Address bar: ExplorerWindow._address_go / _go_out_to (shared with up()).
+- Not tested on a real SMB or NFS mount: the dev container's kernel has no cifs. Tested with bind
+  mounts and added delay (15,000 files at 5 ms: 40 s gentle, 10 s normal, 6 s fast).
+- Ideas: rotated/cropped pictures, hard-linking instead of deleting, removing folders left empty.
+
 ## 2026-12-31 — v12.6: drop onto network drives in the nav pane
 
 Sam: dragging a file from a share folder onto another mapped share (ultratemp) in the left

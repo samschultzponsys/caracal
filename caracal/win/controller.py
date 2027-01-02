@@ -538,7 +538,8 @@ class WinController(QObject):
 
     def busy_with_files(self):
         from caracal.editor import window as notepad
-        return any(w.active_ops() for w in self.explorers) or bool(notepad.unsaved())
+        from caracal.explorer import dupjobs
+        return dupjobs.busy() or any(w.active_ops() for w in self.explorers) or bool(notepad.unsaved())
 
     # -- updates ----------------------------------------------------------
 

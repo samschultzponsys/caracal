@@ -2,6 +2,30 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [12.7] - 2027-01-02
+
+- **Find duplicate files is new from the ground up** (Linux and Windows). Right-click a folder, or
+  use the new button in the toolbar. You choose where to look, for what and how thoroughly:
+  - **Exact copies** by name, name and size, a quick check of the contents, or the full contents.
+  - **Lookalikes:** similar pictures (resized, compressed again, another file type), similar
+    videos, the same song by its tags, and the same recording by its sound. Videos and music need
+    FFmpeg.
+  - **Results side by side** with previews, size, length and quality. Rules tick the extra copies
+    for you (keep the best quality, newest, oldest, or the ones in a folder). Lookalikes and name
+    matches are only ticked if you ask for it.
+  - **Trash or permanent delete.** One file of each group always stays. Before a permanent delete,
+    identical files are compared completely first. Files that changed since the check are left
+    alone, and so is a file that turns out to be the same one seen through a second connection.
+- **Made for network drives:** folders and files are read several at a time, and the quick check
+  reads at most 320 KB of a file. If the drive drops out, the check waits for it. You choose the
+  effort and memory, and whether the graphics card helps with videos.
+- **Checks run in the background,** several at once if you like. Pause them, or carry on after a
+  crash or restart. Nothing is kept once a check ends: no list, no history.
+- **Background tasks in one place:** the status bar shows what's running with a small progress bar.
+  Click it for the list: copies, moves, duplicate checks, conversions, merges and backups.
+- **Clicking a folder in the address bar selects the folder you came from,** like Backspace does.
+- **Fixed: moving duplicates to the Recycle Bin never worked on Windows.**
+
 ## [12.6] - 2026-12-31
 
 - **Fixed: files couldn't be dragged onto a network drive in the left bar** (e.g. a mapped

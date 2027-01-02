@@ -214,7 +214,7 @@ class ExplorerWindow(QMainWindow):
         for b in (self.back_btn, self.fwd_btn, self.recent_btn, self.up_btn):
             ah.addWidget(b)
         self.address = AddressBar()
-        self.address.navigate.connect(self.go)
+        self.address.navigate.connect(self._address_go)
         ah.addWidget(self.address, 1)
         # Inside the address box, at the right: history dropdown and refresh (Explorer).
         self.addr_drop = QToolButton()
@@ -279,10 +279,14 @@ class ExplorerWindow(QMainWindow):
         self.cmd_sort = self._tbtn("sort", "Sort", text="Sort", menu=self.sort_menu)
         self.cmd_view = self._tbtn("view", "Layout and view options", text="View", menu=self.view_menu)
         self.cmd_more = self._tbtn("more", "See more", menu=self.more_menu)
+        self.cmd_dupes = self._tbtn("duplicates", "Find duplicate files in this folder or the "
+                                    "selected folders", lambda: self.find_duplicates())
+        self.cmd_dupes.setAccessibleName("Find duplicate files")
         for w in (self.cmd_new, _vsep(), self.cmd_cut, self.cmd_copy, self.cmd_paste,
                   self.cmd_rename, self.cmd_delete, _vsep(), self.cmd_sort, self.cmd_view,
-                  _vsep(), self.cmd_more):
+                  _vsep(), self.cmd_dupes, self.cmd_more):
             ch.addWidget(w)
+        self.cmd_dupes.setVisible(features.on("features/duplicate_finder"))
         ch.addStretch(1)
         self.cmd_details_pane = self._tbtn("preview-pane", "Preview pane (Alt+P)",
                                            self.toggle_preview, text="Preview")
@@ -541,18 +545,15 @@ class ExplorerWindow(QMainWindow):
         self.dup_btn.clicked.connect(self._merge_clicked)
         self.dup_btn.hide()
         sb.addPermanentWidget(self.dup_btn)
-        # long background jobs (Tidy up → Merge…): what's happening, click to see the window
-        self.task_btn = QToolButton()
-        self.task_btn.setObjectName("TaskStatus")
-        self.task_btn.setAutoRaise(True)
-        self.task_btn.setStyleSheet("font-weight: bold; padding: 0px 4px; "
-                                    "color: palette(highlight);")
-        self.task_btn.clicked.connect(self._task_clicked)
-        self.task_btn.hide()
-        sb.addPermanentWidget(self.task_btn)
+        # copies, duplicate checks, merges…: what's running; click for the list
         from caracal.explorer.jobbar import JobBar
-        self.job_bar = JobBar(self)          # video turning etc.: progress, ✕ to stop
-        sb.addPermanentWidget(self.job_bar)
+        from caracal.explorer.taskui import TaskButton
+        self.job_bar = JobBar(self)          # video turning etc.
+        self.task_btn = None
+        if not self.embedded:
+            self.task_btn = TaskButton(self)
+            sb.addPermanentWidget(self.task_btn)
+            self.task_btn.refresh()
         self.tidy_btn = QToolButton()
         self.tidy_btn.setAutoRaise(True)
         self.tidy_btn.setStyleSheet("color: #c77700; font-weight: bold; padding: 0px 4px;")
@@ -573,9 +574,6 @@ class ExplorerWindow(QMainWindow):
         self.set_stuck_warning(getattr(self.ctl, "stuck_mounts", []))
         self.set_duplicate_warning(getattr(self.ctl, "duplicates", []) if not self.embedded else [])
         self.set_tidy_items(getattr(self.ctl, "tidy_items", []) if not self.embedded else [])
-        tasks = getattr(self.ctl, "tasks", None)
-        self.set_tasks(list(tasks.values()) if isinstance(tasks, dict) and not self.embedded
-                       else [])
         self.refresh_version()
         self.sb_details = self._tbtn("details-view", "Details (Ctrl+Shift+6)",
                                      lambda: self.set_view("details"))
@@ -595,6 +593,9 @@ class ExplorerWindow(QMainWindow):
         self.search_relay.finished.connect(self._search_done)
 
         self._shortcuts()
+        if not self.embedded:
+            from caracal.explorer import dupjobs       # a check that was interrupted
+            QTimer.singleShot(4000, self, lambda: dupjobs.offer_leftovers(self))
         self._accessible_names()
         # hover to play videos (Preferences → Explorer → Videos on …: play when hovered)
         self.hover = hoverplay.HoverPlayer(self)
@@ -1022,29 +1023,6 @@ class ExplorerWindow(QMainWindow):
                                      + "\n\nClick to sort it out.")
         self.tidy_btn.setVisible(bool(self._tidy))
 
-    def set_tasks(self, tasks):
-        """Show the first running background job in the status bar (MainWindow.set_task)."""
-        self._tasks = [t for t in (tasks or []) if isinstance(t, dict) and t.get("text")]
-        if self._tasks:
-            t = self._tasks[0]
-            more = "  (+%d more)" % (len(self._tasks) - 1) if len(self._tasks) > 1 else ""
-            self.task_btn.setText(t["text"] + more)
-            self.task_btn.setToolTip("\n\n".join(
-                x["text"] + ("\n" + x["tip"] if x.get("tip") else "") for x in self._tasks)
-                + "\n\nClick to show the progress window.")
-        self.task_btn.setVisible(bool(self._tasks))
-
-    def _task_clicked(self):
-        tasks = getattr(self, "_tasks", [])
-        dlg = tasks[0].get("dialog") if tasks else None
-        if dlg is not None:
-            try:
-                dlg.show()
-                dlg.raise_()
-                dlg.activateWindow()
-            except RuntimeError:                  # closed meanwhile
-                pass
-
     def _tidy_clicked(self):
         items = getattr(self, "_tidy", [])
         if items:
@@ -1222,11 +1200,25 @@ class ExplorerWindow(QMainWindow):
         if pth.is_root(loc):
             self.go("caracal:thispc")
             return
-        parent = pth.parent(loc)
-        self.go(parent)
-        if self.current_location() == parent:
-            # like Explorer: the folder you came out of is selected
-            self._return_to = {"root": self.model.root, "current": loc, "selected": [loc]}
+        self._go_out_to(pth.parent(loc), loc)
+
+    def _go_out_to(self, folder, loc):
+        """Open a folder further up from loc, with the folder you came out of selected, like
+        Windows does."""
+        child = loc
+        while not pth.same(pth.parent(child), folder) and not pth.is_root(child):
+            child = pth.parent(child)
+        self.go(folder)
+        if self.current_location() == folder:
+            self._return_to = {"root": self.model.root, "current": child, "selected": [child]}
+
+    def _address_go(self, target):
+        """A folder clicked (or typed) in the address bar."""
+        loc = self.current_location() or ""
+        if pth.is_fs(target) and pth.is_fs(loc) and pth.inside(loc, target):
+            self._go_out_to(pth.strip(target), loc)
+        else:
+            self.go(target)
 
     def refresh(self):
         loc = self.current_location()
@@ -2543,9 +2535,10 @@ class ExplorerWindow(QMainWindow):
                 if not paths:
                     return
         n = len(paths)
-        if self.job_bar.isVisible():
+        if self.job_bar.active:
             QMessageBox.information(self, "Rotate video", "Videos are being turned already: "
-                                    "wait for that to finish (bottom right) or stop it with ✕.")
+                                    "wait for that to finish, or click it at the bottom right to "
+                                    "stop it.")
             return
         bar = self.job_bar
         bar.start("Turning %d video%s" % (n, "" if n == 1 else "s"))
@@ -4387,7 +4380,7 @@ class ExplorerWindow(QMainWindow):
                       "File")]
             if features.on("features/duplicate_finder"):
                 out.append(C("Find duplicate files…", lambda: self.find_duplicates(loc), "Tools",
-                             "", "same identical copies"))
+                             "", "same identical copies similar photos pictures videos music clean"))
             if features.on("features/space_map"):
                 out.append(C("Space map…", lambda: self.space_map(loc), "Tools", "",
                              "disk usage size treemap what takes room"))
@@ -4470,18 +4463,20 @@ class ExplorerWindow(QMainWindow):
             return
         t = theme.get()
         if features.on("features/duplicate_finder"):
-            m.addAction(t.icon("copy"), "Find duplicate files…", lambda: self.find_duplicates(path))
+            m.addAction(t.icon("duplicates"), "Find duplicate files…", lambda: self.find_duplicates(path))
         if features.on("features/space_map"):
             m.addAction(t.icon("view"), "Space map…", lambda: self.space_map(path))
 
     def find_duplicates(self, path=None):
-        from caracal.explorer.spacetools import DuplicatesDialog
-        roots = [path or self.current_location()]
-        other = self.other_side()
-        if other is not None and other.current_location() not in roots \
-                and not other.current_location().startswith("caracal:"):
-            roots.append(other.current_location())
-        DuplicatesDialog(self, roots).show()
+        """path: a folder or several; without it, the selected folders or the open one."""
+        from caracal.explorer.dupesui import SetupDialog
+        roots = [path] if isinstance(path, str) else list(path or ())
+        if not roots:
+            roots = [p for p in self.selected_paths() if fsinfo.isdir(p)]
+        loc = self.current_location() or ""
+        if not roots and pth.is_fs(loc) and not self.searching:
+            roots = [loc]
+        SetupDialog(self, roots).show()
 
     def space_map(self, path=None):
         from caracal.explorer.spacetools import SpaceMapDialog
@@ -4946,6 +4941,26 @@ class FileOpRunner:
             self.dialog = OperationDialog(self.op, label, win)
         self.op.done.connect(self._done)
         self.finished = False
+        from caracal import tasks
+        from caracal.explorer.dialogs import VERBS
+        n = len(sources)
+        self.task = tasks.Task("%s %d item%s%s" % (
+            VERBS.get(kind, "Working on"), n, "" if n == 1 else "s", " to " + label if label else ""),
+            pause=self._pause if kind in ("copy", "move") else None, cancel=self.op.cancel,
+            panelled=self.queue)
+        self.op.progress.connect(self._task_progress)
+
+    def _pause(self, on):
+        if self.op.paused != on:
+            self.dialog.panel.toggle_pause()
+
+    def _task_progress(self, p):
+        from caracal import tasks
+        frac = p["bytes"] / p["total_bytes"] if p["total_bytes"] else \
+            p["files"] / p["total_files"] if p["total_files"] else -1.0
+        tasks.hub().update(self.task, fraction=frac, detail=p["current"],
+                           state=p["state"] if p["state"] in (tasks.PAUSED, tasks.WAITING)
+                           else tasks.RUNNING)
 
     def start(self):
         self.op.start()
@@ -4954,6 +4969,8 @@ class FileOpRunner:
     def _show(self):
         if self.finished:
             return
+        from caracal import tasks
+        tasks.hub().add(self.task)
         if self.queue:
             if not self.dialog.isVisible():
                 self.dialog.show()
@@ -4963,6 +4980,8 @@ class FileOpRunner:
 
     def _done(self, result):
         self.finished = True
+        from caracal import tasks
+        tasks.hub().remove(self.task)
         if not self.queue:
             self.dialog.close()
         win = self.win

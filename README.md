@@ -197,6 +197,7 @@ pointing at the new version, and starts Caracal again.
 | In-app updates | `dnf` / `apt` through the helper | the installer, run quietly |
 | Going back to the previous version | ✓ | — (run an older setup from Releases) |
 | PDF thumbnails and text search, video/photo details | ✓ (poppler, ffprobe, exiftool) | when those tools are installed and on `PATH` |
+| Find duplicate files, background tasks list | ✓ | ✓ (similar videos and music need FFmpeg on `PATH`) |
 | Convert to (pictures, music, video, PDFs, documents, e-books) | ✓ | ✓ with the converters installed and on `PATH` (FFmpeg, ImageMagick, Pandoc, LibreOffice, Calibre, WordCraft; offers to install a missing one with `winget`) |
 
 Features marked "—" are hidden on Windows, or they explain that they need the Linux
@@ -369,7 +370,7 @@ in the tray menu and under Network in Explorer.
 - **Copies that survive network drops:** if a share goes away in the middle of a copy,
   Caracal keeps the part already copied, shows "waiting for the drive", and carries on from
   the same spot once it answers (Preferences → Copying sets how long it waits, 10 minutes by
-  default). **Pause/Resume** any copy or move; all of them run in one **Transfers** window
+  default). **Pause/Resume** any copy or move; all of them run in one **Background tasks** window
   (Pause all, Cancel all), or one window each if you prefer.
 - **Replace or Skip, side by side:** both files with a preview, size, date, and which is
   newer, larger or identical; Replace, Skip, Keep both, **Replace only if newer**, or **Skip
@@ -384,9 +385,16 @@ in the tray menu and under Network in Explorer.
   command; change, add or clear its keys (clashes show in red).
 - **Tags section** in the navigation pane (and the Open/Save dialog): every tag in use;
   click one to see what carries it (items tagged in Caracal).
-- **Find duplicate files** (right-click a folder): same-size files are compared by content,
-  across several folders or shares; indexed folders are listed from the search index. Tick
-  extra copies (all but the newest/oldest/first) and move them to the Trash.
+- **Find duplicate files** (right-click a folder, the toolbar button, or Ctrl+Shift+P): exact copies
+  by name, name and size, quick check (size plus five samples) or full contents; similar pictures
+  and videos; the same song by tags or by sound. Filters for file types, size, date and folders to
+  skip. Results are compared side by side; extra copies go to the Trash or are deleted permanently,
+  and one of each group always stays. Runs in the background, several at once, and can be paused
+  and resumed after an interruption. While it runs, its progress is kept in
+  `~/.local/share/caracal/dupchecks/` (readable only by you) and deleted when it ends. Videos and
+  music need FFmpeg; "same recording" needs FFmpeg with Chromaprint, or `fpcalc`.
+- **Background tasks:** the status bar shows what's running (copies, duplicate checks, conversions,
+  merges, backups) with a progress bar; click it for the list with Pause, Cancel and Resume.
 - **Space map** (right-click a folder): a coloured map of what takes up room; click into
   folders, double-click a file to show it.
 - **More thumbnails:** camera RAW (the preview inside the file, via exiftool or dcraw),

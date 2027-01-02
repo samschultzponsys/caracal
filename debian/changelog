@@ -1,3 +1,12 @@
+caracal (12.7) unstable; urgency=medium
+
+  * Find duplicate files: rebuilt. Name to full-content levels, similar pictures
+    and videos, same songs; runs in the background and can be resumed.
+  * One list of background tasks, opened from the status bar.
+  * Address bar: going to a folder further up selects the one you came from.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Sat, 02 Jan 2027 04:30:00 +0000
+
 caracal (12.6) unstable; urgency=medium
 
   * Navigation pane: files can be dropped on connected network drives.

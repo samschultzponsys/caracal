@@ -17,7 +17,7 @@ import os
 
 from PySide6.QtGui import QColor, QFontDatabase, QIcon, QPalette
 from PySide6.QtWidgets import QApplication, QFileIconProvider, QStyle
-from PySide6.QtCore import QFileInfo
+from PySide6.QtCore import QFileInfo, Qt
 
 # slot -> (what it's for, system icon names tried in order)
 ICON_SLOTS = {
@@ -56,6 +56,7 @@ ICON_SLOTS = {
     "paste": ("Paste", ["edit-paste"]),
     "rename": ("Rename", ["edit-rename", "edit-entry"]),
     "delete": ("Delete", ["edit-delete", "user-trash"]),
+    "duplicates": ("Find duplicate files", ["caracal-duplicates"]),
     "sort": ("Sort menu", ["view-sort", "view-sort-ascending"]),
     "view": ("View menu", ["view-list-icons", "view-grid"]),
     "more": ("More (···) menu", ["view-more-horizontal", "application-menu", "open-menu"]),
@@ -85,10 +86,34 @@ COMMAND_COLORS = {
     "pin": _PURPLE, "tag": _PURPLE, "properties": _SLATE, "print": _SLATE, "settings": _SLATE, "more": _SLATE,
     "open": _INDIGO, "terminal": _INDIGO, "connect": _GREEN, "disconnect": _RED,
     "view": _TEAL, "details-view": _TEAL, "icons-view": _TEAL, "preview-pane": _TEAL,
-    "sort": _TEAL, "refresh": _GREEN, "search": _BLUE, "recent": _AMBER, "eject": _SLATE,
+    "duplicates": _PURPLE, "sort": _TEAL, "refresh": _GREEN, "search": _BLUE, "recent": _AMBER, "eject": _SLATE,
     "back": _BLUE, "forward": _BLUE, "up": _BLUE, "home": _BLUE,
 }
 _tint_engines = []          # Python icon engines must outlive their icons
+
+
+def _duplicates_icon():
+    """Two overlapping pages with an equals sign, in grey (then tinted like the others)."""
+    from PySide6.QtCore import QPointF, QRectF
+    from PySide6.QtGui import QPainter, QPen, QPixmap
+    icon = QIcon()
+    for px in (16, 20, 24, 32, 48, 64):
+        pm = QPixmap(px, px)
+        pm.fill(QColor(0, 0, 0, 0))
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.scale(px / 16, px / 16)
+        pen = QPen(QColor("#707070"), 1.3)
+        pen.setCapStyle(Qt.RoundCap)
+        p.setPen(pen)
+        p.drawPolyline([QPointF(3.2, 11), QPointF(2, 11), QPointF(2, 1.8), QPointF(10, 1.8),
+                        QPointF(10, 3)])
+        p.drawRoundedRect(QRectF(5.2, 4.8, 8.8, 9.4), 1, 1)
+        p.drawLine(QPointF(7.6, 8.4), QPointF(11.6, 8.4))
+        p.drawLine(QPointF(7.6, 10.8), QPointF(11.6, 10.8))
+        p.end()
+        icon.addPixmap(pm)
+    return icon
 
 
 def _one_colour(icon):
@@ -387,6 +412,8 @@ class Theme:
         if icon.isNull() and slot in FOLDER_SLOTS and slot != "folder":
             # an icon theme without a Downloads / Music / … icon: a plain folder, not a file
             icon = self.icon("folder")
+        if icon.isNull() and slot == "duplicates":
+            icon = _duplicates_icon()
         if icon.isNull():
             style = QApplication.style()
             fallback = {"folder": QStyle.SP_DirIcon, "file": QStyle.SP_FileIcon,

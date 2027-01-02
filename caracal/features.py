@@ -137,7 +137,7 @@ FEATURES = (
     Feature("explorer/resume_copies", "Copying and moving", "Carry on after a network drop",
             "A copy that loses the share waits for it to come back (up to the time set on the "
             "Explorer page) and continues where it stopped."),
-    Feature("explorer/transfer_queue", "Copying and moving", "One Transfers window for all copies",
+    Feature("explorer/transfer_queue", "Copying and moving", "One window for all copies",
             "Off: each copy gets its own progress window."),
     Feature("explorer/rich_conflicts", "Copying and moving", "Side-by-side “Replace or Skip” dialog",
             "Previews, sizes and dates of both files, plus Replace if newer and Skip all."),
@@ -186,7 +186,8 @@ FEATURES = (
     Feature("features/command_search", "Tools", "Command search (Ctrl+Shift+P)",
             "Type a few letters to run any command, open a folder, drive, tag or setting."),
     Feature("features/duplicate_finder", "Tools", "Find duplicate files",
-            "Right-click a folder → Find duplicate files…; works across several shares."),
+            "Finds copies and lookalikes of pictures, videos, music and any other file: right-click "
+            "a folder → Find duplicate files…, or the button in the toolbar."),
     Feature("features/space_map", "Tools", "Space map",
             "Right-click a folder → Space map…: a coloured map of what takes up room."),
     # split view

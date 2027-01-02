@@ -380,8 +380,9 @@ class Ribbon(QWidget):
                     ("delete", "delete", "Delete"),
                     ("rename", "rename", "Rename (F2)"),
                     ("refresh", "refresh", "Refresh (F5)"),
-                    ("terminal", "terminal", "Open in terminal"))
-    QAT_DEFAULT = ["properties", "new-folder"]
+                    ("terminal", "terminal", "Open in terminal"),
+                    ("duplicates", "duplicates", "Find duplicate files"))
+    QAT_DEFAULT = ["properties", "new-folder", "duplicates"]
 
     def _qat_selection(self):
         import json
@@ -395,7 +396,8 @@ class Ribbon(QWidget):
         w = self.win
         {"properties": w.properties, "new-folder": w.new_folder, "undo": w.undo,
          "delete": lambda: w.delete(), "rename": w.rename, "refresh": w.refresh,
-         "terminal": lambda: w.open_terminal(w.current_location())}[key]()
+         "terminal": lambda: w.open_terminal(w.current_location()),
+         "duplicates": w.find_duplicates}[key]()
 
     def _build_qat(self):
         while self.qat_lay.count():
@@ -403,8 +405,11 @@ class Ribbon(QWidget):
             if wdg:
                 wdg.hide()
                 wdg.deleteLater()
+        from caracal import features
         chosen = self._qat_selection()
         for key, slot, tip in self.QAT_COMMANDS:
+            if key == "duplicates" and not features.on("features/duplicate_finder"):
+                continue
             if key in chosen:
                 b = QToolButton()
                 b.setIcon(theme.get().command_icon(slot))
@@ -574,6 +579,7 @@ class Ribbon(QWidget):
         return w
 
     def _home(self):
+        from caracal import features
         w = self.win
         move_menu, copy_menu = QMenu(self), QMenu(self)
         move_menu.aboutToShow.connect(lambda: self._fill_dest_menu(move_menu, "move"))
@@ -601,6 +607,9 @@ class Ribbon(QWidget):
                         [self._small("open", "Open ▾", menu=open_menu),
                          self._small("terminal", "Terminal",
                                      lambda: w.open_terminal(w.current_location()))]),
+            *([self._group("Clean up", [self._big("duplicates", "Find\nduplicates",
+                                                  lambda: w.find_duplicates())])]
+              if features.on("features/duplicate_finder") else []),
             self._group("Select", [], [self._small("", "Select all", w.select_all),
                                        self._small("", "Select none",
                                                    lambda: w.current_view().clearSelection()),

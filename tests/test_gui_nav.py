@@ -714,14 +714,27 @@ class TaskStatusTest(unittest.TestCase):
         prog.close()                          # ✕ only hides it; the job goes on
         self.assertFalse(prog.isVisible())
         self.assertEqual(cancelled, [])
-        w.set_tasks([{"text": "⟳ Merging into Spazcat Drive · 1 GB of 9 GB (11%)",
-                      "tip": "a/b.bin", "dialog": prog}])
+        from caracal import tasks
+        from caracal.explorer.dialogs import TransferWindow
+        from caracal.mainwindow import MainWindow
+
+        class Main:
+            tasks = {}
+        MainWindow.set_task(Main, "merge", "⟳ Merging into Spazcat Drive · 1 GB of 9 GB (11%)",
+                            "a/b.bin", prog)
         self.assertTrue(w.task_btn.isVisible())
         self.assertIn("Merging", w.task_btn.text())
-        w.task_btn.click()                    # brings the window back
+        self.assertIn("11%", w.task_btn.text())
+        w.task_btn.click()                    # the list of tasks; its Show brings the window back
+        win = TransferWindow.get()
+        self.assertTrue(win.isVisible())
+        row, = win.task_rows.values()
+        row.open_btn.click()
         self.assertTrue(prog.isVisible())
-        w.set_tasks([])
+        MainWindow.set_task(Main, "merge", None)
         self.assertFalse(w.task_btn.isVisible())
+        self.assertEqual((win.task_rows, tasks.hub().tasks), ({}, []))
+        win.close()
         prog.finish()
         self.assertFalse(prog.isVisible())
         w.close()
@@ -1619,17 +1632,19 @@ class ThemeGlyphPathTest(unittest.TestCase):
 
 class JobBarTest(unittest.TestCase):
     def test_progress_and_cancel(self):
+        from caracal import tasks
         from caracal.explorer.jobbar import JobBar
         b = JobBar()
         b.start("Turning clip.avi")
-        self.assertTrue(b.isVisibleTo(None) or not b.isHidden())
+        self.assertTrue(b.active)
         b.report(0.42)
         spin(20)
-        self.assertEqual(b.pct.text(), "42 %")
-        b.cancel_btn.click()
+        self.assertEqual(b.task.line(), "⟳ Turning clip.avi · 42%")
+        b.task.cancel()
         self.assertTrue(b.cancelled)
         b.finish()
-        self.assertTrue(b.isHidden())
+        self.assertFalse(b.active)
+        self.assertEqual(tasks.hub().tasks, [])
 
 
 class AddressEditTest(unittest.TestCase):

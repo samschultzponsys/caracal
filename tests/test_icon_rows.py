@@ -244,6 +244,17 @@ class ReturnTest(_WindowCase):
             w.up()
             self.assertTrue(wait(lambda: w.selected_paths() == [sub]), mode)
 
+    def test_address_bar_folder_selects_the_one_you_came_from(self):
+        w = self.w
+        sub = os.path.join(self.root, "sub")
+        deep = os.path.join(sub, "deeper", "still")
+        os.makedirs(deep, exist_ok=True)
+        for target, came in ((sub, os.path.join(sub, "deeper")), (self.root, sub)):
+            w.go(deep)
+            self.assertTrue(wait(lambda: not w.model.loading and w.current_location() == deep))
+            w.address.navigate.emit(target)
+            self.assertTrue(wait(lambda: w.selected_paths() == [came]), target)
+
     def test_quick_back_and_forward_keeps_it(self):
         w = self.w
         pic = os.path.join(self.root, "pic45.png")

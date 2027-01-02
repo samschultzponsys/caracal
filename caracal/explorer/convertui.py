@@ -254,7 +254,8 @@ class _Relay(QObject):
 def _trash(path):
     if os.name == "nt":
         from PySide6.QtCore import QFile
-        if not QFile.moveToTrash(path):
+        ok = QFile.moveToTrash(path)
+        if not (ok[0] if isinstance(ok, tuple) else ok):
             raise OSError("couldn't move it to the Recycle Bin")
         return
     from caracal.explorer import fileops
@@ -344,6 +345,9 @@ class ProgressWindow(QDialog):
             job.close()
             relay.all_done.emit()
 
+        from caracal import tasks
+        self.task = tasks.hub().add(tasks.Task(self.windowTitle(), cancel=self._button,
+                                               open=lambda: (self.show(), self.raise_())))
         threading.Thread(target=run, daemon=True).start()
         self._started = [False] * len(self.paths)
 
@@ -359,6 +363,8 @@ class ProgressWindow(QDialog):
     def _update_bar(self):
         total = sum(1.0 if r is not None else f for r, f in zip(self.results, self.fractions))
         self.bar.setValue(int(1000 * total / max(1, len(self.paths))))
+        from caracal import tasks
+        tasks.hub().update(self.task, fraction=total / max(1, len(self.paths)))
         done = sum(r is not None for r in self.results)
         self.head.setText("%s: %d of %d done" % (self.windowTitle(), done, len(self.paths)))
 
@@ -383,6 +389,8 @@ class ProgressWindow(QDialog):
 
     def _all_done(self):
         self.running = False
+        from caracal import tasks
+        tasks.hub().remove(self.task)
         if not shiboken6.isValid(self):
             return
         res = [r for r in self.results if r is not None]
@@ -449,6 +457,8 @@ class ProgressWindow(QDialog):
                 ev.ignore()
                 return
             self.job.cancel()
+            from caracal import tasks
+            tasks.hub().remove(self.task)
         super().closeEvent(ev)
 
 

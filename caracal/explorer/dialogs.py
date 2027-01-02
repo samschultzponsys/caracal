@@ -184,7 +184,8 @@ class OperationDialog(QDialog):
 
 
 class TransferWindow(QWidget):
-    """One window listing every running copy, move and delete (explorer/transfer_queue)."""
+    """Background tasks: every running copy, move and delete (explorer/transfer_queue) and
+    everything else in caracal.tasks."""
 
     _instance = None
 
@@ -200,7 +201,7 @@ class TransferWindow(QWidget):
     def __init__(self):
         super().__init__(None, Qt.Window)
         from PySide6.QtWidgets import QScrollArea
-        self.setWindowTitle("Transfers")
+        self.setWindowTitle("Background tasks")
         self.setAttribute(Qt.WA_ShowWithoutActivating)   # don't take focus from Explorer
         self.setMinimumSize(480, 200)
         lay = QVBoxLayout(self)
@@ -208,11 +209,12 @@ class TransferWindow(QWidget):
         self.summary = QLabel("")
         top.addWidget(self.summary, 1)
         self.pause_all = QPushButton("Pause all")
+        self.pause_all.setToolTip("Pause every copy and move")
         self.pause_all.clicked.connect(self._pause_all)
-        cancel_all = QPushButton("Cancel all")
-        cancel_all.clicked.connect(self._cancel_all)
+        self.cancel_all = QPushButton("Cancel all")
+        self.cancel_all.clicked.connect(self._cancel_all)
         top.addWidget(self.pause_all)
-        top.addWidget(cancel_all)
+        top.addWidget(self.cancel_all)
         lay.addLayout(top)
         area = QScrollArea()
         area.setWidgetResizable(True)
@@ -222,6 +224,12 @@ class TransferWindow(QWidget):
         area.setWidget(holder)
         lay.addWidget(area, 1)
         self.panels = []
+        self.task_rows = {}
+        self.asked = False            # opened by the user, not by a copy that started
+        from caracal import tasks
+        tasks.hub().changed.connect(self._update)
+        self._update()
+        self.resize(520, 340)
 
     def add(self, op, dest_label=""):
         panel = OperationPanel(op, dest_label)
@@ -229,8 +237,9 @@ class TransferWindow(QWidget):
         line.setFrameShape(QFrame.HLine)
         line.setStyleSheet("color: palette(mid);")
         panel.line = line
-        self.rows.insertWidget(self.rows.count() - 1, panel)
-        self.rows.insertWidget(self.rows.count() - 1, line)
+        at = 2 * len(self.panels)              # copies come first, the other tasks below
+        self.rows.insertWidget(at, panel)
+        self.rows.insertWidget(at + 1, line)
         self.panels.append(panel)
         op.done.connect(lambda _r, p=panel: self._finished(p))
         self._update()
@@ -239,15 +248,25 @@ class TransferWindow(QWidget):
     def _finished(self, panel):
         if panel in self.panels:
             self.panels.remove(panel)
+            self.rows.removeWidget(panel)
+            self.rows.removeWidget(panel.line)
+            panel.hide()
+            panel.line.hide()
             panel.line.deleteLater()
             panel.deleteLater()
         self._update()
-        if not self.panels:
+        if not self.panels and not self.asked:
             self.hide()
 
     def _update(self):
-        n = len(self.panels)
-        self.summary.setText("%d operation%s running" % (n, "" if n == 1 else "s"))
+        from caracal import tasks
+        from caracal.explorer import taskui
+        taskui.sync_rows(self.task_rows, self.rows, 2 * len(self.panels))
+        n = len(self.panels) + sum(t.active for t in tasks.hub().tasks if not t.panelled)
+        self.summary.setText("%d task%s running" % (n, "" if n == 1 else "s") if n
+                             else "Nothing is running.")
+        self.pause_all.setVisible(bool(self.panels))
+        self.cancel_all.setVisible(bool(self.panels))
         paused = bool(self.panels) and all(p.op.paused for p in self.panels)
         self.pause_all.setText("Resume all" if paused else "Pause all")
 
@@ -265,6 +284,7 @@ class TransferWindow(QWidget):
     def closeEvent(self, e):
         # closing the window doesn't stop anything; it comes back with the next transfer
         e.ignore()
+        self.asked = False
         self.hide()
 
 

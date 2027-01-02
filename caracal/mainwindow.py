@@ -171,7 +171,7 @@ class MainWindow(QMainWindow):
         self._dup_notified = set()
         self.duplicates = []
         self.tidy_items = []
-        self.tasks = {}          # key -> {"text", "tip", "dialog"}: shown in Explorer's status bar
+        self.tasks = {}          # key -> tasks.Task, see set_task
         self._health_last = {}
         self._offline_running = False
         self._offline_last = 0.0
@@ -675,9 +675,11 @@ class MainWindow(QMainWindow):
                             warning=True)
             return
         self.backups_running.add(job_id)
+        self.set_task("backup-" + job_id, "Backing up “%s”" % job["name"])
 
         def done(stats, err):
             self.backups_running.discard(job_id)
+            self.set_task("backup-" + job_id, None)
             if err:
                 self._update_job(job_id, last_result="Failed: %s" % err,
                                  **({"last_run": time.time()} if not scheduled else {}))
@@ -1404,6 +1406,7 @@ class MainWindow(QMainWindow):
         if not items:
             return
         self._offline_running = True
+        self.set_task("offline", "Syncing offline copies", delay_ms=2000)
         self._offline_last = _t.monotonic()
 
         def work():
@@ -1420,6 +1423,7 @@ class MainWindow(QMainWindow):
 
         def done(results, err):
             self._offline_running = False
+            self.set_task("offline", None)
             msgs = []
             for it, res, why in results or []:
                 name = os.path.basename(it["local"])
@@ -1528,19 +1532,23 @@ class MainWindow(QMainWindow):
         from caracal.mountcheck_dialog import MountCheckDialog
         MountCheckDialog(self, self.dialog_parent()).exec()
 
-    def set_task(self, key, text=None, tip="", dialog=None):
-        """A long job's line in every Explorer window's status bar (None clears it)."""
+    def set_task(self, key, text=None, tip="", dialog=None, delay_ms=0):
+        """A long job in the list of background tasks (None: it's over). text may end in
+        "(42%)" or "· 42%"."""
+        import re
+        from caracal import tasks
+        t = self.tasks.get(key)
         if text is None:
-            if self.tasks.pop(key, None) is None:
-                return
-        else:
-            self.tasks[key] = {"text": text, "tip": tip, "dialog": dialog}
-        for w in list(self.explorers):
-            if hasattr(w, "set_tasks"):
-                try:
-                    w.set_tasks(list(self.tasks.values()))
-                except RuntimeError:
-                    pass
+            if t is not None:
+                tasks.hub().remove(self.tasks.pop(key))
+            return
+        if t is None:
+            t = self.tasks[key] = tasks.hub().add(tasks.Task(text), delay_ms)
+        pct = re.search(r"\s*(?:\((\d+)%\)|· (\d+)%)$", text)
+        t.open = (lambda: (dialog.show(), dialog.raise_(), dialog.activateWindow())) \
+            if dialog is not None else None
+        tasks.hub().update(t, title=(text[:pct.start()] if pct else text).lstrip("⟳ "), detail=tip,
+                           fraction=int(pct.group(1) or pct.group(2)) / 100 if pct else -1.0)
 
     def notify(self, message, warning=False, timeout=6000, action=None):
         """Desktop notification (with a button for `action`, a (label, callable) pair),
@@ -2834,7 +2842,8 @@ class MainWindow(QMainWindow):
 
     def busy_with_files(self):
         from caracal.editor import window as notepad
-        return any(w.active_ops() for w in self.explorers) or notepad.unsaved()
+        from caracal.explorer import dupjobs
+        return dupjobs.busy() or any(w.active_ops() for w in self.explorers) or notepad.unsaved()
 
     def restart_for_update(self, request=""):
         """The installed files changed (package upgrade, or a newer version was launched):
