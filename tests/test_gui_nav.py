@@ -1630,6 +1630,66 @@ class ThemeGlyphPathTest(unittest.TestCase):
         self.assertNotIn("\\", g["chev-right"])
 
 
+class DuplicatesMenuTest(unittest.TestCase):
+    def test_every_folder_menu_offers_it(self):
+        from types import SimpleNamespace
+        from PySide6.QtCore import QPoint
+        from PySide6.QtWidgets import QMenu
+        from caracal import fsinfo
+        from caracal.explorer import window
+        root = os.path.realpath(tempfile.mkdtemp(dir=_TMP.name))
+        a, b, f = (os.path.join(root, n) for n in ("a", "b", "f.txt"))
+        os.mkdir(a)
+        os.mkdir(b)
+        open(f, "w").close()
+        _fake_drive(root)
+        ctl = _Ctl()
+        ctl.drives = [SimpleNamespace(id="m", name="Media", state="connected", kind="smb",
+                                      mount_point=root, spec={})]
+        w = window.ExplorerWindow(ctl, root)
+        self.addCleanup(w.close)
+        for _ in range(100):
+            spin(20)
+            if len(w.model.entries) == 3:
+                break
+        asked, shown = [], []
+        w.find_duplicates = lambda p=None: asked.append([p] if isinstance(p, str) else p)
+
+        def press(menu, *_a):
+            shown.append([x.text() for x in menu.actions()])
+            for x in menu.actions():
+                if x.text() == "Find duplicate files…":
+                    x.trigger()
+
+        def item(paths):
+            m = QMenu()
+            w._item_menu(m, paths)
+            press(m)
+        pos = QPoint(0, 0)
+
+        class Menu(QMenu):                    # a real one would wait for a click
+            exec = press
+        with mock.patch.object(window, "QMenu", Menu), \
+                mock.patch.object(fsinfo, "is_mounted", return_value=True):
+            for call, want in ((lambda: item([a]), [a]), (lambda: item([a, b]), [a, b]),
+                               (lambda: w._tile_menu(root, pos), [root]),
+                               (lambda: w._tile_menu("net:sys:m", pos), [root]),
+                               (lambda: w._nav_menu(root, pos), [root]),
+                               (lambda: w._nav_menu("net:sys:m", pos), [root])):
+                asked.clear()
+                call()
+                self.assertEqual(asked, [want], shown[-1])
+            # a share too busy to answer in time: the listing knows it's a folder
+            asked.clear()
+            with mock.patch.object(fsinfo, "isdir", return_value=False):
+                item([a])
+            self.assertEqual(asked, [[a]])
+            asked.clear()
+            item([f])
+            item([a, f])
+            self.assertEqual(asked, [])
+
+
 class JobBarTest(unittest.TestCase):
     def test_progress_and_cancel(self):
         from caracal import tasks

@@ -18,6 +18,14 @@ Working notes for the next session. Newest first.
 
 
 
+## 2027-01-02 — v12.8: duplicates in every folder menu
+
+Sam didn't see the entry on Windows: 12.7 only had it for one folder in the file list and for the
+background. `_space_tools_menu` now takes several paths and is also called from `_tile_menu`,
+`_nav_menu` (through `_net_space_tools` for net: items) and `_results_menu`. `_item_menu` asks the
+listing (`_is_folder`) instead of the drive, which could time out after 1.5 s. Test:
+`DuplicatesMenuTest`.
+
 ## 2027-01-02 — v12.7: duplicate finder rebuilt, background task list
 
 Sam asked for it (no GitHub issue): levels from name to hash plus lookalikes, mainly for pictures and

@@ -2,6 +2,14 @@
 
 All notable user-facing changes to Caracal (called CataMount before 0.7).
 
+## [12.8] - 2027-01-02
+
+- **Find duplicate files… is now in every folder's right-click menu:** drives and network drives in
+  This PC, everything in the navigation pane, several selected folders at once, and folders in
+  search results. Space map is there too (for one folder at a time).
+- **Fixed: some right-click entries could be missing** for a folder on a network drive that was too
+  busy to answer quickly.
+
 ## [12.7] - 2027-01-02
 
 - **Find duplicate files is new from the ground up** (Linux and Windows). Right-click a folder, or

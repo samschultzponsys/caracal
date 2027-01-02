@@ -1989,10 +1989,12 @@ class ExplorerWindow(QMainWindow):
                 if v.path == key and v.removable:
                     m.addAction(theme.get().icon("eject"), "Eject (safely remove)",
                                 lambda p=key: self.eject(p))
+            self._space_tools_menu(m, key)
             m.addAction(theme.get().icon("properties"), "Properties",
                         lambda: PropertiesDialog([key], self).exec())
         elif key.startswith("net:"):
             self._net_actions(m, key)
+            self._net_space_tools(m, key)
         elif key.startswith("device:"):
             m.clear()
             self._device_menu(m, key)
@@ -2109,6 +2111,8 @@ class ExplorerWindow(QMainWindow):
             else:
                 m.addAction(t.icon("pin"), "Pin to Quick access", lambda: self.pin(loc))
             self._index_menu(m, loc)
+            if fsinfo.realpath(loc) != fsinfo.realpath(TRASH):
+                self._space_tools_menu(m, loc, sure=True)
             m.addAction(t.icon("terminal"), "Open in terminal", lambda: self.open_terminal(loc))
             if features.on("features/offline_copies"):
                 from caracal import offline
@@ -2133,6 +2137,7 @@ class ExplorerWindow(QMainWindow):
             mp = self._net_mount_point(loc)
             if mp and fsinfo.is_mounted(mp):
                 self._index_menu(m, mp)
+            self._net_space_tools(m, loc)
         elif loc in ("caracal:home", "caracal:thispc", "caracal:network", "caracal:tags",
                      "caracal:offline") or loc.startswith("caracal:tag:"):
             m.addAction(t.icon("open"), "Open", lambda: self.go(loc))
@@ -2181,6 +2186,13 @@ class ExplorerWindow(QMainWindow):
         a.setChecked(explorer_setting(self.settings, "nav_scroll", False))
         a.setToolTip("Off: the navigation pane only scrolls when you scroll it.")
         m.exec(pos)
+
+    def _net_space_tools(self, m, key):
+        """Find duplicates and Space map for a connected network drive."""
+        mp = self._net_mount_point(key)
+        if mp and fsinfo.is_mounted(mp):
+            m.addSeparator()
+            self._space_tools_menu(m, mp, sure=True)
 
     def _net_mount_point(self, key):
         if key.startswith("net:sys:"):
@@ -3874,7 +3886,7 @@ class ExplorerWindow(QMainWindow):
         f = open_a.font()
         f.setBold(True)
         open_a.setFont(f)
-        if one and fsinfo.isdir(one):
+        if one and self._is_folder(one):
             m.addAction("Open in new tab", lambda: self.new_tab(one))
             m.addAction("Open in new window", lambda: self.ctl.open_explorer(one))
         if one and fsinfo.isfile(one):
@@ -3908,13 +3920,13 @@ class ExplorerWindow(QMainWindow):
         m.addSeparator()
         m.addAction(t.icon("cut"), "Cut", lambda: self.copy_selection(cut=True))
         m.addAction(t.icon("copy"), "Copy", lambda: self.copy_selection())
-        if one and fsinfo.isdir(one):
+        if one and self._is_folder(one):
             m.addAction(t.icon("paste"), "Paste into folder", lambda: self._paste_into(one))
         od = self._on_demand_location(one) if one else None
         if od is not None:
             m.addAction(t.icon("downloads") if not t.icon("downloads").isNull() else t.icon("open"),
                         "Always keep on this device", lambda: self.keep_on_device(one)
-                        if fsinfo.isdir(one) else self.keep_on_device(os.path.dirname(one)))
+                        if self._is_folder(one) else self.keep_on_device(os.path.dirname(one)))
             if features.on("features/free_up_folder"):
                 m.addAction("Free up space", lambda: self.free_up(od, one))
             self._cloud_menu(m, od, one)
@@ -3935,12 +3947,12 @@ class ExplorerWindow(QMainWindow):
                 shared = sharing.share_of(one)
                 m.addAction(("Shared as “%s” — change…" % shared) if shared else "Give access to…",
                             lambda: self.give_access(one))
-        if one and fsinfo.isdir(one) and features.on("features/backups") and \
+        if one and self._is_folder(one) and features.on("features/backups") and \
                 hasattr(self.ctl, "show_backups"):
             m.addAction("Back up this folder…", lambda: self.ctl.show_backups(self, one))
-        if one and fsinfo.isdir(one) and features.on("features/offline_copies"):
+        if one and self._is_folder(one) and features.on("features/offline_copies"):
             self._offline_menu(m, one)
-        if one and fsinfo.isdir(one):
+        if one and self._is_folder(one):
             if one in self.nav.pinned:
                 m.addAction(t.icon("pin"), "Unpin from Quick access", lambda: self.unpin(one))
             else:
@@ -3949,7 +3961,8 @@ class ExplorerWindow(QMainWindow):
             m.addAction(t.icon("search"), "Search in this folder (instant)",
                         lambda: self.ctl.open_search("", one))
             self._index_menu(m, one)
-            self._space_tools_menu(m, one)
+        if not self.in_trash():
+            self._space_tools_menu(m, paths)
         if self.model.tags_on() and not self.in_trash():
             self._tags_menu(m.addMenu("Tags"), paths)
         self._print_menu(m, paths)
@@ -4458,13 +4471,22 @@ class ExplorerWindow(QMainWindow):
                 out.append(C(name, fn, "Caracal", "", words))
         return out
 
-    def _space_tools_menu(self, m, path):
-        if not path or path.startswith("caracal:") or not fsinfo.isdir(path):
+    def _is_folder(self, path):
+        """From the listing when it's in there: asking a busy share again can time out, and
+        the folder's menu entries would be missing."""
+        e = self.model.entry(self.model.index_for_path(path))
+        return e.is_dir if e is not None else fsinfo.isdir(path)
+
+    def _space_tools_menu(self, m, paths, sure=False):
+        """For a folder or several (sure: known to be folders, don't ask the drive)."""
+        paths = [paths] if isinstance(paths, str) else list(paths or ())
+        if not paths or not all(pth.is_fs(p) and (sure or self._is_folder(p)) for p in paths):
             return
         t = theme.get()
+        path = paths[0]
         if features.on("features/duplicate_finder"):
-            m.addAction(t.icon("duplicates"), "Find duplicate files…", lambda: self.find_duplicates(path))
-        if features.on("features/space_map"):
+            m.addAction(t.icon("duplicates"), "Find duplicate files…", lambda: self.find_duplicates(paths))
+        if features.on("features/space_map") and len(paths) == 1:
             m.addAction(t.icon("view"), "Space map…", lambda: self.space_map(path))
 
     def find_duplicates(self, path=None):
@@ -4768,6 +4790,7 @@ class ExplorerWindow(QMainWindow):
         m.addAction(theme.get().icon("copy"), "Copy", lambda: self.copy_selection())
         m.addAction("Copy as path", self.copy_path)
         self._share_menu(m, paths)
+        self._space_tools_menu(m, paths)
         m.addAction(theme.get().icon("delete"), "Delete", lambda: self.delete())
         m.addAction(theme.get().icon("properties"), "Properties", self.properties)
         from caracal import seen

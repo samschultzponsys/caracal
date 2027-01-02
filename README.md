@@ -385,7 +385,7 @@ in the tray menu and under Network in Explorer.
   command; change, add or clear its keys (clashes show in red).
 - **Tags section** in the navigation pane (and the Open/Save dialog): every tag in use;
   click one to see what carries it (items tagged in Caracal).
-- **Find duplicate files** (right-click a folder, the toolbar button, or Ctrl+Shift+P): exact copies
+- **Find duplicate files** (right-click a folder, several folders or a drive, the toolbar button, or Ctrl+Shift+P): exact copies
   by name, name and size, quick check (size plus five samples) or full contents; similar pictures
   and videos; the same song by tags or by sound. Filters for file types, size, date and folders to
   skip. Results are compared side by side; extra copies go to the Trash or are deleted permanently,

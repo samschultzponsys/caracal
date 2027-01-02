@@ -1,3 +1,10 @@
+caracal (12.8) unstable; urgency=medium
+
+  * Find duplicate files and Space map: also in the right-click menu of drives,
+    the navigation pane, several folders and search results.
+
+ -- Spazcat Enterprises <support@spazcat.com>  Sat, 02 Jan 2027 06:00:00 +0000
+
 caracal (12.7) unstable; urgency=medium
 
   * Find duplicate files: rebuilt. Name to full-content levels, similar pictures
